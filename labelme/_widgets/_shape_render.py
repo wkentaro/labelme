@@ -254,15 +254,16 @@ def marker_coverages(
     pixel = world.inverted()[0].mapRect(
         QtCore.QRectF(origin, QtCore.QSizeF(1 / ratio, 1 / ratio))
     )
-    coverage = functools.partial(
-        _painted_coverage, context=context, world=world, origin=origin, ratio=ratio
+    coverages = functools.partial(
+        _painted_coverages, context=context, world=world, origin=origin, ratio=ratio
     )
     arrow = _orientation_arrow(shape=shape, scale=context.scale)
     reach = _OUTLINE_WIDTH + _RASTER_SLACK
     if pixel.adjusted(-reach, -reach, reach, reach).intersects(
         arrow.controlPointRect()
     ):
-        yield None, coverage(paths=_ShapePaths(orientation_arrow=arrow))
+        (arrow_coverage,) = coverages(paths=[_ShapePaths(orientation_arrow=arrow)])
+        yield None, arrow_coverage
     center = np.array([pixel.center().x(), pixel.center().y()]) / context.scale
     for layer in reversed(
         _marker_layers(
@@ -279,10 +280,17 @@ def marker_coverages(
             center=center,
             pixel_half=pixel.width() / 2,
         )
-        for index in reversed(reached):
-            marker = dataclasses.replace(layer, indices=np.array([index]))
-            paths = _build_marker_paths(shape=shape, context=context, layers=[marker])
-            yield (layer.kind, int(index)), coverage(paths=paths)
+        for chunk in _chunks(indices=reached[::-1]):
+            paths = [
+                _build_marker_paths(
+                    shape=shape,
+                    context=context,
+                    layers=[dataclasses.replace(layer, indices=marker)],
+                )
+                for marker in chunk.reshape(-1, 1)
+            ]
+            for index, coverage in zip(chunk, coverages(paths=paths), strict=True):
+                yield (layer.kind, int(index)), coverage
         if filling is not None:
             yield (layer.kind, filling), 1.0
             return
@@ -329,28 +337,43 @@ def _reaching_markers(
     return indices[above:][reached], int(indices[above - 1]) if above else None
 
 
-def _painted_coverage(
+def _chunks(*, indices: npt.NDArray[np.intp]) -> Iterator[npt.NDArray[np.intp]]:
+    start, size = 0, 1
+    while start < len(indices):
+        yield indices[start : start + size]
+        start, size = start + size, size * 2
+
+
+def _painted_coverages(
     *,
-    paths: _ShapePaths,
+    paths: list[_ShapePaths],
     context: ShapeRenderContext,
     world: QtGui.QTransform,
     origin: QtCore.QPointF,
     ratio: float,
-) -> float:
+) -> list[float]:
     border = 1
-    side = 2 * border + 1
-    image = QtGui.QImage(side, side, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+    cell = math.ceil(2 * marker_reach(point_size=context.point_size) * ratio) + 2
+    image = QtGui.QImage(
+        len(paths) * cell,
+        2 * border + 1,
+        QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+    )
     image.setDevicePixelRatio(ratio)
     image.fill(QtCore.Qt.GlobalColor.transparent)
     painter = QtGui.QPainter(image)
     painter.setRenderHints(RENDER_HINTS)
     corner = origin - QtCore.QPointF(border, border) / ratio
-    painter.setTransform(
-        world * QtGui.QTransform.fromTranslate(-corner.x(), -corner.y())
-    )
-    _paint_markers(painter=painter, context=context, paths=paths)
+    for i, marker in enumerate(paths):
+        painter.setTransform(
+            world
+            * QtGui.QTransform.fromTranslate(i * cell / ratio - corner.x(), -corner.y())
+        )
+        _paint_markers(painter=painter, context=context, paths=marker)
     painter.end()
-    return image.pixelColor(border, border).alphaF()
+    return [
+        image.pixelColor(i * cell + border, border).alphaF() for i in range(len(paths))
+    ]
 
 
 def _line_color(*, context: ShapeRenderContext) -> QtGui.QColor:
