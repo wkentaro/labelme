@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from typing import Final
 from typing import Literal
 
@@ -19,7 +20,7 @@ from labelme._widgets._shape_render import VertexHighlight
 from labelme._widgets._shape_render import bounds
 from labelme._widgets._shape_render import intersects_rect
 from labelme._widgets._shape_render import is_hit_by_point
-from labelme._widgets._shape_render import marker_coverage
+from labelme._widgets._shape_render import marker_coverages
 from labelme._widgets._shape_render import marker_stack
 from labelme._widgets._shape_render import render_shape
 
@@ -891,7 +892,7 @@ def test_marker_stack_lifts_the_hovered_shape_below_the_selection() -> None:
         ),
     ],
 )
-def test_marker_coverage_reads_each_pixel_the_markers_paint(
+def test_marker_coverages_read_each_pixel_the_markers_paint(
     *,
     monkeypatch: pytest.MonkeyPatch,
     shape_type: ShapeType,
@@ -922,19 +923,21 @@ def test_marker_coverage_reads_each_pixel_the_markers_paint(
     render_shape(painter=painter, shape=shape, context=context)
     painter.end()
 
-    mismatches = [
-        (x, y, image.pixelColor(x, y).alpha(), coverage)
-        for x, y in itertools.product(range(side), repeat=2)
-        if round(
-            coverage := marker_coverage(
+    def composite(x: int, y: int) -> float:
+        return 1 - math.prod(
+            1 - coverage
+            for _, coverage in marker_coverages(
                 shape=shape,
                 context=context,
                 world=QtGui.QTransform(),
                 device_pixel=QtCore.QPoint(x, y),
                 ratio=1.0,
             )
-            * 255
         )
-        != image.pixelColor(x, y).alpha()
+
+    mismatches = [
+        (x, y, image.pixelColor(x, y).alpha(), coverage)
+        for x, y in itertools.product(range(side), repeat=2)
+        if round((coverage := composite(x, y)) * 255) != image.pixelColor(x, y).alpha()
     ]
     assert mismatches == []

@@ -54,7 +54,7 @@ from ._shape_render import ShapeRenderContext
 from ._shape_render import VertexHighlight
 from ._shape_render import bounds as _shape_bounds
 from ._shape_render import intersects_rect
-from ._shape_render import marker_coverage
+from ._shape_render import marker_coverages
 from ._shape_render import marker_stack
 from ._shape_render import render_shape
 from ._shape_render import render_shapes
@@ -1630,16 +1630,11 @@ class Canvas(QtWidgets.QWidget):
         device_pixel = QtCore.QPoint(
             math.floor(pointer.x() * ratio), math.floor(pointer.y() * ratio)
         )
-        pixel_center = self.transform_widget_point_to_image(
-            point=(QPointF(device_pixel) + QPointF(0.5, 0.5)) / ratio
-        )
         world = self._world_transform()
         target = _canvas_interaction.find_hover_target(
             shapes=self.shapes,
             point=np.array([pos.x(), pos.y()]),
-            pixel_center=np.array([pixel_center.x(), pixel_center.y()]),
-            device_pixel_ratio=ratio,
-            marker_coverage=lambda shape: marker_coverage(
+            marker_coverages=lambda shape: marker_coverages(
                 shape=shape,
                 context=self._render_context(
                     shape=shape, highlighted=shape is self._hover.shape
@@ -1651,10 +1646,7 @@ class Canvas(QtWidgets.QWidget):
             scale=self.scale,
             epsilon=self._epsilon,
             point_size=self._point_size,
-            point_type=self._point_type,
             priority_shape=self._hover.shape,
-            highlight=self._highlight,
-            rotation_highlight=self._rotation_highlight,
             selected=self.selected_shapes,
             lifted=self._hover.lifted_shape,
         )

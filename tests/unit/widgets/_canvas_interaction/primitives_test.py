@@ -20,7 +20,7 @@ from labelme._widgets._canvas_interaction import is_within_pick_threshold
 from labelme._widgets._shape_render import Palette
 from labelme._widgets._shape_render import ShapeRenderContext
 from labelme._widgets._shape_render import VertexHighlight
-from labelme._widgets._shape_render import marker_coverage
+from labelme._widgets._shape_render import marker_coverages
 
 # Shared test constants
 _EPSILON: Final[float] = 10.0
@@ -42,9 +42,7 @@ def _find_unhovered(
     return find_hover_target(
         shapes=shapes,
         point=point,
-        pixel_center=(np.floor(point * scale) + 0.5) / scale,
-        device_pixel_ratio=1.0,
-        marker_coverage=lambda shape: marker_coverage(
+        marker_coverages=lambda shape: marker_coverages(
             shape=shape,
             context=ShapeRenderContext(
                 scale=scale,
@@ -63,10 +61,7 @@ def _find_unhovered(
         scale=scale,
         epsilon=epsilon,
         point_size=point_size,
-        point_type="round",
         priority_shape=priority_shape,
-        highlight=highlight,
-        rotation_highlight=None,
         selected=[],
         lifted=lifted,
     )

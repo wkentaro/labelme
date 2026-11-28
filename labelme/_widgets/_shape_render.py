@@ -6,6 +6,7 @@ import functools
 import math
 import sys
 import typing
+from collections.abc import Iterator
 from typing import Final
 from typing import Literal
 
@@ -25,6 +26,9 @@ from .._shape import get_rotation_handles
 from .._shape import image_extent
 from .._shape import nearest_edge_index
 from .._shape import oriented_rectangle_arrow_points
+
+MarkerKind = Literal["vertex", "rotation"]
+Marker = tuple[MarkerKind, int]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -234,36 +238,44 @@ def render_shapes(
             _paint_markers(painter=painter, context=contexts[shape], paths=paths)
 
 
-def marker_coverage(
+def marker_coverages(
     *,
     shape: Shape,
     context: ShapeRenderContext,
     world: QtGui.QTransform,
     device_pixel: QtCore.QPoint,
     ratio: float,
-) -> float:
+) -> Iterator[tuple[Marker | None, float]]:
     if not context.outline or len(shape.points) == 0:
-        return 0.0
+        return
     origin = QtCore.QPointF(device_pixel) / ratio
     pixel = world.inverted()[0].mapRect(
         QtCore.QRectF(origin, QtCore.QSizeF(1 / ratio, 1 / ratio))
     )
-    paths = _build_marker_paths(
-        shape=shape,
-        context=context,
-        layers=_layers_near(shape=shape, context=context, rect=pixel),
+    coverage = functools.partial(
+        _painted_coverage, context=context, world=world, origin=origin, ratio=ratio
     )
+    arrow = _orientation_arrow(shape=shape, scale=context.scale)
     reach = _OUTLINE_WIDTH + _RASTER_SLACK
-    if not (
-        paths.vertices
-        or paths.rotation_vertices
-        or paths.hover_vertex
-        or paths.negative_vertices
-        or pixel.adjusted(-reach, -reach, reach, reach).intersects(
-            paths.orientation_arrow.controlPointRect()
-        )
+    if pixel.adjusted(-reach, -reach, reach, reach).intersects(
+        arrow.controlPointRect()
     ):
-        return 0.0
+        yield None, coverage(paths=_ShapePaths(orientation_arrow=arrow))
+    for layer in reversed(_layers_near(shape=shape, context=context, rect=pixel)):
+        for index in reversed(layer.indices):
+            marker = dataclasses.replace(layer, indices=np.array([index]))
+            paths = _build_marker_paths(shape=shape, context=context, layers=[marker])
+            yield (layer.kind, int(index)), coverage(paths=paths)
+
+
+def _painted_coverage(
+    *,
+    paths: _ShapePaths,
+    context: ShapeRenderContext,
+    world: QtGui.QTransform,
+    origin: QtCore.QPointF,
+    ratio: float,
+) -> float:
     border = 1
     side = 2 * border + 1
     image = QtGui.QImage(side, side, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
@@ -795,6 +807,9 @@ def _build_shape_points_paths(
             show_vertices=context.show_vertices,
         ),
     )
+    paths.orientation_arrow.addPath(
+        _orientation_arrow(shape=shape, scale=context.scale)
+    )
     if shape.shape_type != "points":
         paths.line.addPath(
             QtGui.QTransform.fromScale(context.scale, context.scale).map(
@@ -833,17 +848,17 @@ def _build_marker_paths(
         paths.vertex_points.setdefault(
             (rect.width(), point_type), QtGui.QPolygonF()
         ).append(rect.center())
+    return paths
+
+
+def _orientation_arrow(*, shape: Shape, scale: float) -> QtGui.QPainterPath:
+    path = QtGui.QPainterPath()
     if (
         shape.shape_type == "oriented_rectangle"
         and len(shape.points) == ORIENTED_RECTANGLE_POINT_COUNT
     ):
-        _build_shape_oriented_rectangle_arrow_path(
-            path=paths.orientation_arrow, shape=shape, scale=context.scale
-        )
-    return paths
-
-
-MarkerKind = Literal["vertex", "rotation"]
+        _build_shape_oriented_rectangle_arrow_path(path=path, shape=shape, scale=scale)
+    return path
 
 
 @dataclasses.dataclass(frozen=True)
@@ -933,90 +948,10 @@ def _marker_layers(
     return layers
 
 
-def find_marker(
-    *,
-    shape: Shape,
-    point: npt.NDArray[np.float64],
-    pixel_half: float,
-    scale: float,
-    point_size: int,
-    point_type: Literal["square", "round"],
-    highlight: VertexHighlight | None,
-    rotation_highlight: VertexHighlight | None,
-) -> tuple[MarkerKind, int] | None:
-    for layer in reversed(
-        _marker_layers(
-            shape=shape,
-            highlight=highlight,
-            rotation_highlight=rotation_highlight,
-            show_vertices=True,
-        )
-    ):
-        if len(layer.indices) == 0:
-            continue
-        index = _find_marker_in_layer(
-            deltas=_marker_centers(shape=shape, kind=layer.kind) - point,
-            indices=layer.indices,
-            scale=scale,
-            pixel_half=pixel_half,
-            point_size=point_size,
-            point_type=point_type,
-            highlight=highlight if layer.kind == "vertex" else rotation_highlight,
-        )
-        if index is not None:
-            return layer.kind, index
-    return None
-
-
 def _marker_centers(*, shape: Shape, kind: MarkerKind) -> npt.NDArray[np.float64]:
     if kind == "vertex":
         return shape.points
     return get_rotation_handles(points=shape.points)
-
-
-def _find_marker_in_layer(
-    *,
-    deltas: npt.NDArray[np.float64],
-    indices: npt.NDArray[np.intp],
-    pixel_half: float,
-    scale: float,
-    point_size: int,
-    point_type: Literal["square", "round"],
-    highlight: VertexHighlight | None,
-) -> int | None:
-    distances = np.einsum("ij,ij->i", deltas, deltas)[indices]
-    hits = _covers(
-        deltas=deltas,
-        indices=indices,
-        distances=distances,
-        size=point_size,
-        point_type=point_type,
-        scale=scale,
-        pixel_half=pixel_half,
-    )
-    if highlight is not None and highlight.index in indices:
-        (i,) = np.flatnonzero(indices == highlight.index)
-        size, highlighted_type = _resolve_vertex_style(
-            highlight=highlight,
-            vertex_index=highlight.index,
-            default_size=point_size,
-            default_point_type=point_type,
-        )
-        if _covers(
-            deltas=deltas,
-            indices=indices[i : i + 1],
-            distances=distances[i : i + 1],
-            size=size,
-            point_type=highlighted_type,
-            scale=scale,
-            pixel_half=pixel_half,
-        )[0]:
-            return highlight.index
-        hits[i] = False
-    candidates = np.flatnonzero(hits)
-    if len(candidates) == 0:
-        return None
-    return int(indices[candidates[np.argmin(distances[candidates])]])
 
 
 def _covers(
