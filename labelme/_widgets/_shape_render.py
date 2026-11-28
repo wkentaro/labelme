@@ -6,6 +6,7 @@ import functools
 import math
 import sys
 import typing
+from collections.abc import Callable
 from collections.abc import Iterator
 from typing import Final
 from typing import Literal
@@ -29,6 +30,7 @@ from .._shape import oriented_rectangle_arrow_points
 
 MarkerKind = Literal["vertex", "rotation"]
 Marker = tuple[MarkerKind, int]
+_MarkerGroup = Literal["vertices", "rotations", "hovered", "negatives"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -261,11 +263,70 @@ def marker_coverages(
         arrow.controlPointRect()
     ):
         yield None, coverage(paths=_ShapePaths(orientation_arrow=arrow))
-    for layer in reversed(_layers_near(shape=shape, context=context, rect=pixel)):
-        for index in reversed(layer.indices):
+    center = np.array([pixel.center().x(), pixel.center().y()]) / context.scale
+    for layer in reversed(
+        _marker_layers(
+            shape=shape,
+            highlight=context.highlight,
+            rotation_highlight=context.rotation_highlight,
+            show_vertices=context.show_vertices,
+        )
+    ):
+        reached, filling = _reaching_markers(
+            shape=shape,
+            layer=layer,
+            context=context,
+            center=center,
+            pixel_half=pixel.width() / 2,
+        )
+        for index in reversed(reached):
             marker = dataclasses.replace(layer, indices=np.array([index]))
             paths = _build_marker_paths(shape=shape, context=context, layers=[marker])
             yield (layer.kind, int(index)), coverage(paths=paths)
+        if filling is not None:
+            yield (layer.kind, filling), 1.0
+            return
+
+
+def _reaching_markers(
+    *,
+    shape: Shape,
+    layer: _MarkerLayer,
+    context: ShapeRenderContext,
+    center: npt.NDArray[np.float64],
+    pixel_half: float,
+) -> tuple[npt.NDArray[np.intp], int | None]:
+    highlight = (
+        context.highlight if layer.kind == "vertex" else context.rotation_highlight
+    )
+    marker_half = (context.point_size + _OUTLINE_WIDTH) / 2
+    pixel_reach = pixel_half + _RASTER_SLACK
+    bound = (
+        marker_half + pixel_reach * math.sqrt(2)
+        if context.point_type == "round"
+        else (marker_half + pixel_reach) * math.sqrt(2)
+    ) / context.scale
+    deltas = _marker_centers(shape=shape, kind=layer.kind)[layer.indices] - center
+    near = np.einsum("ij,ij->i", deltas, deltas) < bound**2
+    if highlight is not None:
+        near |= layer.indices == highlight.index
+    deltas, indices = deltas[near], layer.indices[near]
+    measure = functools.partial(_measure_markers, context=context, highlight=highlight)
+    filled = (
+        np.flatnonzero(
+            measure(test=_fills, deltas=deltas, indices=indices, pixel_half=pixel_half)
+        )
+        if _marker_fill(context=context, group=layer.group).alphaF() == 1
+        else np.array([], dtype=np.intp)
+    )
+    above = filled[-1] + 1 if len(filled) else 0
+    reached = measure(
+        test=_covers,
+        deltas=deltas[above:],
+        indices=indices[above:],
+        pixel_half=pixel_reach,
+    )
+    return indices[above:][reached], int(indices[above - 1]) if above else None
 
 
 def _painted_coverage(
@@ -290,51 +351,6 @@ def _painted_coverage(
     _paint_markers(painter=painter, context=context, paths=paths)
     painter.end()
     return image.pixelColor(border, border).alphaF()
-
-
-def _layers_near(
-    *, shape: Shape, context: ShapeRenderContext, rect: QtCore.QRectF
-) -> list[_MarkerLayer]:
-    point = np.array([rect.center().x(), rect.center().y()]) / context.scale
-    cover = functools.partial(
-        _covers, pixel_half=rect.width() / 2 + _RASTER_SLACK, scale=context.scale
-    )
-    near = []
-    for layer in _marker_layers(
-        shape=shape,
-        highlight=context.highlight,
-        rotation_highlight=context.rotation_highlight,
-        show_vertices=context.show_vertices,
-    ):
-        deltas = _marker_centers(shape=shape, kind=layer.kind) - point
-        distances = np.einsum("ij,ij->i", deltas, deltas)[layer.indices]
-        inside = cover(
-            deltas=deltas,
-            indices=layer.indices,
-            distances=distances,
-            size=context.point_size,
-            point_type=context.point_type,
-        )
-        highlight = (
-            context.highlight if layer.kind == "vertex" else context.rotation_highlight
-        )
-        if highlight is not None:
-            highlighted = layer.indices == highlight.index
-            size, point_type = _resolve_vertex_style(
-                highlight=highlight,
-                vertex_index=highlight.index,
-                default_size=context.point_size,
-                default_point_type=context.point_type,
-            )
-            inside[highlighted] = cover(
-                deltas=deltas,
-                indices=layer.indices[highlighted],
-                distances=distances[highlighted],
-                size=size,
-                point_type=point_type,
-            )
-        near.append(dataclasses.replace(layer, indices=layer.indices[inside]))
-    return near
 
 
 def _line_color(*, context: ShapeRenderContext) -> QtGui.QColor:
@@ -603,40 +619,51 @@ def _paint_markers(
 ) -> None:
     if not context.outline:
         return
-    palette = context.palette
     painter.setPen(
         _marker_pen(color=_line_color(context=context), style=context.line_style)
     )
     _paint_filled_vertices(
         painter=painter,
         vertices=paths.vertices,
-        fill=palette.hvertex_fill
-        if context.highlight is not None
-        else palette.vertex_fill,
+        fill=_marker_fill(context=context, group="vertices"),
         points=paths.vertex_points,
     )
     _paint_filled_vertices(
         painter=painter,
         vertices=paths.rotation_vertices,
-        fill=(
-            palette.hvertex_fill
-            if context.rotation_highlight is not None
-            else palette.vertex_fill
-        ),
+        fill=_marker_fill(context=context, group="rotations"),
     )
     _paint_filled_vertices(
-        painter=painter, vertices=paths.hover_vertex, fill=palette.hvertex_fill
+        painter=painter,
+        vertices=paths.hover_vertex,
+        fill=_marker_fill(context=context, group="hovered"),
     )
     if paths.orientation_arrow.length() > 0:
-        painter.setPen(QtGui.QPen(palette.vertex_fill, _OUTLINE_WIDTH))
+        painter.setPen(QtGui.QPen(context.palette.vertex_fill, _OUTLINE_WIDTH))
         painter.drawPath(paths.orientation_arrow)
     if paths.negative_vertices:
-        neg_color = QtGui.QColor(*NEGATIVE_RGB)
+        neg_color = _marker_fill(context=context, group="negatives")
         painter.setPen(_marker_pen(color=neg_color))
         _paint_filled_vertices(
             painter=painter, vertices=paths.negative_vertices, fill=neg_color
         )
         _paint_minus_marks(painter=painter, vertices=paths.negative_vertices)
+
+
+def _marker_fill(*, context: ShapeRenderContext, group: _MarkerGroup) -> QtGui.QColor:
+    palette = context.palette
+    match group:
+        case "vertices":
+            highlighted = context.highlight is not None
+        case "rotations":
+            highlighted = context.rotation_highlight is not None
+        case "hovered":
+            highlighted = True
+        case "negatives":
+            return QtGui.QColor(*NEGATIVE_RGB)
+        case _:
+            typing.assert_never(group)
+    return palette.hvertex_fill if highlighted else palette.vertex_fill
 
 
 def _paint_minus_marks(*, painter: QtGui.QPainter, vertices: list[_Vertex]) -> None:
@@ -863,7 +890,7 @@ def _orientation_arrow(*, shape: Shape, scale: float) -> QtGui.QPainterPath:
 
 @dataclasses.dataclass(frozen=True)
 class _MarkerLayer:
-    group: Literal["vertices", "rotations", "hovered", "negatives"]
+    group: _MarkerGroup
     kind: MarkerKind
     indices: npt.NDArray[np.intp]
 
@@ -954,31 +981,66 @@ def _marker_centers(*, shape: Shape, kind: MarkerKind) -> npt.NDArray[np.float64
     return get_rotation_handles(points=shape.points)
 
 
+def _measure_markers(
+    *,
+    test: Callable[..., npt.NDArray[np.bool_]],
+    deltas: npt.NDArray[np.float64],
+    indices: npt.NDArray[np.intp],
+    context: ShapeRenderContext,
+    highlight: VertexHighlight | None,
+    pixel_half: float,
+) -> npt.NDArray[np.bool_]:
+    measure = functools.partial(test, pixel_half=pixel_half, scale=context.scale)
+    hits = measure(
+        deltas=deltas, size=context.point_size, point_type=context.point_type
+    )
+    if highlight is not None:
+        highlighted = indices == highlight.index
+        size, point_type = _resolve_vertex_style(
+            highlight=highlight,
+            vertex_index=highlight.index,
+            default_size=context.point_size,
+            default_point_type=context.point_type,
+        )
+        hits[highlighted] = measure(
+            deltas=deltas[highlighted], size=size, point_type=point_type
+        )
+    return hits
+
+
 def _covers(
     *,
     deltas: npt.NDArray[np.float64],
-    indices: npt.NDArray[np.intp],
-    distances: npt.NDArray[np.float64],
     size: float,
     point_type: Literal["square", "round"],
     pixel_half: float,
     scale: float,
 ) -> npt.NDArray[np.bool_]:
     if size <= 0:
-        return np.zeros(len(indices), dtype=bool)
+        return np.zeros(len(deltas), dtype=bool)
     marker_half = (size + _OUTLINE_WIDTH) / 2
+    gaps = np.maximum(np.abs(deltas) * scale - pixel_half, 0)
     if point_type == "round":
-        bound = marker_half + pixel_half * math.sqrt(2)
-    else:
-        bound = (marker_half + pixel_half) * math.sqrt(2)
-    hits = distances < (bound / scale) ** 2
-    candidates = np.flatnonzero(hits)
-    gaps = np.maximum(np.abs(deltas[indices[candidates]]) * scale - pixel_half, 0)
+        return np.einsum("ij,ij->i", gaps, gaps) < marker_half**2
+    return np.maximum(gaps[:, 0], gaps[:, 1]) < marker_half
+
+
+def _fills(
+    *,
+    deltas: npt.NDArray[np.float64],
+    size: float,
+    point_type: Literal["square", "round"],
+    pixel_half: float,
+    scale: float,
+) -> npt.NDArray[np.bool_]:
+    raster_slack = 0.5
+    fill_half = size / 2 - raster_slack
+    if fill_half <= 0:
+        return np.zeros(len(deltas), dtype=bool)
+    reaches = np.abs(deltas) * scale + pixel_half
     if point_type == "round":
-        hits[candidates] = np.einsum("ij,ij->i", gaps, gaps) < marker_half**2
-    else:
-        hits[candidates] = np.maximum(gaps[:, 0], gaps[:, 1]) < marker_half
-    return hits
+        return np.einsum("ij,ij->i", reaches, reaches) < fill_half**2
+    return np.maximum(reaches[:, 0], reaches[:, 1]) < fill_half
 
 
 def is_hit_by_point(
