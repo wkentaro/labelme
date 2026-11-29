@@ -16,18 +16,33 @@ def is_full_oriented_rectangle(*, shape: Shape) -> bool:
     )
 
 
-def get_rotation_handles(*, points: npt.NDArray[np.float64]) -> npt.NDArray[np.float64]:
-    # Handle i sits at the midpoint of the edge from points[i - 1] to points[i].
-    return (points + np.roll(points, shift=1, axis=0)) / 2
+ROTATION_HANDLE_GAP: Final[float] = 22.0
 
 
-def get_rotation_handle(*, shape: Shape, index: int) -> npt.NDArray[np.float64]:
+def get_rotation_handles(
+    *, points: npt.NDArray[np.float64], scale: float
+) -> npt.NDArray[np.float64]:
+    starts = np.roll(points, shift=1, axis=0)
+    edges = points - starts
+    lengths = np.linalg.norm(edges, axis=1, keepdims=True)
+    normals = np.stack([edges[:, 1], -edges[:, 0]], axis=1) / np.where(
+        lengths == 0, 1.0, lengths
+    )
+    winding = np.sum(starts[:, 0] * points[:, 1] - points[:, 0] * starts[:, 1])
+    if winding < 0:
+        normals = -normals
+    return (starts + points) / 2 + normals * (ROTATION_HANDLE_GAP / scale)
+
+
+def get_rotation_handle(
+    *, shape: Shape, index: int, scale: float
+) -> npt.NDArray[np.float64]:
     if not is_full_oriented_rectangle(shape=shape):
         raise ValueError(
             "Rotation handles are only defined for 4-point oriented rectangles, "
             f"got shape_type={shape.shape_type!r}, len(points)={len(shape.points)}"
         )
-    return get_rotation_handles(points=shape.points)[index]
+    return get_rotation_handles(points=shape.points, scale=scale)[index]
 
 
 def oriented_rectangle_center(*, shape: Shape) -> npt.NDArray[np.float64]:

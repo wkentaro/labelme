@@ -196,7 +196,9 @@ def test_drag_hovered_rotation_point_does_not_drift_on_repeated_drags(
     canvas.load_shapes(shapes=[shape])
 
     canvas._refresh_hover_state(
-        pointer=canvas.transform_image_point_to_widget(point=QPointF(50, 10))
+        pointer=canvas.transform_image_point_to_widget(
+            point=QPointF(50, 10 - _shape.ROTATION_HANDLE_GAP)
+        )
     )
     assert canvas._hover.rotation == 1
     canvas._capture_rotation_anchors()
@@ -216,7 +218,7 @@ def test_drag_hovered_rotation_point_does_not_drift_on_repeated_drags(
         assert canvas.shapes[0].points[i][1] == pytest.approx(y)
 
 
-_OPEN_BOX: Final = [(20.0, 10.0), (54.0, 10.0), (54.0, 40.0), (20.0, 40.0)]
+_OPEN_BOX: Final = [(20.0, 32.0), (54.0, 32.0), (54.0, 46.0), (20.0, 46.0)]
 _FLAT_BOX: Final = [(20.0, 25.0), (54.0, 25.0), (54.0, 25.0), (20.0, 25.0)]
 
 
@@ -229,12 +231,12 @@ _FLAT_BOX: Final = [(20.0, 25.0), (54.0, 25.0), (54.0, 25.0), (20.0, 25.0)]
         pytest.param(
             _OPEN_BOX,
             24,
-            [QtCore.QPoint(20, 10), QtCore.QPoint(27, 8)],
+            [QtCore.QPoint(20, 32), QtCore.QPoint(27, 30)],
             "corner",
             id="open_corner",
         ),
         pytest.param(
-            _FLAT_BOX, 24, [QtCore.QPoint(30, 22)], "rotation", id="flat_handle"
+            _FLAT_BOX, 24, [QtCore.QPoint(33, 5)], "rotation", id="flat_handle"
         ),
         pytest.param(_FLAT_BOX, 8, [QtCore.QPoint(19, 23)], "corner", id="flat_corner"),
     ],
@@ -272,7 +274,9 @@ def _start_rotation_near_right_edge(*, canvas: Canvas) -> None:
     shape = _make_oriented_rectangle(corners=[(70, 5), (100, 5), (100, 45), (70, 45)])
     canvas.load_shapes(shapes=[shape])
     canvas._refresh_hover_state(
-        pointer=canvas.transform_image_point_to_widget(point=QPointF(85, 5))
+        pointer=canvas.transform_image_point_to_widget(
+            point=QPointF(85, 5 - _shape.ROTATION_HANDLE_GAP)
+        )
     )
     assert canvas._hover.rotation is not None
     canvas._capture_rotation_anchors()
@@ -315,7 +319,12 @@ def _hover_beside_rotation_handle(
     canvas.pixmap = QtGui.QPixmap(200, 200)
     shape = _make_oriented_rectangle(corners=corners)
     canvas.load_shapes(shapes=[shape])
-    press = np.round(_shape.get_rotation_handle(shape=shape, index=index)) + offset
+    press = (
+        np.round(
+            _shape.get_rotation_handle(shape=shape, index=index, scale=canvas.scale)
+        )
+        + offset
+    )
     canvas._refresh_hover_state(
         pointer=canvas.transform_image_point_to_widget(point=QPointF(*press))
     )
@@ -3573,9 +3582,7 @@ def test_hover_transitions_repaint(
     *, canvas: Canvas, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, clear_action: str
 ) -> None:
     polygon = _make_polygon()
-    rotated = _make_oriented_rectangle(
-        corners=[(60, 10), (100, 10), (100, 40), (60, 40)]
-    )
+    rotated = _make_oriented_rectangle(corners=[(60, 30), (90, 30), (90, 55), (60, 55)])
     canvas.pixmap = QtGui.QPixmap(140, 60)
     canvas.pixmap.fill(Qt.GlobalColor.white)
     canvas.load_shapes(shapes=[polygon, rotated])
@@ -3603,8 +3610,8 @@ def test_hover_transitions_repaint(
         (QPointF(10, 10), 0, 0, None),
         (QPointF(25, 10), 0, None, None),
         (QPointF(25, 25), 0, None, None),
-        (QPointF(80, 10), 1, None, 1),
-        (QPointF(100, 40), 1, 2, None),
+        (QPointF(75, 8), 1, None, 1),
+        (QPointF(90, 55), 1, 2, None),
     ]:
         painted.clear()
         canvas._refresh_hover_state(
@@ -4005,7 +4012,7 @@ def test_click_on_rotation_handle_selects_its_shape(
     # The point sits under the rectangle's top rotation handle at (50, 10).
     point = Shape(shape_type="point", points=np.array([(50, 12)], dtype=np.float64))
     rectangle = _make_oriented_rectangle(
-        corners=[(20, 10), (80, 10), (80, 40), (20, 40)]
+        corners=[(20, 32), (80, 32), (80, 46), (20, 46)]
     )
     canvas.load_shapes(shapes=[point, rectangle])
     handle = QPointF(50, 10)
@@ -4921,14 +4928,14 @@ def test_unhovered_rotation_handle_paints_over_the_corner_beside_it(
     pixmap.fill(QtGui.QColor("black"))
     canvas.pixmap = pixmap
     canvas.set_point_size(point_size=24)
-    shape = _make_oriented_rectangle(corners=[(20, 10), (80, 10), (80, 35), (20, 35)])
+    shape = _make_oriented_rectangle(corners=[(20, 10), (70, 10), (70, 14), (20, 14)])
     canvas.load_shapes(shapes=[shape])
     canvas.selected_shapes = [shape]
 
     canvas._refresh_hover_state(
         pointer=canvas.transform_image_point_to_widget(point=QPointF(2, 45))
     )
-    drawn = canvas.grab().toImage().pixelColor(80, 22)
+    drawn = canvas.grab().toImage().pixelColor(82, 12)
 
     assert drawn == canvas._resolve_palette(label=None).vertex_fill
 
@@ -5182,15 +5189,15 @@ def test_square_marker_outline_keeps_its_corners(
 def test_orientation_arrow_draws_over_its_hovered_rotation_handle(
     *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _load_owned_shapes(
+    (shape,) = _load_owned_shapes(
         canvas=canvas,
         monkeypatch=monkeypatch,
-        shapes=[
-            ("oriented_rectangle", ((100, 150), (200, 150), (200, 162), (100, 162)))
-        ],
-        scale=0.5,
+        shapes=[("oriented_rectangle", ((10, 10), (12, 10), (12, 20), (10, 20)))],
+        scale=8.0,
     )
-    handle = canvas.transform_image_point_to_widget(point=QPointF(150, 162))
+    handle = canvas.transform_image_point_to_widget(
+        point=QPointF(*_shape.get_rotation_handle(shape=shape, index=2, scale=8.0))
+    )
     _hover_widget_point(canvas=canvas, at=(handle.x(), handle.y()))
     with_arrow = canvas.grab().toImage()
     monkeypatch.setattr(
@@ -5201,10 +5208,10 @@ def test_orientation_arrow_draws_over_its_hovered_rotation_handle(
     x, y = round(handle.x()), round(handle.y())
     arrow_pixels = [
         (px, py)
-        for px, py in itertools.product(range(x - 15, x + 15), range(y - 15, y + 15))
+        for px, py in itertools.product(range(x - 4, x + 5), range(y - 4, y + 5))
         if with_arrow.pixel(px, py) != without_arrow.pixel(px, py)
     ]
-    assert canvas._hover.rotation == 3
+    assert canvas._hover.rotation == 2
     assert arrow_pixels
 
 
@@ -5291,9 +5298,9 @@ def _press_and_drag_along(
         pytest.param(
             [
                 ("oriented_rectangle", ((20, 35), (80, 35), (80, 70), (20, 70))),
-                ("rectangle", ((50, 43), (90, 75))),
+                ("rectangle", ((50, 21), (90, 75))),
             ],
-            [(50, 35)],
+            [(50, 13)],
             (0, "rotation", 1),
             (),
             (),
@@ -5403,13 +5410,13 @@ def _press_and_drag_along(
         ),
         pytest.param(
             [
-                ("point", ((94.5, 82.5),)),
+                ("point", ((94.5, 104.5),)),
                 (
                     "oriented_rectangle",
                     ((49.5, 80.5), (139.5, 80.5), (139.5, 81), (49.5, 81)),
                 ),
             ],
-            [(94, 82)],
+            [(94, 104)],
             (1, "rotation", 3),
             (),
             (),

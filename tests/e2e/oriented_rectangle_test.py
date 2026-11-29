@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
+from labelme import _shape
 from labelme._app import MainWindow
 from labelme._widgets._canvas import Canvas
 
@@ -73,8 +74,9 @@ def test_drag_rotation_handle_rotates_oriented_rectangle(
 
     raw_win._switch_canvas_mode(edit=True, create_mode=None)
 
-    p0, p1 = original_points[0], original_points[1]
-    handle = QPointF((p0.x() + p1.x()) / 2, (p0.y() + p1.y()) / 2)
+    handle = QPointF(
+        *_shape.get_rotation_handle(shape=shape, index=1, scale=canvas.scale)
+    )
     relative = handle - original_centroid
     angle = math.pi / 2
     target = original_centroid + QPointF(

@@ -1586,7 +1586,7 @@ class Canvas(QtWidgets.QWidget):
         assert self._hover.shape is not None
         assert self._hover.rotation is not None
         handle = _shape.get_rotation_handle(
-            shape=self._hover.shape, index=self._hover.rotation
+            shape=self._hover.shape, index=self._hover.rotation, scale=self.scale
         )
         self._rotation_center = _shape.oriented_rectangle_center(
             shape=self._hover.shape

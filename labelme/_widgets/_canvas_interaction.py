@@ -92,7 +92,7 @@ def find_hover_target(
     # Pass 2: rotation handle proximity
     for shape in editable:
         idx = nearest_rotation_point_index(
-            shape=shape, point=point, image_epsilon=image_epsilon
+            shape=shape, point=point, scale=scale, image_epsilon=image_epsilon
         )
         if idx is not None:
             return HitTarget(kind=HitKind.ROTATION_HANDLE, shape=shape, index=idx)

@@ -584,10 +584,11 @@ def test_rotation_highlight_colors_rotation_group_without_coloring_vertices() ->
         scale=1.0,
         rotation_highlight=VertexHighlight(index=1, mode="move"),
         highlight=None,
+        background=QtCore.Qt.GlobalColor.black,
     )
 
-    assert image.pixelColor(100, 50) == QtGui.QColor(255, 255, 255)
-    assert image.pixelColor(150, 100) == QtGui.QColor(255, 255, 255)
+    assert image.pixelColor(100, 28) == QtGui.QColor(255, 255, 255)
+    assert image.pixelColor(172, 100) == QtGui.QColor(255, 255, 255)
     assert image.pixelColor(50, 50) == QtGui.QColor(255, 0, 0)
 
 

@@ -18,8 +18,10 @@ from .._shape import CIRCLE_POINT_COUNT
 from .._shape import LINE_POINT_COUNT
 from .._shape import ORIENTED_RECTANGLE_POINT_COUNT
 from .._shape import RECTANGLE_POINT_COUNT
+from .._shape import ROTATION_HANDLE_GAP
 from .._shape import Shape
 from .._shape import get_rotation_handle
+from .._shape import get_rotation_handles
 from .._shape import image_extent
 from .._shape import nearest_edge_index
 from .._shape import oriented_rectangle_arrow_points
@@ -280,9 +282,9 @@ def _nearest_marker_containing(
     if layer.kind == "vertex":
         centers = shape.points[indices]
     else:
-        centers = np.array(
-            [get_rotation_handle(shape=shape, index=int(i)) for i in indices]
-        ).reshape(-1, 2)
+        centers = get_rotation_handles(points=shape.points, scale=context.scale)[
+            indices
+        ]
     offsets = np.abs(point - centers) * context.scale
     distances = np.hypot(offsets[:, 0], offsets[:, 1])
     sizes = np.full(len(indices), float(context.point_size))
@@ -349,7 +351,11 @@ _LARGEST_HIGHLIGHT: Final = VertexHighlight(index=0, mode="near")
 
 
 def marker_reach(*, point_size: int) -> float:
-    return point_size * _LARGEST_HIGHLIGHT.size_factor / 2 + _OUTLINE_WIDTH
+    return (
+        ROTATION_HANDLE_GAP
+        + point_size * _LARGEST_HIGHLIGHT.size_factor / 2
+        + _OUTLINE_WIDTH
+    )
 
 
 def intersects_rect(
@@ -740,7 +746,7 @@ def _append_shape_rotation_vertex(
         default_size=context.point_size,
         default_point_type=context.point_type,
     )
-    handle = get_rotation_handle(shape=shape, index=vertex_index)
+    handle = get_rotation_handle(shape=shape, index=vertex_index, scale=context.scale)
     pos = QtCore.QPointF(*(handle * context.scale))
     _append_vertex(vertices=vertices, pos=pos, size=size, point_type=point_type)
 

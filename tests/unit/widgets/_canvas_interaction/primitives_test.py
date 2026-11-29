@@ -213,17 +213,13 @@ def test_category_precedence_vertex_over_body_across_shapes() -> None:
 
 
 def test_rotation_handle_beats_edge_across_shapes() -> None:
-    # The oriented rectangle's rotation handle 1 sits at (20, 0); a polygon's
-    # edge passes through that same point. The polygon is examined first in
-    # candidate (reverse paint) order, so a per-shape (rather than global
-    # per-category) resolution would wrongly report its edge.
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     polygon = _polygon(
-        points=[(-100, 0), (100, 0), (100, 50), (-100, 50)], visible=True
+        points=[(-100, -22), (100, -22), (100, 50), (-100, 50)], visible=True
     )
     result = _find_unhovered(
         shapes=[oriented_rect, polygon],
-        point=_point(x=20.0, y=0.0),
+        point=_point(x=20.0, y=-22.0),
         scale=_SCALE,
         epsilon=_EPSILON,
         point_size=_POINT_SIZE,
@@ -236,15 +232,13 @@ def test_rotation_handle_beats_edge_across_shapes() -> None:
 
 
 def test_rotation_handle_beats_body_across_shapes() -> None:
-    # (20, 0) is both the oriented rectangle's rotation handle 1 and well
-    # inside a larger polygon's interior; the polygon is examined first.
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     big_body_shape = _polygon(
         points=[(-50, -50), (200, -50), (200, 200), (-50, 200)], visible=True
     )
     result = _find_unhovered(
         shapes=[oriented_rect, big_body_shape],
-        point=_point(x=20.0, y=0.0),
+        point=_point(x=20.0, y=-22.0),
         scale=_SCALE,
         epsilon=_EPSILON,
         point_size=_POINT_SIZE,
@@ -259,11 +253,11 @@ def test_rotation_handle_beats_body_across_shapes() -> None:
 def test_vertex_beats_rotation_handle_beside_their_markers() -> None:
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     polygon_with_vertex = _polygon(
-        points=[(20, 0), (60, 0), (60, 30), (20, 30)], visible=True
+        points=[(20, -22), (60, -22), (60, 30), (20, 30)], visible=True
     )
     result = _find_unhovered(
         shapes=[polygon_with_vertex, oriented_rect],
-        point=_point(x=20.0, y=-7.0),
+        point=_point(x=20.0, y=-29.0),
         scale=_SCALE,
         epsilon=_EPSILON,
         point_size=_POINT_SIZE,
@@ -278,11 +272,11 @@ def test_vertex_beats_rotation_handle_beside_their_markers() -> None:
 def test_rotation_handle_drawn_over_a_vertex_takes_the_press() -> None:
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     polygon_with_vertex = _polygon(
-        points=[(20, 0), (60, 0), (60, 30), (20, 30)], visible=True
+        points=[(20, -22), (60, -22), (60, 30), (20, 30)], visible=True
     )
     result = _find_unhovered(
         shapes=[polygon_with_vertex, oriented_rect],
-        point=_point(x=20.0, y=0.0),
+        point=_point(x=20.0, y=-22.0),
         scale=_SCALE,
         epsilon=_EPSILON,
         point_size=_POINT_SIZE,

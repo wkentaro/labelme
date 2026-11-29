@@ -68,12 +68,13 @@ def nearest_rotation_point_index(
     *,
     shape: Shape,
     point: npt.NDArray[np.float64],
+    scale: float,
     image_epsilon: float,
 ) -> int | None:
     if not is_full_oriented_rectangle(shape=shape):
         return None
     distances = np.linalg.norm(
-        get_rotation_handles(points=shape.points) - point, axis=1
+        get_rotation_handles(points=shape.points, scale=scale) - point, axis=1
     )
     return _find_closest_index_within(distances=distances, epsilon=image_epsilon)
 
