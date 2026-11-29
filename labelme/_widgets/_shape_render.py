@@ -543,13 +543,6 @@ def _shape_paths(
     paths = cache._get(key=key) if cache is not None and key is not None else None
     if paths is None:
         paths = _build_shape_points_paths(shape=shape, context=context)
-        for rect, point_type in paths.vertices:
-            # A zero-width pen is cosmetic in Qt and would still paint a dot.
-            if rect.isEmpty():
-                continue
-            paths.vertex_points.setdefault(
-                (rect.width(), point_type), QtGui.QPolygonF()
-            ).append(rect.center())
         if cache is not None and key is not None:
             cache._put(
                 key=key,
