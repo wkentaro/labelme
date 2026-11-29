@@ -707,14 +707,13 @@ def _build_shape_points_paths(
         hovered = context.highlight is not None and context.highlight.index == i
         if not (context.show_vertices or hovered):
             continue
-        on_top = hovered and is_oriented_rectangle
-        if is_oriented_rectangle and not on_top:
+        if is_oriented_rectangle and not hovered:
             corner = tuple(points[i])
             if corner in grouped_corners:
                 continue
             grouped_corners.add(corner)
         _append_shape_vertex(
-            vertices=paths.hover_vertex if on_top else paths.vertices,
+            vertices=paths.hover_vertex if hovered else paths.vertices,
             shape=shape,
             context=context,
             vertex_index=i,
