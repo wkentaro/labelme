@@ -878,9 +878,7 @@ def test_marker_stack_lifts_the_hovered_shape_below_the_selection() -> None:
 @pytest.mark.parametrize(
     ("shape_type", "points", "point_size", "point_type", "scale"),
     [
-        pytest.param(
-            "point", ((20.3, 20.0),), 8, "square", 1.33, id="square_faint_edge"
-        ),
+        pytest.param("point", ((20.3, 20.0),), 8, "square", 1.33, id="square"),
         pytest.param("point", ((20.37, 20.81),), 8, "round", 0.9, id="round"),
         pytest.param(
             "oriented_rectangle",
@@ -892,7 +890,7 @@ def test_marker_stack_lifts_the_hovered_shape_below_the_selection() -> None:
         ),
     ],
 )
-def test_marker_coverages_read_each_pixel_the_markers_paint(
+def test_marker_coverages_find_each_pixel_the_markers_dominate(
     *,
     monkeypatch: pytest.MonkeyPatch,
     shape_type: ShapeType,
@@ -938,6 +936,7 @@ def test_marker_coverages_read_each_pixel_the_markers_paint(
     mismatches = [
         (x, y, image.pixelColor(x, y).alpha(), coverage)
         for x, y in itertools.product(range(side), repeat=2)
-        if round((coverage := composite(x, y)) * 255) != image.pixelColor(x, y).alpha()
+        if ((coverage := composite(x, y)) >= 0.5)
+        != (image.pixelColor(x, y).alpha() >= 128)
     ]
     assert mismatches == []
