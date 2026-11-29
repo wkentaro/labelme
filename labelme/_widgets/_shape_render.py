@@ -31,6 +31,15 @@ from .._shape import oriented_rectangle_arrow_points
 MarkerKind = Literal["vertex", "rotation"]
 Marker = tuple[MarkerKind, int]
 _MarkerGroup = Literal["vertices", "rotations", "hovered", "negatives"]
+_MarkerPass = Literal["outline", "fill", "mark"]
+_MarkerPaintOrder = dict[_MarkerGroup, tuple[_MarkerPass, ...]]
+
+_MARKER_PAINT_ORDER: Final[_MarkerPaintOrder] = {
+    "vertices": ("outline", "fill"),
+    "rotations": ("outline", "fill"),
+    "hovered": ("outline", "fill"),
+    "negatives": ("outline", "fill", "mark"),
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -573,6 +582,14 @@ class _ShapePaths:
         default_factory=QtGui.QPainterPath
     )
 
+    def markers(self, *, group: _MarkerGroup) -> list[_Vertex]:
+        return {
+            "vertices": self.vertices,
+            "rotations": self.rotation_vertices,
+            "hovered": self.hover_vertex,
+            "negatives": self.negative_vertices,
+        }[group]
+
 
 def _shape_paths(
     *,
@@ -638,39 +655,44 @@ def _marker_pen(
 
 
 def _paint_markers(
-    *, painter: QtGui.QPainter, context: ShapeRenderContext, paths: _ShapePaths
+    *,
+    painter: QtGui.QPainter,
+    context: ShapeRenderContext,
+    paths: _ShapePaths,
+    order: _MarkerPaintOrder = _MARKER_PAINT_ORDER,
 ) -> None:
     if not context.outline:
         return
-    painter.setPen(
-        _marker_pen(color=_line_color(context=context), style=context.line_style)
-    )
-    _paint_filled_vertices(
-        painter=painter,
-        vertices=paths.vertices,
-        fill=_marker_fill(context=context, group="vertices"),
-        points=paths.vertex_points,
-    )
-    _paint_filled_vertices(
-        painter=painter,
-        vertices=paths.rotation_vertices,
-        fill=_marker_fill(context=context, group="rotations"),
-    )
-    _paint_filled_vertices(
-        painter=painter,
-        vertices=paths.hover_vertex,
-        fill=_marker_fill(context=context, group="hovered"),
-    )
+    for group, passes in order.items():
+        vertices = paths.markers(group=group)
+        if not vertices:
+            continue
+        fill = _marker_fill(context=context, group=group)
+        pen = (
+            _marker_pen(color=fill)
+            if group == "negatives"
+            else _marker_pen(
+                color=_line_color(context=context), style=context.line_style
+            )
+        )
+        for marker_pass in passes:
+            painter.setPen(pen)
+            match marker_pass:
+                case "mark":
+                    _paint_minus_marks(painter=painter, vertices=vertices)
+                case "outline" | "fill":
+                    _paint_filled_vertices(
+                        painter=painter,
+                        vertices=vertices,
+                        fill=fill,
+                        marker_pass=marker_pass,
+                        points=paths.vertex_points if group == "vertices" else None,
+                    )
+                case _:
+                    typing.assert_never(marker_pass)
     if paths.orientation_arrow.length() > 0:
         painter.setPen(QtGui.QPen(context.palette.vertex_fill, _OUTLINE_WIDTH))
         painter.drawPath(paths.orientation_arrow)
-    if paths.negative_vertices:
-        neg_color = _marker_fill(context=context, group="negatives")
-        painter.setPen(_marker_pen(color=neg_color))
-        _paint_filled_vertices(
-            painter=painter, vertices=paths.negative_vertices, fill=neg_color
-        )
-        _paint_minus_marks(painter=painter, vertices=paths.negative_vertices)
 
 
 def _marker_fill(*, context: ShapeRenderContext, group: _MarkerGroup) -> QtGui.QColor:
@@ -704,7 +726,8 @@ def _paint_filled_vertices(
     painter: QtGui.QPainter,
     vertices: list[_Vertex],
     fill: QtGui.QColor,
-    points: dict[tuple[float, str], QtGui.QPolygonF] | None = None,
+    marker_pass: Literal["outline", "fill"],
+    points: dict[tuple[float, str], QtGui.QPolygonF] | None,
 ) -> None:
     # Independent translucent strokes accumulate opacity where markers overlap.
     # Keep their combined outline, and only split ordinary opaque strokes.
@@ -721,44 +744,59 @@ def _paint_filled_vertices(
     # translucent fill and hide a contrasting outline between overlapping
     # markers. One opaque color for both looks the same either way.
     if points is not None and draw_individually and fill == pen.color():
-        _paint_vertex_points(painter=painter, points=points, fill=fill)
+        _paint_vertex_points(
+            painter=painter,
+            points=points,
+            color=fill,
+            grow=pen.widthF() if marker_pass == "outline" else 0.0,
+        )
         return
+    match marker_pass:
+        case "outline" if draw_individually:
+            for rect, point_type in vertices:
+                if point_type == "round":
+                    painter.drawEllipse(rect)
+                else:
+                    painter.drawRect(rect)
+        case "outline":
+            painter.drawPath(_vertex_path(vertices=vertices))
+        case "fill":
+            path = _vertex_path(vertices=vertices)
+            path.setFillRule(QtCore.Qt.FillRule.WindingFill)
+            painter.fillPath(path, fill)
+        case _:
+            typing.assert_never(marker_pass)
+
+
+def _vertex_path(*, vertices: list[_Vertex]) -> QtGui.QPainterPath:
     path = QtGui.QPainterPath()
     for rect, point_type in vertices:
         if point_type == "round":
-            if draw_individually:
-                painter.drawEllipse(rect)
             path.addEllipse(rect)
         else:
-            if draw_individually:
-                painter.drawRect(rect)
             path.addRect(rect)
-    if not draw_individually:
-        painter.drawPath(path)
-    path.setFillRule(QtCore.Qt.FillRule.WindingFill)
-    painter.fillPath(path, fill)
+    return path
 
 
 def _paint_vertex_points(
     *,
     painter: QtGui.QPainter,
     points: dict[tuple[float, str], QtGui.QPolygonF],
-    fill: QtGui.QColor,
+    color: QtGui.QColor,
+    grow: float,
 ) -> None:
     # One wide capped pen paints all markers of a size in a single call, far
     # cheaper than an ellipse each on dense Shapes.
     pen = painter.pen()
     for (size, point_type), centers in points.items():
-        cap = (
+        marker = QtGui.QPen(color, size + grow)
+        marker.setCapStyle(
             QtCore.Qt.PenCapStyle.RoundCap
             if point_type == "round"
             else QtCore.Qt.PenCapStyle.SquareCap
         )
-        for color, width in ((pen.color(), size + pen.widthF()), (fill, size)):
-            marker = QtGui.QPen(color, width)
-            marker.setCapStyle(cap)
-            painter.setPen(marker)
-            painter.drawPoints(centers)
+        painter.setPen(marker)
+        painter.drawPoints(centers)
     painter.setPen(pen)
 
 
@@ -873,12 +911,6 @@ def _build_marker_paths(
     *, shape: Shape, context: ShapeRenderContext, layers: list[_MarkerLayer]
 ) -> _ShapePaths:
     paths = _ShapePaths()
-    groups = {
-        "vertices": paths.vertices,
-        "rotations": paths.rotation_vertices,
-        "hovered": paths.hover_vertex,
-        "negatives": paths.negative_vertices,
-    }
     for layer in layers:
         append = (
             _append_shape_vertex
@@ -887,7 +919,7 @@ def _build_marker_paths(
         )
         for index in layer.indices:
             append(
-                vertices=groups[layer.group],
+                vertices=paths.markers(group=layer.group),
                 shape=shape,
                 context=context,
                 vertex_index=int(index),

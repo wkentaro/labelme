@@ -22,7 +22,8 @@ def _paint_combined_vertices(
     painter: QtGui.QPainter,
     vertices: list[tuple[QtCore.QRectF, str]],
     fill: QtGui.QColor,
-    points: object = None,
+    marker_pass: Literal["outline", "fill"],
+    points: object,
 ) -> None:
     del points
     path = QtGui.QPainterPath()
@@ -31,7 +32,9 @@ def _paint_combined_vertices(
             path.addEllipse(rect)
         else:
             path.addRect(rect)
-    painter.drawPath(path)
+    if marker_pass == "outline":
+        painter.drawPath(path)
+        return
     path.setFillRule(QtCore.Qt.FillRule.WindingFill)
     painter.fillPath(path, fill)
 
