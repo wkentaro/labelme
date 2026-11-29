@@ -5559,6 +5559,51 @@ def _drag_from(*, canvas: Canvas, start: QPointF, end: QPointF) -> None:
 
 
 @pytest.mark.parametrize(
+    ("scale", "corners", "corner", "start", "end"),
+    [
+        pytest.param(
+            0.75,
+            [(80, 80), (88, 92), (28, 132), (20, 120)],
+            0,
+            QPointF(57, 64),
+            QPointF(66, 71),
+            id="75-percent",
+        ),
+        pytest.param(
+            0.1,
+            [(579.99, 440), (519.99, 350), (69.99, 650), (129.99, 740)],
+            1,
+            QPointF(49, 39),
+            QPointF(49, 51),
+            id="10-percent",
+        ),
+    ],
+)
+def test_drag_resizes_the_corner_an_overlapping_rotation_handle_leaves_unpainted(
+    *,
+    canvas: Canvas,
+    scale: float,
+    corners: list[tuple[float, float]],
+    corner: int,
+    start: QPointF,
+    end: QPointF,
+) -> None:
+    canvas.pixmap = QtGui.QPixmap(2400, 1800)
+    canvas.set_point_size(point_size=8)
+    shape = _make_oriented_rectangle(corners=corners)
+    canvas.load_shapes(shapes=[shape])
+    canvas.scale = scale
+    opposite = (corner + 2) % 4
+    anchor = shape.points[opposite].copy()
+
+    _drag_from(canvas=canvas, start=start, end=end)
+
+    np.testing.assert_array_equal(shape.points[opposite], anchor)
+    image_end = canvas.transform_widget_point_to_image(point=end)
+    assert tuple(shape.points[corner]) == pytest.approx((image_end.x(), image_end.y()))
+
+
+@pytest.mark.parametrize(
     ("ratio", "scale", "centers", "pointer"),
     [
         pytest.param(2.0, 1.0, ((40, 40.25), (35.499, 40.25)), (40, 40), id="retina"),
