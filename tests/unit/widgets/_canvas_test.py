@@ -4822,3 +4822,222 @@ def test_unhovered_rotation_handle_paints_over_the_corner_beside_it(
     drawn = canvas.grab().toImage().pixelColor(80, 22)
 
     assert drawn == canvas._resolve_palette(label=None).vertex_fill
+
+
+_Points = tuple[tuple[float, float], ...]
+
+
+def _owner_palette(*, owner: int) -> Palette:
+    def shade(value: int) -> QtGui.QColor:
+        rgb = [0, 0, 0]
+        rgb[owner] = value
+        return QtGui.QColor(*rgb)
+
+    clear = QtGui.QColor(0, 0, 0, 0)
+    return Palette(
+        line=shade(255),
+        fill=clear,
+        select_line=shade(235),
+        select_fill=clear,
+        vertex_fill=shade(215),
+        hvertex_fill=shade(195),
+    )
+
+
+def _load_owned_shapes(
+    *,
+    canvas: Canvas,
+    monkeypatch: pytest.MonkeyPatch,
+    shapes: list[tuple[ShapeType, _Points]],
+    selected: tuple[int, ...] = (),
+    locked: tuple[int, ...] = (),
+    point_size: int = 8,
+    scale: float = 1.0,
+) -> list[Shape]:
+    pixmap = QtGui.QPixmap(300, 220)
+    pixmap.fill(QtGui.QColor("black"))
+    canvas.pixmap = pixmap
+    canvas.set_point_size(point_size=point_size)
+    monkeypatch.setattr(
+        canvas,
+        "_resolve_palette",
+        lambda *, label: _owner_palette(owner=int(label)),
+    )
+    loaded = [
+        Shape(
+            label=str(owner),
+            shape_type=shape_type,
+            points=np.array(points, dtype=np.float64),
+            closed=True,
+            locked=owner in locked,
+        )
+        for owner, (shape_type, points) in enumerate(shapes)
+    ]
+    canvas.load_shapes(shapes=loaded)
+    canvas.selection_changed.connect(
+        lambda chosen: setattr(canvas, "selected_shapes", chosen)
+    )
+    canvas.selected_shapes = [loaded[i] for i in selected]
+    canvas.scale = scale
+    return loaded
+
+
+def _owner_of(*, color: QtGui.QColor) -> int | None:
+    channels = (color.red(), color.green(), color.blue())
+    owner = int(np.argmax(channels))
+    if channels[owner] == 0 or channels[owner] < 0.75 * sum(channels):
+        return None
+    return owner
+
+
+def _drawn_owner(*, canvas: Canvas, at: QtCore.QPoint) -> int | None:
+    return _owner_of(color=canvas.grab().toImage().pixelColor(at))
+
+
+def _hover_widget_point(*, canvas: Canvas, at: tuple[float, float]) -> None:
+    canvas._refresh_hover_state(
+        pos=canvas.transform_widget_point_to_image(point=QPointF(*at))
+    )
+
+
+@pytest.mark.parametrize(
+    ("shapes", "hovered", "selected", "locked", "pixel", "owner"),
+    [
+        pytest.param(
+            [
+                ("rectangle", ((80, 80), (40, 45))),
+                ("rectangle", ((84, 80), (140, 150))),
+            ],
+            None,
+            (0,),
+            (),
+            (82, 80),
+            0,
+            id="selected_over_later",
+        ),
+        pytest.param(
+            [
+                ("rectangle", ((80, 80), (40, 45))),
+                ("rectangle", ((84, 80), (140, 150))),
+            ],
+            (40, 45),
+            (),
+            (),
+            (82, 80),
+            0,
+            id="hovered_shape_over_later",
+        ),
+        pytest.param(
+            [
+                ("rectangle", ((80, 80), (40, 45))),
+                ("rectangle", ((84, 80), (140, 150))),
+            ],
+            (140, 150),
+            (0,),
+            (),
+            (82, 80),
+            0,
+            id="selected_over_hovered",
+        ),
+        pytest.param(
+            [
+                ("rectangle", ((80, 80), (45, 45))),
+                ("rectangle", ((80, 80), (140, 150))),
+            ],
+            None,
+            (),
+            (1,),
+            (80, 80),
+            0,
+            id="unlocked_over_later_locked",
+        ),
+        pytest.param(
+            [
+                ("rectangle", ((60, 60), (20, 20))),
+                ("polygon", ((60, 30), (60, 120), (150, 120), (150, 30))),
+            ],
+            None,
+            (),
+            (),
+            (60, 60),
+            0,
+            id="marker_over_later_outline",
+        ),
+    ],
+)
+def test_marker_paints_over_the_shapes_below_it_in_the_marker_stack(
+    *,
+    canvas: Canvas,
+    monkeypatch: pytest.MonkeyPatch,
+    shapes: list[tuple[ShapeType, _Points]],
+    hovered: tuple[float, float] | None,
+    selected: tuple[int, ...],
+    locked: tuple[int, ...],
+    pixel: tuple[int, int],
+    owner: int,
+) -> None:
+    _load_owned_shapes(
+        canvas=canvas,
+        monkeypatch=monkeypatch,
+        shapes=shapes,
+        selected=selected,
+        locked=locked,
+    )
+    if hovered is not None:
+        _hover_widget_point(canvas=canvas, at=hovered)
+
+    assert _drawn_owner(canvas=canvas, at=QtCore.QPoint(*pixel)) == owner
+
+
+def test_marker_paints_over_the_fill_of_a_later_selected_shape(
+    *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _load_owned_shapes(
+        canvas=canvas,
+        monkeypatch=monkeypatch,
+        shapes=[
+            ("rectangle", ((20, 20), (60, 60))),
+            ("rectangle", ((40, 40), (120, 100))),
+        ],
+        selected=(1,),
+    )
+    monkeypatch.setattr(
+        canvas,
+        "_resolve_palette",
+        lambda *, label: dataclasses.replace(
+            _owner_palette(owner=int(label)),
+            select_fill=_owner_palette(owner=int(label)).line,
+        ),
+    )
+
+    assert _drawn_owner(canvas=canvas, at=QtCore.QPoint(60, 60)) == 0
+    assert _drawn_owner(canvas=canvas, at=QtCore.QPoint(80, 70)) == 1
+
+
+def test_orientation_arrow_draws_over_its_hovered_rotation_handle(
+    *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _load_owned_shapes(
+        canvas=canvas,
+        monkeypatch=monkeypatch,
+        shapes=[
+            ("oriented_rectangle", ((100, 150), (200, 150), (200, 162), (100, 162)))
+        ],
+        scale=0.5,
+    )
+    handle = canvas.transform_image_point_to_widget(point=QPointF(150, 162))
+    _hover_widget_point(canvas=canvas, at=(handle.x(), handle.y()))
+    with_arrow = canvas.grab().toImage()
+    monkeypatch.setattr(
+        _shape_render, "_build_shape_oriented_rectangle_arrow_path", lambda **_: None
+    )
+    without_arrow = canvas.grab().toImage()
+
+    x, y = round(handle.x()), round(handle.y())
+    arrow_pixels = [
+        (px, py)
+        for px, py in itertools.product(range(x - 15, x + 15), range(y - 15, y + 15))
+        if with_arrow.pixel(px, py) != without_arrow.pixel(px, py)
+    ]
+    assert canvas._hover.rotation == 3
+    assert arrow_pixels
