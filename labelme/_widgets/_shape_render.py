@@ -271,44 +271,69 @@ def marker_coverages(
     if pixel.adjusted(-reach, -reach, reach, reach).intersects(
         arrow.controlPointRect()
     ):
-        (arrow_coverage,) = coverages(paths=[_ShapePaths(orientation_arrow=arrow)])
+        (arrow_coverage,) = coverages(
+            paths=[_ShapePaths(orientation_arrow=arrow)], order={}
+        )
         yield None, arrow_coverage
     center = np.array([pixel.center().x(), pixel.center().y()]) / context.scale
-    for layer in reversed(
-        _marker_layers(
-            shape=shape,
-            highlight=context.highlight,
-            rotation_highlight=context.rotation_highlight,
-            show_vertices=context.show_vertices,
-        )
-    ):
-        reached, filling = _reaching_markers(
-            shape=shape,
-            layer=layer,
-            context=context,
-            center=center,
-            pixel_half=pixel.width() / 2,
-        )
-        for chunk in _chunks(indices=reached[::-1]):
-            paths = [
-                _build_marker_paths(
+    layers = _marker_layers(
+        shape=shape,
+        highlight=context.highlight,
+        rotation_highlight=context.rotation_highlight,
+        show_vertices=context.show_vertices,
+    )
+    for group, passes in reversed(_MARKER_PAINT_ORDER.items()):
+        group_layers = [layer for layer in layers if layer.group == group]
+        for marker_pass in reversed(passes):
+            for layer in reversed(group_layers):
+                reached, filling = _reaching_markers(
+                    shape=shape,
+                    layer=layer,
+                    marker_pass=marker_pass,
+                    context=context,
+                    center=center,
+                    pixel_half=pixel.width() / 2,
+                )
+                yield from _pass_coverages(
                     shape=shape,
                     context=context,
-                    layers=[dataclasses.replace(layer, indices=marker)],
+                    layer=layer,
+                    indices=reached,
+                    coverages=functools.partial(
+                        coverages, order={group: (marker_pass,)}
+                    ),
                 )
-                for marker in chunk.reshape(-1, 1)
-            ]
-            for index, coverage in zip(chunk, coverages(paths=paths), strict=True):
-                yield (layer.kind, int(index)), coverage
-        if filling is not None:
-            yield (layer.kind, filling), 1.0
-            return
+                if filling is not None:
+                    yield (layer.kind, filling), 1.0
+                    return
+
+
+def _pass_coverages(
+    *,
+    shape: Shape,
+    context: ShapeRenderContext,
+    layer: _MarkerLayer,
+    indices: npt.NDArray[np.intp],
+    coverages: Callable[..., list[float]],
+) -> Iterator[tuple[Marker, float]]:
+    for chunk in _chunks(indices=indices[::-1]):
+        paths = [
+            _build_marker_paths(
+                shape=shape,
+                context=context,
+                layers=[dataclasses.replace(layer, indices=marker)],
+            )
+            for marker in chunk.reshape(-1, 1)
+        ]
+        for index, coverage in zip(chunk, coverages(paths=paths), strict=True):
+            yield (layer.kind, int(index)), coverage
 
 
 def _reaching_markers(
     *,
     shape: Shape,
     layer: _MarkerLayer,
+    marker_pass: _MarkerPass,
     context: ShapeRenderContext,
     center: npt.NDArray[np.float64],
     pixel_half: float,
@@ -316,7 +341,8 @@ def _reaching_markers(
     highlight = (
         context.highlight if layer.kind == "vertex" else context.rotation_highlight
     )
-    marker_half = (context.point_size + _OUTLINE_WIDTH) / 2
+    stroke = _OUTLINE_WIDTH if marker_pass == "outline" else 0.0
+    marker_half = (context.point_size + stroke) / 2
     pixel_reach = pixel_half + _RASTER_SLACK
     bound = (
         marker_half + pixel_reach * math.sqrt(2)
@@ -333,12 +359,13 @@ def _reaching_markers(
         np.flatnonzero(
             measure(test=_fills, deltas=deltas, indices=indices, pixel_half=pixel_half)
         )
-        if _marker_fill(context=context, group=layer.group).alphaF() == 1
+        if marker_pass == "fill"
+        and _marker_fill(context=context, group=layer.group).alphaF() == 1
         else np.array([], dtype=np.intp)
     )
     above = filled[-1] + 1 if len(filled) else 0
     reached = measure(
-        test=_covers,
+        test=functools.partial(_covers, stroke=stroke),
         deltas=deltas[above:],
         indices=indices[above:],
         pixel_half=pixel_reach,
@@ -356,6 +383,7 @@ def _chunks(*, indices: npt.NDArray[np.intp]) -> Iterator[npt.NDArray[np.intp]]:
 def _painted_coverages(
     *,
     paths: list[_ShapePaths],
+    order: _MarkerPaintOrder,
     context: ShapeRenderContext,
     world: QtGui.QTransform,
     origin: QtCore.QPointF,
@@ -378,7 +406,7 @@ def _painted_coverages(
             world
             * QtGui.QTransform.fromTranslate(i * cell / ratio - corner.x(), -corner.y())
         )
-        _paint_markers(painter=painter, context=context, paths=marker)
+        _paint_markers(painter=painter, context=context, paths=marker, order=order)
     painter.end()
     return [
         image.pixelColor(i * cell + border, border).alphaF() for i in range(len(paths))
@@ -1070,10 +1098,11 @@ def _covers(
     point_type: Literal["square", "round"],
     pixel_half: float,
     scale: float,
+    stroke: float,
 ) -> npt.NDArray[np.bool_]:
     if size <= 0:
         return np.zeros(len(deltas), dtype=bool)
-    marker_half = (size + _OUTLINE_WIDTH) / 2
+    marker_half = (size + stroke) / 2
     gaps = np.maximum(np.abs(deltas) * scale - pixel_half, 0)
     if point_type == "round":
         return np.einsum("ij,ij->i", gaps, gaps) < marker_half**2
