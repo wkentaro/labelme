@@ -162,6 +162,21 @@ def test_drag_along_rotation_handle_press_ray_keeps_box_angle(
     assert _top_edge_degrees(box=box) == pytest.approx(0.0)
 
 
+def test_drag_from_box_center_toward_grabbed_handle_keeps_box_angle(
+    *, qtbot: QtBot, raw_win: MainWindow
+) -> None:
+    box = _load_box_at_unit_scale(
+        win=raw_win, corners=[[208, 120], [288, 120], [288, 126], [208, 126]]
+    )
+    original = box.points.copy()
+
+    _drag_top_rotation_handle(
+        qtbot=qtbot, win=raw_win, box=box, start=QPoint(248, 123), end=QPoint(248, 119)
+    )
+
+    np.testing.assert_array_equal(box.points, original)
+
+
 def test_drag_vertex_out_of_pixmap_clips_oriented_rectangle(
     *,
     qtbot: QtBot,
