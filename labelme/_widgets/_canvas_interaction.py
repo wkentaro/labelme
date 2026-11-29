@@ -9,6 +9,7 @@ import numpy as np
 import numpy.typing as npt
 from PySide6.QtCore import Qt
 
+from .._shape import ROTATION_HANDLE_GAP
 from .._shape import Shape
 from .._shape import image_extent
 from .._shape import nearest_edge_index
@@ -55,7 +56,9 @@ def find_hover_target(
 
     # Every pass below costs array work per shape, so drop the shapes the
     # pointer is nowhere near once, up front.
-    margin = max(image_epsilon, marker_reach(point_size=point_size) / scale)
+    margin = (
+        max(epsilon + ROTATION_HANDLE_GAP, marker_reach(point_size=point_size)) / scale
+    )
     shapes = [
         shape
         for shape in shapes
