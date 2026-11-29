@@ -287,6 +287,24 @@ def test_rotation_handle_drawn_over_a_vertex_takes_the_press() -> None:
     )
 
 
+@pytest.mark.parametrize(("epsilon", "point_size"), [(20.0, 8), (10.0, 3)])
+def test_rotation_handle_hovers_within_epsilon_beyond_it(
+    *, epsilon: float, point_size: int
+) -> None:
+    oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
+    result = _find_unhovered(
+        shapes=[oriented_rect],
+        point=_point(x=20.0, y=-22.0 - (epsilon - 1)),
+        scale=_SCALE,
+        epsilon=epsilon,
+        point_size=point_size,
+        priority_shape=None,
+    )
+    assert result == HitTarget(
+        kind=HitKind.ROTATION_HANDLE, shape=oriented_rect, index=1
+    )
+
+
 # ---------------------------------------------------------------------------
 # find_hover_target — edge pass only for can_add_point shapes
 # ---------------------------------------------------------------------------
