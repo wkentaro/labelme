@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import collections
+import dataclasses
 import itertools
 import math
 from typing import Final
 from typing import Literal
+from unittest import mock
 
 import numpy as np
 import pytest
+from hypothesis import example
+from hypothesis import given
+from hypothesis import settings
+from hypothesis import strategies as st
 from PySide6 import QtCore
 from PySide6 import QtGui
 
@@ -20,9 +27,10 @@ from labelme._widgets._shape_render import VertexHighlight
 from labelme._widgets._shape_render import bounds
 from labelme._widgets._shape_render import intersects_rect
 from labelme._widgets._shape_render import is_hit_by_point
-from labelme._widgets._shape_render import marker_coverages
+from labelme._widgets._shape_render import marker_shares
 from labelme._widgets._shape_render import marker_stack
 from labelme._widgets._shape_render import render_shape
+from labelme._widgets._shape_render import render_shapes
 
 _SIZE: Final = 200
 
@@ -890,7 +898,7 @@ def test_marker_stack_lifts_the_hovered_shape_below_the_selection() -> None:
         ),
     ],
 )
-def test_marker_coverages_find_each_pixel_the_markers_dominate(
+def test_marker_shares_find_each_pixel_the_markers_dominate(
     *,
     monkeypatch: pytest.MonkeyPatch,
     shape_type: ShapeType,
@@ -922,11 +930,11 @@ def test_marker_coverages_find_each_pixel_the_markers_dominate(
     painter.end()
 
     def composite(x: int, y: int) -> float:
-        return 1 - math.prod(
-            1 - coverage
-            for _, coverage in marker_coverages(
-                shape=shape,
-                context=context,
+        return sum(
+            share
+            for _, _, share, _ in marker_shares(
+                marker_stack=[shape],
+                context=lambda _: context,
                 world=QtGui.QTransform(),
                 device_pixel=QtCore.QPoint(x, y),
                 ratio=1.0,
@@ -939,4 +947,187 @@ def test_marker_coverages_find_each_pixel_the_markers_dominate(
         if ((coverage := composite(x, y)) >= 0.5)
         != (image.pixelColor(x, y).alpha() >= 128)
     ]
+    assert mismatches == []
+
+
+_LAYOUT_CENTER: Final = 20.0
+
+
+_MarkerLayout = tuple[dict[Shape, ShapeRenderContext], QtGui.QTransform, float]
+
+
+@st.composite
+def _overlapping_markers(draw: st.DrawFn) -> _MarkerLayout:  # noqa: GR013 -- st.composite passes draw positionally
+    scale = draw(st.sampled_from([0.2, 0.6, 1.0, 1.7]))
+    point_size = draw(st.sampled_from([4, 8, 12]))
+    point_type: Literal["square", "round"] = draw(st.sampled_from(["round", "square"]))
+    offset = st.integers(-8, 8).map(lambda step: step / 2) | st.floats(-4, 4)
+    near = st.tuples(offset, offset).map(
+        lambda offset: (
+            (_LAYOUT_CENTER + offset[0]) / scale,
+            (_LAYOUT_CENTER + offset[1]) / scale,
+        )
+    )
+    contexts: dict[Shape, ShapeRenderContext] = {}
+    for rgb in draw(
+        st.lists(
+            st.tuples(*[st.integers(0, 254)] * 3), min_size=2, max_size=4, unique=True
+        )
+    ):
+        shape_type: ShapeType = draw(
+            st.sampled_from(
+                ["point", "points", "linestrip", "polygon", "oriented_rectangle"]
+            )
+        )
+        point_labels: list[int] = []
+        match shape_type:
+            case "point":
+                points = [draw(near)]
+            case "points":
+                points = draw(st.lists(near, min_size=1, max_size=3))
+                point_labels = draw(
+                    st.lists(
+                        st.sampled_from([0, 1]),
+                        min_size=len(points),
+                        max_size=len(points),
+                    )
+                )
+            case "linestrip" | "polygon":
+                points = draw(st.lists(near, min_size=2, max_size=4))
+            case _:
+                x, y = draw(near)
+                width, height = (draw(st.floats(0.5, 8)) / scale for _ in range(2))
+                points = [
+                    (x, y),
+                    (x + width, y),
+                    (x + width, y + height),
+                    (x, y + height),
+                ]
+        shape = Shape(
+            shape_type=shape_type,
+            points=np.array(points, dtype=np.float64),
+            point_labels=np.array(point_labels, dtype=np.int_),
+            closed=shape_type == "polygon",
+        )
+        highlight = st.none() | st.builds(
+            VertexHighlight,
+            index=st.integers(0, len(points) - 1),
+            mode=st.sampled_from(["move", "near"]),
+        )
+        contexts[shape] = ShapeRenderContext(
+            scale=scale,
+            palette=Palette.from_rgb(rgb=rgb),
+            point_size=point_size,
+            point_type=point_type,
+            selected=draw(st.booleans()),
+            fill=False,
+            highlight=draw(highlight),
+            rotation_highlight=(
+                draw(highlight) if shape_type == "oriented_rectangle" else None
+            ),
+        )
+    world = QtGui.QTransform.fromTranslate(draw(st.floats(0, 1)), draw(st.floats(0, 1)))
+    return contexts, world, draw(st.sampled_from([1.0, 1.5, 2.0]))
+
+
+def _with_red(*, palette: Palette, red: int) -> Palette:
+    return Palette(
+        *[
+            QtGui.QColor(red, color.green(), color.blue())
+            for color in dataclasses.astuple(palette)
+        ]
+    )
+
+
+def _render_markers(
+    *,
+    contexts: dict[Shape, ShapeRenderContext],
+    world: QtGui.QTransform,
+    ratio: float,
+) -> QtGui.QImage:
+    side = math.ceil(2 * _LAYOUT_CENTER * ratio)
+    image = QtGui.QImage(side, side, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(ratio)
+    image.fill(QtCore.Qt.GlobalColor.black)
+    painter = QtGui.QPainter(image)
+    painter.setRenderHints(RENDER_HINTS)
+    painter.setTransform(world)
+    with mock.patch.object(_shape_render, "_paint_outline_and_fill"):
+        render_shapes(
+            painter=painter,
+            contexts=contexts,
+            marker_stack=list(contexts),
+            cache=None,
+        )
+    painter.end()
+    return image
+
+
+def _strip_rims_over_point() -> _MarkerLayout:
+    def context(rgb: tuple[int, int, int]) -> ShapeRenderContext:
+        return ShapeRenderContext(
+            scale=0.2,
+            palette=Palette.from_rgb(rgb=rgb),
+            point_size=8,
+            point_type="round",
+            selected=False,
+            fill=False,
+            highlight=None,
+            rotation_highlight=None,
+        )
+
+    dot = Shape(shape_type="point", points=np.array([(100.0, 100.0)]))
+    strip = Shape(
+        shape_type="linestrip", points=np.array([(82.0, 97.0), (82.0, 102.0)])
+    )
+    return (
+        {dot: context((254, 0, 0)), strip: context((0, 254, 0))},
+        QtGui.QTransform(),
+        1.0,
+    )
+
+
+@pytest.mark.usefixtures("qapp")
+@settings(deadline=None, max_examples=300)
+@example(layout=_strip_rims_over_point(), offset=(1, 0))
+@given(layout=_overlapping_markers(), offset=st.tuples(*[st.integers(-4, 4)] * 2))
+def test_marker_shares_match_the_colour_each_shape_shows(
+    *,
+    layout: _MarkerLayout,
+    offset: tuple[int, int],
+) -> None:
+    SHARE_TOLERANCE: Final = 3 / 255
+    contexts, world, ratio = layout
+    pixel = QtCore.QPoint(*(round(_LAYOUT_CENTER * ratio) + d for d in offset))
+    shares = collections.Counter[Shape]()
+    for shape, _, share, _ in marker_shares(
+        marker_stack=list(contexts),
+        context=contexts.__getitem__,
+        world=world,
+        device_pixel=pixel,
+        ratio=ratio,
+    ):
+        shares[shape] += share
+
+    mismatches = []
+    for shape, context in contexts.items():
+        if not np.all(shape.point_labels == 1):
+            continue
+        white, black = (
+            _render_markers(
+                contexts=contexts
+                | {
+                    shape: dataclasses.replace(
+                        context, palette=_with_red(palette=context.palette, red=red)
+                    )
+                },
+                world=world,
+                ratio=ratio,
+            )
+            .pixelColor(pixel)
+            .red()
+            for red in (255, 0)
+        )
+        if abs(shares[shape] - (white - black) / 255) > SHARE_TOLERANCE:
+            mismatches.append((shape.shape_type, shares[shape], (white - black) / 255))
     assert mismatches == []

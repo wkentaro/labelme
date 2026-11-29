@@ -54,7 +54,7 @@ from ._shape_render import ShapeRenderContext
 from ._shape_render import VertexHighlight
 from ._shape_render import bounds as _shape_bounds
 from ._shape_render import intersects_rect
-from ._shape_render import marker_coverages
+from ._shape_render import marker_shares
 from ._shape_render import marker_stack
 from ._shape_render import render_shape
 from ._shape_render import render_shapes
@@ -1634,9 +1634,9 @@ class Canvas(QtWidgets.QWidget):
         target = _canvas_interaction.find_hover_target(
             shapes=self.shapes,
             point=np.array([pos.x(), pos.y()]),
-            marker_coverages=lambda shape: marker_coverages(
-                shape=shape,
-                context=self._render_context(
+            marker_shares=lambda stack: marker_shares(
+                marker_stack=stack,
+                context=lambda shape: self._render_context(
                     shape=shape, highlighted=shape is self._hover.shape
                 ),
                 world=world,

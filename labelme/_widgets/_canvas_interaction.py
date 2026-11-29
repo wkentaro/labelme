@@ -16,6 +16,7 @@ from .._shape import nearest_edge_index
 from .._shape import nearest_rotation_point_index
 from .._shape import nearest_vertex_index
 from ._shape_render import Marker
+from ._shape_render import MarkerShare
 from ._shape_render import is_hit_by_point
 from ._shape_render import marker_reach
 from ._shape_render import marker_stack
@@ -39,7 +40,7 @@ def find_hover_target(
     *,
     shapes: list[Shape],
     point: npt.NDArray[np.float64],
-    marker_coverages: Callable[[Shape], Iterable[tuple[Marker | None, float]]],
+    marker_shares: Callable[[list[Shape]], Iterable[MarkerShare]],
     scale: float,
     epsilon: float,
     point_size: int,
@@ -65,7 +66,7 @@ def find_hover_target(
             selected=selected,
             lifted=lifted,
         ),
-        marker_coverages=marker_coverages,
+        marker_shares=marker_shares,
     )
     if drawn is not None:
         return drawn
@@ -125,21 +126,14 @@ def find_hover_target(
 def _find_drawn_marker(
     *,
     stack: list[Shape],
-    marker_coverages: Callable[[Shape], Iterable[tuple[Marker | None, float]]],
+    marker_shares: Callable[[list[Shape]], Iterable[MarkerShare]],
 ) -> HitTarget | None:
     dominant_share = 0.5
-    shown = 1.0
-    painted = (
-        (shape, marker, coverage)
-        for shape in reversed(stack)
-        for marker, coverage in marker_coverages(shape)
-    )
-    for shape, marker, coverage in painted:
-        if marker is not None and coverage * shown >= dominant_share:
-            return _marker_target(shape=shape, marker=marker)
-        shown *= 1 - coverage
+    for shape, marker, share, shown in marker_shares(stack):
         if shown < dominant_share:
             break
+        if marker is not None and share >= dominant_share:
+            return _marker_target(shape=shape, marker=marker)
     return None
 
 

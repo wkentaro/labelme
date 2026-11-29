@@ -30,6 +30,7 @@ from .._shape import oriented_rectangle_arrow_points
 
 MarkerKind = Literal["vertex", "rotation"]
 Marker = tuple[MarkerKind, int]
+MarkerShare = tuple[Shape, Marker | None, float, float]
 _MarkerGroup = Literal["vertices", "rotations", "hovered", "negatives"]
 _MarkerPass = Literal["outline", "fill", "mark"]
 _MarkerPaintOrder = dict[_MarkerGroup, tuple[_MarkerPass, ...]]
@@ -247,32 +248,75 @@ def render_shapes(
             _paint_markers(painter=painter, context=contexts[shape], paths=paths)
 
 
-def marker_coverages(
+def marker_shares(
     *,
-    shape: Shape,
-    context: ShapeRenderContext,
+    marker_stack: list[Shape],
+    context: Callable[[Shape], ShapeRenderContext],
     world: QtGui.QTransform,
     device_pixel: QtCore.QPoint,
     ratio: float,
-) -> Iterator[tuple[Marker | None, float]]:
-    if not context.outline or len(shape.points) == 0:
-        return
+) -> Iterator[MarkerShare]:
     origin = QtCore.QPointF(device_pixel) / ratio
     pixel = world.inverted()[0].mapRect(
         QtCore.QRectF(origin, QtCore.QSizeF(1 / ratio, 1 / ratio))
     )
-    coverages = functools.partial(
-        _painted_coverages, context=context, world=world, origin=origin, ratio=ratio
-    )
-    arrow = _orientation_arrow(shape=shape, scale=context.scale)
-    reach = _OUTLINE_WIDTH
-    if pixel.adjusted(-reach, -reach, reach, reach).intersects(
-        arrow.controlPointRect()
-    ):
-        (arrow_coverage,) = coverages(
-            paths=[_ShapePaths(orientation_arrow=arrow)], order={}
-        )
-        yield None, arrow_coverage
+    alpha = functools.partial(_painted_alpha, world=world, origin=origin, ratio=ratio)
+    above: list[_Stroke] = []
+    hidden = 0.0
+    for shape in reversed(marker_stack):
+        shape_context = context(shape)
+        if not shape_context.outline or len(shape.points) == 0:
+            continue
+        arrow = _orientation_arrow(shape=shape, scale=shape_context.scale)
+        reach = _OUTLINE_WIDTH
+        if pixel.adjusted(-reach, -reach, reach, reach).intersects(
+            arrow.controlPointRect()
+        ):
+            above.insert(0, (shape_context, _ShapePaths(orientation_arrow=arrow), {}))
+            painted = alpha(strokes=above)
+            yield shape, None, painted - hidden, 1 - hidden
+            hidden = painted
+        for order, layers in _reaching_passes(
+            shape=shape, context=shape_context, pixel=pixel
+        ):
+            covered: list[_ShapePaths] = []
+            for layer, indices, centred in layers:
+                for span in _spans(centred=centred):
+                    covered.insert(
+                        0,
+                        _build_marker_paths(
+                            shape=shape,
+                            context=shape_context,
+                            layers=[
+                                dataclasses.replace(layer, indices=indices[span][::-1])
+                            ],
+                        ),
+                    )
+                    painted = alpha(
+                        strokes=[
+                            (shape_context, _merged_paths(paths=covered), order),
+                            *above,
+                        ]
+                    )
+                    marker = (
+                        (layer.kind, int(indices[span.start]))
+                        if centred[span.start]
+                        else None
+                    )
+                    yield shape, marker, painted - hidden, 1 - hidden
+                    hidden = painted
+            if covered:
+                above.insert(0, (shape_context, _merged_paths(paths=covered), order))
+
+
+def _reaching_passes(
+    *, shape: Shape, context: ShapeRenderContext, pixel: QtCore.QRectF
+) -> Iterator[
+    tuple[
+        _MarkerPaintOrder,
+        list[tuple[_MarkerLayer, npt.NDArray[np.intp], npt.NDArray[np.bool_]]],
+    ]
+]:
     center = np.array([pixel.center().x(), pixel.center().y()]) / context.scale
     layers = _marker_layers(
         shape=shape,
@@ -281,10 +325,11 @@ def marker_coverages(
         show_vertices=context.show_vertices,
     )
     for group, passes in reversed(_MARKER_PAINT_ORDER.items()):
-        group_layers = [layer for layer in layers if layer.group == group]
+        group_layers = [layer for layer in reversed(layers) if layer.group == group]
         for marker_pass in reversed(passes):
-            for layer in reversed(group_layers):
-                reached = _reaching_markers(
+            reached = []
+            for layer in group_layers:
+                indices, centred = _reaching_markers(
                     shape=shape,
                     layer=layer,
                     marker_pass=marker_pass,
@@ -292,36 +337,8 @@ def marker_coverages(
                     center=center,
                     pixel_half=pixel.width() / 2,
                 )
-                yield from _pass_coverages(
-                    shape=shape,
-                    context=context,
-                    layer=layer,
-                    indices=reached,
-                    coverages=functools.partial(
-                        coverages, order={group: (marker_pass,)}
-                    ),
-                )
-
-
-def _pass_coverages(
-    *,
-    shape: Shape,
-    context: ShapeRenderContext,
-    layer: _MarkerLayer,
-    indices: npt.NDArray[np.intp],
-    coverages: Callable[..., list[float]],
-) -> Iterator[tuple[Marker, float]]:
-    for chunk in _chunks(indices=indices[::-1]):
-        paths = [
-            _build_marker_paths(
-                shape=shape,
-                context=context,
-                layers=[dataclasses.replace(layer, indices=marker)],
-            )
-            for marker in chunk.reshape(-1, 1)
-        ]
-        for index, coverage in zip(chunk, coverages(paths=paths), strict=True):
-            yield (layer.kind, int(index)), coverage
+                reached.append((layer, indices[::-1], centred[::-1]))
+            yield {group: (marker_pass,)}, reached
 
 
 def _reaching_markers(
@@ -332,11 +349,12 @@ def _reaching_markers(
     context: ShapeRenderContext,
     center: npt.NDArray[np.float64],
     pixel_half: float,
-) -> npt.NDArray[np.intp]:
+) -> tuple[npt.NDArray[np.intp], npt.NDArray[np.bool_]]:
     highlight = (
         context.highlight if layer.kind == "vertex" else context.rotation_highlight
     )
-    stroke = _OUTLINE_WIDTH if marker_pass == "outline" else 0.0
+    RASTER_SLACK: Final = 1 / 16
+    stroke = (_OUTLINE_WIDTH if marker_pass == "outline" else 0.0) + RASTER_SLACK
     marker_half = (context.point_size + stroke) / 2
     bound = (
         marker_half + pixel_half * math.sqrt(2)
@@ -348,52 +366,59 @@ def _reaching_markers(
     if highlight is not None:
         near |= layer.indices == highlight.index
     deltas, indices = deltas[near], layer.indices[near]
-    return indices[
-        _measure_markers(
-            deltas=deltas,
-            indices=indices,
-            context=context,
-            highlight=highlight,
-            pixel_half=pixel_half,
-            stroke=stroke,
-        )
-    ]
+    measure = functools.partial(
+        _measure_markers,
+        deltas=deltas,
+        indices=indices,
+        context=context,
+        highlight=highlight,
+        stroke=stroke,
+    )
+    reached = measure(pixel_half=pixel_half)
+    return indices[reached], measure(pixel_half=0.0)[reached]
 
 
-def _chunks(*, indices: npt.NDArray[np.intp]) -> Iterator[npt.NDArray[np.intp]]:
+def _spans(*, centred: npt.NDArray[np.bool_]) -> Iterator[slice]:
     start, size = 0, 1
-    while start < len(indices):
-        yield indices[start : start + size]
-        start, size = start + size, size * 2
+    while start < len(centred):
+        stop = start + 1
+        if not centred[start]:
+            limit = min(len(centred), start + size)
+            while stop < limit and not centred[stop]:
+                stop += 1
+            size *= 2
+        yield slice(start, stop)
+        start = stop
 
 
-def _painted_coverages(
+def _painted_alpha(
     *,
-    paths: list[_ShapePaths],
-    order: _MarkerPaintOrder,
-    context: ShapeRenderContext,
+    strokes: list[_Stroke],
     world: QtGui.QTransform,
     origin: QtCore.QPointF,
     ratio: float,
-) -> list[float]:
-    cell = math.ceil(2 * marker_reach(point_size=context.point_size) * ratio) + 2
-    image = QtGui.QImage(
-        len(paths) * cell,
-        1,
-        QtGui.QImage.Format.Format_ARGB32_Premultiplied,
-    )
+) -> float:
+    image = QtGui.QImage(1, 1, QtGui.QImage.Format.Format_ARGB32_Premultiplied)
     image.setDevicePixelRatio(ratio)
     image.fill(QtCore.Qt.GlobalColor.transparent)
     painter = QtGui.QPainter(image)
     painter.setRenderHints(RENDER_HINTS)
-    for i, marker in enumerate(paths):
-        painter.setTransform(
-            world
-            * QtGui.QTransform.fromTranslate(i * cell / ratio - origin.x(), -origin.y())
-        )
-        _paint_markers(painter=painter, context=context, paths=marker, order=order)
+    painter.setTransform(
+        world * QtGui.QTransform.fromTranslate(-origin.x(), -origin.y())
+    )
+    for context, paths, order in strokes:
+        _paint_markers(painter=painter, context=context, paths=paths, order=order)
     painter.end()
-    return [image.pixelColor(i * cell, 0).alphaF() for i in range(len(paths))]
+    return image.pixelColor(0, 0).alphaF()
+
+
+def _merged_paths(*, paths: list[_ShapePaths]) -> _ShapePaths:
+    merged = _ShapePaths()
+    for part in paths:
+        for group in _MARKER_PAINT_ORDER:
+            merged.markers(group=group).extend(part.markers(group=group))
+    _batch_vertex_points(paths=merged)
+    return merged
 
 
 def _line_color(*, context: ShapeRenderContext) -> QtGui.QColor:
@@ -600,6 +625,9 @@ class _ShapePaths:
             "hovered": self.hover_vertex,
             "negatives": self.negative_vertices,
         }[group]
+
+
+_Stroke = tuple[ShapeRenderContext, _ShapePaths, _MarkerPaintOrder]
 
 
 def _shape_paths(
@@ -935,13 +963,17 @@ def _build_marker_paths(
                 context=context,
                 vertex_index=int(index),
             )
+    _batch_vertex_points(paths=paths)
+    return paths
+
+
+def _batch_vertex_points(*, paths: _ShapePaths) -> None:
     for rect, point_type in paths.vertices:
         if rect.isEmpty():
             continue
         paths.vertex_points.setdefault(
             (rect.width(), point_type), QtGui.QPolygonF()
         ).append(rect.center())
-    return paths
 
 
 def _orientation_arrow(*, shape: Shape, scale: float) -> QtGui.QPainterPath:
