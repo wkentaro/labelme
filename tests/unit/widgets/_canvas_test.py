@@ -5644,6 +5644,36 @@ def test_drag_grabs_the_shape_whose_shared_marker_rim_covers_a_point(
     assert not np.array_equal(strip.points, strip_before)
 
 
+def test_drag_uses_vertex_fallback_when_no_marker_covers_half_the_pixel(
+    *, canvas: Canvas
+) -> None:
+    pixmap = QtGui.QPixmap(1500, 1100)
+    pixmap.fill(Qt.GlobalColor.black)
+    canvas.pixmap = pixmap
+    canvas.scale = 0.2
+    colors = {"dot": (255, 0, 0), "strip": (0, 255, 0)}
+    canvas.set_color_resolver(resolver=colors.__getitem__)
+    dot = Shape(label="dot", shape_type="point", points=np.array([(395.0, 400.0)]))
+    points = np.array([(377.0, 397.0), (377.0, 402.0)])
+    start = QPointF(80, 80)
+    for vertex in points:
+        single = Shape(label="strip", shape_type="linestrip", points=vertex[None, :])
+        canvas.load_shapes(shapes=[dot, single])
+        assert canvas.grab().toImage().pixelColor(start.toPoint()).green() < 128
+
+    strip = Shape(label="strip", shape_type="linestrip", points=points.copy())
+    canvas.load_shapes(shapes=[dot, strip])
+    canvas.selection_changed.connect(
+        lambda chosen: setattr(canvas, "selected_shapes", chosen)
+    )
+    assert canvas.grab().toImage().pixelColor(start.toPoint()).red() < 128
+
+    _drag_from(canvas=canvas, start=start, end=QPointF(110, 60))
+
+    np.testing.assert_array_equal(dot.points, [(395, 400)])
+    assert not np.array_equal(strip.points, points)
+
+
 @pytest.mark.parametrize(
     ("ratio", "scale", "centers", "pointer"),
     [
