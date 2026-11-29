@@ -127,8 +127,7 @@ def _find_drawn_marker(
     stack: list[Shape],
     marker_coverages: Callable[[Shape], Iterable[tuple[Marker | None, float]]],
 ) -> HitTarget | None:
-    drawn = None
-    drawn_share = 0.0
+    dominant_share = 0.5
     shown = 1.0
     painted = (
         (shape, marker, coverage)
@@ -136,14 +135,12 @@ def _find_drawn_marker(
         for marker, coverage in marker_coverages(shape)
     )
     for shape, marker, coverage in painted:
-        share = coverage * shown
-        if marker is not None and share > drawn_share:
-            drawn = _marker_target(shape=shape, marker=marker)
-            drawn_share = share
+        if marker is not None and coverage * shown >= dominant_share:
+            return _marker_target(shape=shape, marker=marker)
         shown *= 1 - coverage
-        if shown <= drawn_share:
+        if shown < dominant_share:
             break
-    return drawn
+    return None
 
 
 def _marker_target(*, shape: Shape, marker: Marker) -> HitTarget:
