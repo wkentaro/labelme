@@ -278,7 +278,7 @@ def _nearest_marker_containing(
 ) -> tuple[float, MarkerKind, int] | None:
     indices = layer.indices
     if layer.kind == "vertex":
-        centers = shape.points[indices]
+        centers = shape.vertices()[indices]
     else:
         centers = np.array(
             [get_rotation_handle(shape=shape, index=int(i)) for i in indices]
@@ -723,7 +723,7 @@ def _append_shape_vertex(
         default_size=context.point_size,
         default_point_type=context.point_type,
     )
-    pos = QtCore.QPointF(*(shape.points[vertex_index] * context.scale))
+    pos = QtCore.QPointF(*(shape.vertices()[vertex_index] * context.scale))
     _append_vertex(vertices=vertices, pos=pos, size=size, point_type=point_type)
 
 
@@ -857,7 +857,7 @@ def _marker_layers(
         return []
     hovered = (
         highlight.index
-        if highlight is not None and 0 <= highlight.index < len(points)
+        if highlight is not None and 0 <= highlight.index < len(shape.vertices())
         else None
     )
     if not show_vertices:
@@ -869,7 +869,8 @@ def _marker_layers(
                 painted.setdefault(tuple(points[i]), i)
         corners = np.array(list(painted.values()), dtype=np.intp)
     else:
-        corners = np.delete(np.arange(len(points)), [] if hovered is None else hovered)
+        order = shape.vertex_pick_order()
+        corners = order[order != hovered]
     layers = [_MarkerLayer(group="vertices", kind="vertex", indices=corners)]
     hovered_handle = None
     if (

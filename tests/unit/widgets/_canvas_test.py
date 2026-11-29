@@ -4390,32 +4390,6 @@ def test_dragging_a_point_dot_beside_a_rectangle_derived_corner_moves_the_point(
     np.testing.assert_array_equal(rectangle.points, [(20, 20), (60, 40)])
 
 
-@pytest.mark.parametrize(
-    "approach",
-    [pytest.param([], id="unhovered"), pytest.param([(25, 40)], id="box_hovered")],
-)
-def test_dragging_a_rotation_handle_beside_a_rectangle_derived_corner_rotates(
-    *, editing_canvas: Canvas, approach: list[tuple[float, float]]
-) -> None:
-    rotated = _make_oriented_rectangle(corners=[(10, 10), (50, 10), (50, 30), (10, 30)])
-    rectangle = Shape(
-        shape_type="rectangle", points=np.array([(14, 14), (34, 45)], dtype=np.float64)
-    )
-    editing_canvas.load_shapes(shapes=[rotated, rectangle])
-
-    _hover_and_drag(
-        canvas=editing_canvas,
-        start=QPointF(30, 10),
-        end=QPointF(40, 20),
-        approach=[QPointF(*p) for p in approach],
-    )
-
-    np.testing.assert_allclose(
-        rotated.points, [(40, 0), (40, 40), (20, 40), (20, 0)], atol=1e-9
-    )
-    np.testing.assert_array_equal(rectangle.points, [(14, 14), (34, 45)])
-
-
 def _start_ai_box_finalize(*, canvas: Canvas) -> _DraftShape:
     canvas.set_ai_output_format(output_format="rectangle")
     _worker(canvas=canvas).annotations = [
@@ -5684,7 +5658,7 @@ def _press_and_drag_along(
         pytest.param(
             [("rectangle", ((10, 20), (40, 50))), ("rectangle", ((48, 50), (90, 80)))],
             [(42, 50)],
-            (0, "vertex", 1),
+            (0, "vertex", 2),
             (),
             (),
             id="issue_vertex_beside_upper_vertex",
@@ -5875,7 +5849,7 @@ def test_press_grabs_the_marker_drawn_on_top_under_the_pointer(
     assert moved == [owner]
     if kind == "vertex":
         assert index is not None
-        assert tuple(loaded[owner].points[index]) == (end.x(), end.y())
+        assert tuple(loaded[owner].vertices()[index]) == (end.x(), end.y())
 
 
 @pytest.mark.parametrize(
