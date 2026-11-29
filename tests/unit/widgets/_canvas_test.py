@@ -193,9 +193,10 @@ def test_drag_hovered_rotation_point_does_not_drift_on_repeated_drags(
     shape = _make_oriented_rectangle(corners=original)
     canvas.load_shapes(shapes=[shape])
 
-    canvas._refresh_hover_state(pos=QPointF(50, 10))
+    press = QPointF(50, 10)
+    canvas._refresh_hover_state(pos=press)
     assert canvas._hover.rotation == 1
-    canvas._capture_rotation_anchors()
+    canvas._capture_rotation_anchors(press=press)
 
     center_x, center_y = 50.0, 25.0
     radius = 15.0
@@ -255,9 +256,10 @@ def test_marker_under_the_pointer_is_the_one_a_drag_grabs(
 def _start_rotation_near_right_edge(*, canvas: Canvas) -> None:
     shape = _make_oriented_rectangle(corners=[(70, 5), (100, 5), (100, 45), (70, 45)])
     canvas.load_shapes(shapes=[shape])
-    canvas._refresh_hover_state(pos=QPointF(85, 5))
+    press = QPointF(85, 5)
+    canvas._refresh_hover_state(pos=press)
     assert canvas._hover.rotation is not None
-    canvas._capture_rotation_anchors()
+    canvas._capture_rotation_anchors(press=press)
 
 
 def test_rotation_stops_at_the_image_edge(*, canvas: Canvas) -> None:

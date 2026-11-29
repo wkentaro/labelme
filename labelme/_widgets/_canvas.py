@@ -1573,17 +1573,13 @@ class Canvas(QtWidgets.QWidget):
         self.update()
         self._is_moving_shape = True
 
-    def _capture_rotation_anchors(self) -> None:
+    def _capture_rotation_anchors(self, *, press: QPointF) -> None:
         assert self._hover.shape is not None
-        assert self._hover.rotation is not None
-        handle = _shape.get_rotation_handle(
-            shape=self._hover.shape, index=self._hover.rotation
-        )
         self._rotation_center = _shape.oriented_rectangle_center(
             shape=self._hover.shape
         )
         self._rotation_initial_angle = _utils.direction_angle(
-            start=self._rotation_center, end=handle
+            start=self._rotation_center, end=(press.x(), press.y())
         )
         self._rotation_original_points = self._hover.shape.points.copy()
         # A rectangle already outside, e.g. from a file, must stay rotatable.
@@ -1962,7 +1958,7 @@ class Canvas(QtWidgets.QWidget):
             # remove_selected_point already repainted; just consume the press.
             return
         if self._is_rotation_point_selected():
-            self._capture_rotation_anchors()
+            self._capture_rotation_anchors(press=pos)
         self._select_shape_point(
             point=pos,
             multiple_selection_mode=modifiers == Qt.KeyboardModifier.ControlModifier,
