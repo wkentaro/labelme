@@ -5042,6 +5042,36 @@ def test_hovered_vertex_paints_over_the_vertex_beside_it(
     assert with_neighbor == without_neighbor
 
 
+def test_overlapping_markers_fill_their_whole_union(
+    *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _load_owned_shapes(
+        canvas=canvas,
+        monkeypatch=monkeypatch,
+        shapes=[("polygon", ((40, 40), (44, 40), (90, 90), (40, 90)))],
+    )
+    _hover_widget_point(canvas=canvas, at=(90, 90))
+
+    drawn = canvas.grab().toImage().pixelColor(42, 40)
+
+    assert drawn == _owner_palette(owner=0).hvertex_fill
+
+
+def test_square_marker_outline_keeps_its_corners(
+    *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _load_owned_shapes(
+        canvas=canvas,
+        monkeypatch=monkeypatch,
+        shapes=[("rectangle", ((80, 80), (140, 150)))],
+    )
+    _hover_widget_point(canvas=canvas, at=(80, 80))
+
+    drawn = canvas.grab().toImage().pixelColor(73, 73)
+
+    assert drawn == _owner_palette(owner=0).line
+
+
 def test_orientation_arrow_draws_over_its_hovered_rotation_handle(
     *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
 ) -> None:
