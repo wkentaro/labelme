@@ -122,8 +122,6 @@ class ShapeRenderContext:
 # pixels at every zoom level.
 _OUTLINE_WIDTH: Final[float] = 2.0
 
-_RASTER_SLACK: Final = 0.125
-
 RENDER_HINTS: Final = (
     QtGui.QPainter.RenderHint.Antialiasing
     | QtGui.QPainter.RenderHint.SmoothPixmapTransform
@@ -267,7 +265,7 @@ def marker_coverages(
         _painted_coverages, context=context, world=world, origin=origin, ratio=ratio
     )
     arrow = _orientation_arrow(shape=shape, scale=context.scale)
-    reach = _OUTLINE_WIDTH + _RASTER_SLACK
+    reach = _OUTLINE_WIDTH
     if pixel.adjusted(-reach, -reach, reach, reach).intersects(
         arrow.controlPointRect()
     ):
@@ -286,7 +284,7 @@ def marker_coverages(
         group_layers = [layer for layer in layers if layer.group == group]
         for marker_pass in reversed(passes):
             for layer in reversed(group_layers):
-                reached, filling = _reaching_markers(
+                reached = _reaching_markers(
                     shape=shape,
                     layer=layer,
                     marker_pass=marker_pass,
@@ -303,9 +301,6 @@ def marker_coverages(
                         coverages, order={group: (marker_pass,)}
                     ),
                 )
-                if filling is not None:
-                    yield (layer.kind, filling), 1.0
-                    return
 
 
 def _pass_coverages(
@@ -337,40 +332,32 @@ def _reaching_markers(
     context: ShapeRenderContext,
     center: npt.NDArray[np.float64],
     pixel_half: float,
-) -> tuple[npt.NDArray[np.intp], int | None]:
+) -> npt.NDArray[np.intp]:
     highlight = (
         context.highlight if layer.kind == "vertex" else context.rotation_highlight
     )
     stroke = _OUTLINE_WIDTH if marker_pass == "outline" else 0.0
     marker_half = (context.point_size + stroke) / 2
-    pixel_reach = pixel_half + _RASTER_SLACK
     bound = (
-        marker_half + pixel_reach * math.sqrt(2)
+        marker_half + pixel_half * math.sqrt(2)
         if context.point_type == "round"
-        else (marker_half + pixel_reach) * math.sqrt(2)
+        else (marker_half + pixel_half) * math.sqrt(2)
     ) / context.scale
     deltas = _marker_centers(shape=shape, kind=layer.kind)[layer.indices] - center
     near = np.einsum("ij,ij->i", deltas, deltas) < bound**2
     if highlight is not None:
         near |= layer.indices == highlight.index
     deltas, indices = deltas[near], layer.indices[near]
-    measure = functools.partial(_measure_markers, context=context, highlight=highlight)
-    filled = (
-        np.flatnonzero(
-            measure(test=_fills, deltas=deltas, indices=indices, pixel_half=pixel_half)
+    return indices[
+        _measure_markers(
+            deltas=deltas,
+            indices=indices,
+            context=context,
+            highlight=highlight,
+            pixel_half=pixel_half,
+            stroke=stroke,
         )
-        if marker_pass == "fill"
-        and _marker_fill(context=context, group=layer.group).alphaF() == 1
-        else np.array([], dtype=np.intp)
-    )
-    above = filled[-1] + 1 if len(filled) else 0
-    reached = measure(
-        test=functools.partial(_covers, stroke=stroke),
-        deltas=deltas[above:],
-        indices=indices[above:],
-        pixel_half=pixel_reach,
-    )
-    return indices[above:][reached], int(indices[above - 1]) if above else None
+    ]
 
 
 def _chunks(*, indices: npt.NDArray[np.intp]) -> Iterator[npt.NDArray[np.intp]]:
@@ -389,28 +376,24 @@ def _painted_coverages(
     origin: QtCore.QPointF,
     ratio: float,
 ) -> list[float]:
-    border = 1
     cell = math.ceil(2 * marker_reach(point_size=context.point_size) * ratio) + 2
     image = QtGui.QImage(
         len(paths) * cell,
-        2 * border + 1,
+        1,
         QtGui.QImage.Format.Format_ARGB32_Premultiplied,
     )
     image.setDevicePixelRatio(ratio)
     image.fill(QtCore.Qt.GlobalColor.transparent)
     painter = QtGui.QPainter(image)
     painter.setRenderHints(RENDER_HINTS)
-    corner = origin - QtCore.QPointF(border, border) / ratio
     for i, marker in enumerate(paths):
         painter.setTransform(
             world
-            * QtGui.QTransform.fromTranslate(i * cell / ratio - corner.x(), -corner.y())
+            * QtGui.QTransform.fromTranslate(i * cell / ratio - origin.x(), -origin.y())
         )
         _paint_markers(painter=painter, context=context, paths=marker, order=order)
     painter.end()
-    return [
-        image.pixelColor(i * cell + border, border).alphaF() for i in range(len(paths))
-    ]
+    return [image.pixelColor(i * cell, 0).alphaF() for i in range(len(paths))]
 
 
 def _line_color(*, context: ShapeRenderContext) -> QtGui.QColor:
@@ -1066,14 +1049,16 @@ def _marker_centers(*, shape: Shape, kind: MarkerKind) -> npt.NDArray[np.float64
 
 def _measure_markers(
     *,
-    test: Callable[..., npt.NDArray[np.bool_]],
     deltas: npt.NDArray[np.float64],
     indices: npt.NDArray[np.intp],
     context: ShapeRenderContext,
     highlight: VertexHighlight | None,
     pixel_half: float,
+    stroke: float,
 ) -> npt.NDArray[np.bool_]:
-    measure = functools.partial(test, pixel_half=pixel_half, scale=context.scale)
+    measure = functools.partial(
+        _covers, pixel_half=pixel_half, scale=context.scale, stroke=stroke
+    )
     hits = measure(
         deltas=deltas, size=context.point_size, point_type=context.point_type
     )
@@ -1107,24 +1092,6 @@ def _covers(
     if point_type == "round":
         return np.einsum("ij,ij->i", gaps, gaps) < marker_half**2
     return np.maximum(gaps[:, 0], gaps[:, 1]) < marker_half
-
-
-def _fills(
-    *,
-    deltas: npt.NDArray[np.float64],
-    size: float,
-    point_type: Literal["square", "round"],
-    pixel_half: float,
-    scale: float,
-) -> npt.NDArray[np.bool_]:
-    raster_slack = 0.5
-    fill_half = size / 2 - raster_slack
-    if fill_half <= 0:
-        return np.zeros(len(deltas), dtype=bool)
-    reaches = np.abs(deltas) * scale + pixel_half
-    if point_type == "round":
-        return np.einsum("ij,ij->i", reaches, reaches) < fill_half**2
-    return np.maximum(reaches[:, 0], reaches[:, 1]) < fill_half
 
 
 def is_hit_by_point(
