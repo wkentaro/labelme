@@ -5,11 +5,13 @@ from typing import Final
 
 import numpy as np
 import pytest
+from PySide6.QtCore import QPoint
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._shape import Shape
 from labelme._widgets._canvas import Canvas
 
 from ..conftest import close_or_pause
@@ -51,6 +53,43 @@ def _draw_oriented_rectangle(
     for xy in clicks:
         click_canvas_fraction(qtbot=qtbot, canvas=canvas, xy=xy)
     qtbot.waitUntil(lambda: any(s.label == label for s in canvas.shapes))
+
+
+def _load_box_at_unit_scale(*, win: MainWindow, corners: list[list[int]]) -> Shape:
+    canvas = win._canvas_widgets.canvas
+    canvas.scale = 1.0
+    canvas.setFixedSize(canvas.pixmap.size())
+    canvas.reset_view_offset()
+    box = Shape(
+        label="box",
+        shape_type="oriented_rectangle",
+        points=np.array(corners, dtype=np.float64),
+        closed=True,
+    )
+    win._load_shapes(shapes=[box], replace=True)
+    win._switch_canvas_mode(edit=True, create_mode=None)
+    return box
+
+
+def _drag_top_rotation_handle(
+    *, qtbot: QtBot, win: MainWindow, box: Shape, start: QPoint, end: QPoint
+) -> None:
+    canvas = win._canvas_widgets.canvas
+    hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=start)
+    assert canvas._hover.shape is box
+    assert canvas._hover.rotation == 1
+    drag_canvas(
+        qtbot=qtbot,
+        canvas=canvas,
+        button=Qt.MouseButton.LeftButton,
+        start=start,
+        end=end,
+    )
+
+
+def _top_edge_degrees(*, box: Shape) -> float:
+    dx, dy = box.points[1] - box.points[0]
+    return math.degrees(math.atan2(dy, dx))
 
 
 def test_drag_rotation_handle_rotates_oriented_rectangle(
@@ -107,6 +146,20 @@ def test_drag_rotation_handle_rotates_oriented_rectangle(
     assert min(moved) > 1.0
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
+
+
+def test_drag_along_rotation_handle_press_ray_keeps_box_angle(
+    *, qtbot: QtBot, raw_win: MainWindow
+) -> None:
+    box = _load_box_at_unit_scale(
+        win=raw_win, corners=[[40, 80], [120, 80], [120, 90], [40, 90]]
+    )
+
+    _drag_top_rotation_handle(
+        qtbot=qtbot, win=raw_win, box=box, start=QPoint(84, 82), end=QPoint(88, 79)
+    )
+
+    assert _top_edge_degrees(box=box) == pytest.approx(0.0)
 
 
 def test_drag_vertex_out_of_pixmap_clips_oriented_rectangle(
