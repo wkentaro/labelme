@@ -263,3 +263,33 @@ def test_duplicate_vertices_paint_the_union_of_their_markers(
     # Each marker stands for one vertex, so overlaps stay covered instead of
     # cancelling out under an even-odd fill.
     assert tuple(pixels[148, 148, :3]) == (40, 20, 240)
+
+
+@pytest.mark.parametrize("ratio", [1, 2])
+@pytest.mark.parametrize(
+    ("point_type", "area"),
+    [("round", np.pi * 5**2), ("square", 10**2)],
+    ids=["round", "square"],
+)
+def test_idle_marker_covers_its_own_area(
+    *,
+    qapp: QApplication,
+    ratio: int,
+    point_type: Literal["round", "square"],
+    area: float,
+) -> None:
+    assert qapp is not None
+    shape = Shape(shape_type="points", points=np.array([[150.0, 150.0]]))
+    context = ShapeRenderContext(
+        scale=1,
+        palette=Palette.from_rgb(rgb=(0, 255, 0)),
+        point_size=8,
+        point_type=point_type,
+        selected=False,
+        fill=False,
+        highlight=None,
+        rotation_highlight=None,
+    )
+    green = _render(shape=shape, context=context, ratio=ratio)[:, 1]
+    coverage = (green - 70) / (255 - 70)
+    assert np.sum(coverage) / ratio**2 == pytest.approx(area, rel=0.03)
