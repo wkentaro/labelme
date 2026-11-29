@@ -3998,6 +3998,20 @@ def test_click_on_rotation_handle_selects_its_shape(
             id="small_box_on_its_marker",
         ),
         pytest.param(
+            [(20.5, 20.7), (33.3, 33.5)],
+            (30, 24),
+            (45, 15),
+            [[20.5, 15], [45, 33.5]],
+            id="small_box_on_its_marker_rim",
+        ),
+        pytest.param(
+            [(20, 20), (90, 28)],
+            (90, 20),
+            (95, 12),
+            [[20, 12], [95, 28]],
+            id="thin_box_on_its_marker_center",
+        ),
+        pytest.param(
             [(20, 20), (40, 40)],
             (48, 20),
             (51, 10),
@@ -4043,6 +4057,252 @@ def test_dragging_near_a_rectangle_derived_corner_resizes_it(
     _hover_and_drag(canvas=editing_canvas, start=QPointF(*start), end=QPointF(*end))
 
     np.testing.assert_array_equal(rectangle.points, expected)
+
+
+@pytest.mark.parametrize(
+    ("point_size", "corners", "approach", "start", "end", "expected"),
+    [
+        pytest.param(
+            24,
+            [(20, 20.5), (80, 45)],
+            [(95, 3)],
+            (80, 8),
+            (86, 14),
+            [[20, 14], [86, 45]],
+            id="large_marker_rim",
+        ),
+        pytest.param(
+            8,
+            [(20, 20), (38, 38)],
+            [(100, 5), (38, 20)],
+            (33, 25),
+            (43, 15),
+            [[20, 15], [43, 38]],
+            id="highlighted_marker",
+        ),
+        pytest.param(
+            24,
+            [(25, 30), (75, 30)],
+            [(95, 3)],
+            (75, 18),
+            (82, 45),
+            [[25, 30], [82, 45]],
+            id="flat_box_from_a_large_marker_rim",
+        ),
+    ],
+)
+def test_dragging_inside_a_derived_corner_painted_marker_resizes_it(
+    *,
+    editing_canvas: Canvas,
+    point_size: int,
+    corners: list[tuple[float, float]],
+    approach: list[tuple[float, float]],
+    start: tuple[float, float],
+    end: tuple[float, float],
+    expected: list[list[float]],
+) -> None:
+    editing_canvas.set_point_size(point_size=point_size)
+    rectangle = Shape(
+        shape_type="rectangle", points=np.array(corners, dtype=np.float64)
+    )
+    editing_canvas.load_shapes(shapes=[rectangle])
+
+    _hover_and_drag(
+        canvas=editing_canvas,
+        start=QPointF(*start),
+        end=QPointF(*end),
+        approach=[QPointF(*position) for position in approach],
+    )
+
+    np.testing.assert_array_equal(rectangle.points, expected)
+
+
+def test_hovering_a_derived_corner_keeps_another_rectangle_saved_corner_drag(
+    *, editing_canvas: Canvas
+) -> None:
+    back = Shape(
+        shape_type="rectangle", points=np.array([(20, 20), (60, 39)], dtype=np.float64)
+    )
+    front = Shape(
+        shape_type="rectangle",
+        points=np.array([(64, 31), (105, 72)], dtype=np.float64),
+    )
+    editing_canvas.load_shapes(shapes=[back, front])
+
+    _hover_and_drag(
+        canvas=editing_canvas,
+        start=QPointF(64, 31),
+        end=QPointF(76, 26),
+        approach=[QPointF(64, 20)],
+    )
+
+    np.testing.assert_array_equal(back.points, [(20, 20), (60, 39)])
+    np.testing.assert_array_equal(front.points, [(76, 26), (105, 72)])
+
+
+def test_deleting_a_rectangle_ranked_by_a_derived_corner_hover_forgets_it(
+    *, editing_canvas: Canvas
+) -> None:
+    back = Shape(
+        shape_type="rectangle", points=np.array([(10, 15), (45, 48)], dtype=np.float64)
+    )
+    front = Shape(
+        shape_type="rectangle", points=np.array([(30, 5), (70, 40)], dtype=np.float64)
+    )
+    dot = Shape(shape_type="point", points=np.array([(33, 8)], dtype=np.float64))
+    editing_canvas.load_shapes(shapes=[back, front, dot])
+    editing_canvas.select_shapes(shapes=[front])
+    editing_canvas.mouseMoveEvent(
+        _mouse_event(
+            canvas=editing_canvas,
+            kind=QtCore.QEvent.Type.MouseMove,
+            image_pos=QPointF(45, 16),
+            buttons=Qt.MouseButton.NoButton,
+        )
+    )
+    assert editing_canvas.delete_selected() == [front]
+
+    _hover_and_drag(canvas=editing_canvas, start=QPointF(33, 8), end=QPointF(25, 4))
+
+    np.testing.assert_array_equal(dot.points, [(25, 4)])
+    np.testing.assert_array_equal(front.points, [(30, 5), (70, 40)])
+
+
+@pytest.mark.parametrize(
+    ("rear_points", "front_points", "approach", "press", "end"),
+    [
+        ([(30, 18), (82, 75)], [(20, 20), (80, 80)], (80, 15), (80, 20), (90, 12)),
+        ([(25, 22), (60, 65)], [(20, 20), (50, 60)], (52, 20), (52, 24), (56, 15)),
+    ],
+)
+def test_drag_on_front_highlight_leaves_rear_rectangle_in_place(
+    *,
+    editing_canvas: Canvas,
+    rear_points: list[tuple[int, int]],
+    front_points: list[tuple[int, int]],
+    approach: tuple[int, int],
+    press: tuple[int, int],
+    end: tuple[int, int],
+) -> None:
+    rear = Shape(shape_type="rectangle", points=np.array(rear_points, dtype=float))
+    front = Shape(shape_type="rectangle", points=np.array(front_points, dtype=float))
+    editing_canvas.load_shapes(shapes=[rear, front])
+
+    _hover_and_drag(
+        canvas=editing_canvas,
+        approach=[QPointF(*approach)],
+        start=QPointF(*press),
+        end=QPointF(*end),
+    )
+
+    np.testing.assert_array_equal(rear.points, rear_points)
+    np.testing.assert_array_equal(
+        front.points, [(front_points[0][0], end[1]), (end[0], front_points[1][1])]
+    )
+
+
+@pytest.mark.parametrize(
+    ("front_points", "approach", "press"),
+    [
+        pytest.param(
+            [(30, 9), (75, 45)],
+            [(80, 20)],
+            (83, 14),
+            id="highlighted_rear_corner",
+        ),
+        pytest.param(
+            [(30, 24), (80, 45)],
+            [],
+            (80, 16),
+            id="painted_rear_marker",
+        ),
+    ],
+)
+def test_drag_on_rear_corner_beside_front_corner_reach_resizes_rear(
+    *,
+    editing_canvas: Canvas,
+    front_points: list[tuple[int, int]],
+    approach: list[tuple[int, int]],
+    press: tuple[int, int],
+) -> None:
+    rear = Shape(
+        shape_type="rectangle", points=np.array([(20, 20), (80, 40)], dtype=float)
+    )
+    front = Shape(shape_type="rectangle", points=np.array(front_points, dtype=float))
+    editing_canvas.load_shapes(shapes=[rear, front])
+
+    _hover_and_drag(
+        canvas=editing_canvas,
+        approach=[QPointF(*point) for point in approach],
+        start=QPointF(*press),
+        end=QPointF(90, 10),
+    )
+
+    np.testing.assert_array_equal(front.points, front_points)
+    np.testing.assert_array_equal(rear.points, [(20, 10), (90, 40)])
+
+
+@pytest.mark.parametrize(
+    ("front", "approach", "press", "end"),
+    [
+        pytest.param(
+            Shape(
+                shape_type="rectangle",
+                points=np.array([(30, 26), (76, 48)], dtype=float),
+                locked=True,
+            ),
+            (74, 23),
+            (74, 23),
+            (64, 27),
+            id="locked_box_new_corner_over_rear_body",
+        ),
+        pytest.param(
+            Shape(shape_type="point", points=np.array([(84.5, 20)])),
+            (80, 20),
+            (80, 20),
+            (91, 14),
+            id="point_rim",
+        ),
+    ],
+)
+def test_drag_on_front_paint_keeps_rear_rectangle_size(
+    *,
+    editing_canvas: Canvas,
+    front: Shape,
+    approach: tuple[float, float],
+    press: tuple[float, float],
+    end: tuple[float, float],
+) -> None:
+    rear = Shape(
+        shape_type="rectangle", points=np.array([(20, 20), (80, 45)], dtype=float)
+    )
+    front_points = front.points.copy()
+    editing_canvas.load_shapes(shapes=[rear, front])
+
+    _hover_and_drag(
+        canvas=editing_canvas,
+        approach=[QPointF(*approach)],
+        start=QPointF(*press),
+        end=QPointF(*end),
+    )
+
+    np.testing.assert_array_equal(np.diff(rear.points, axis=0), [(60, 25)])
+    if front.locked:
+        np.testing.assert_array_equal(front.points, front_points)
+
+
+def test_dragging_a_small_rectangle_body_when_zoomed_in_moves_it(
+    *, editing_canvas: Canvas
+) -> None:
+    editing_canvas.scale = 2.0
+    rectangle = Shape(
+        shape_type="rectangle", points=np.array([(20, 20), (32, 32)], dtype=np.float64)
+    )
+    editing_canvas.load_shapes(shapes=[rectangle])
+
+    _hover_and_drag(canvas=editing_canvas, start=QPointF(26, 26), end=QPointF(30, 28))
+
+    np.testing.assert_array_equal(rectangle.points, [(24, 22), (36, 34)])
 
 
 @pytest.mark.parametrize(
