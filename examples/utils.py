@@ -70,10 +70,27 @@ def img_data_to_arr(img_data: bytes, /) -> NDArray[np.uint8]:
 
 
 def decode_img_data_as_rgb(img_data: bytes, /) -> NDArray[np.uint8]:
-    # Converting at the PIL level rather than on the decoded array resolves a
-    # palette image against its palette instead of reading the indices as
-    # intensities, and drops the alpha channel that JPEG cannot represent.
-    return np.array(PIL.Image.open(io.BytesIO(img_data)).convert("RGB"))
+    with PIL.Image.open(io.BytesIO(img_data)) as image:
+        # Pillow also uses mode I for 16-bit PGM and, in older versions, PNG.
+        if image.mode.startswith("I;16") or (
+            image.mode == "I" and image.format in {"PPM", "PNG"}
+        ):
+            levels = np.asarray(image)
+            low, high = int(levels.min()), int(levels.max())
+            lut = np.zeros(2**16, dtype=np.uint8)
+            if low == high:
+                # Qt rounds a flat field to the nearest 8-bit gray level.
+                lut[low] = round(low / 257)
+            else:
+                lut[low : high + 1] = (
+                    (np.arange(low, high + 1) - low) / (high - low) * 255
+                ).astype(np.uint8)
+            return np.repeat(lut[levels][..., None], 3, axis=-1)
+
+        # Converting at the PIL level rather than on the decoded array resolves a
+        # palette image against its palette instead of reading the indices as
+        # intensities, and drops the alpha channel that JPEG cannot represent.
+        return np.array(image.convert("RGB"))
 
 
 def img_b64_to_arr(img_b64: str | bytes, /) -> NDArray[np.uint8]:

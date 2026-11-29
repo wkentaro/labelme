@@ -11,8 +11,11 @@ import numpy as np
 import PIL.Image
 import pytest
 from numpy.typing import NDArray
+from PySide6 import QtGui
 
 from examples import utils
+from labelme import _utils
+from labelme._label_file import read_image_file
 
 # The source modes behind the reported failures, with RGB as the control.
 _SOURCE_MODES: Final = ["RGB", "RGBA", "LA", "L", "P"]
@@ -129,6 +132,41 @@ def _make_source_rgb() -> PIL.Image.Image:
         dtype=np.uint8,
     )
     return PIL.Image.fromarray(arr)
+
+
+@pytest.mark.parametrize("suffix", [".png", ".pgm"])
+@pytest.mark.parametrize(
+    "levels",
+    [[1000, 2000, 3000, 4000, 5000], [385, 385], [386, 386]],
+    ids=["stretch-range", "flat-round-down", "flat-round-up"],
+)
+def test_grayscale16_export_matches_canvas(
+    *, tmp_path: Path, suffix: str, levels: list[int]
+) -> None:
+    path = tmp_path / f"gray{suffix}"
+    image = PIL.Image.fromarray(np.array([levels], dtype=np.uint16))
+    if suffix == ".pgm":
+        image = image.convert("I")
+    image.save(path)
+    annotation = _write_annotation(
+        directory=tmp_path, record={"imageData": None, "imagePath": path.name}
+    )
+    exported = utils.decode_img_data_as_rgb(
+        utils.load_label_file(str(annotation)).image_data
+    )
+
+    canvas_image = QtGui.QImage.fromData(read_image_file(filename=str(path)))
+    assert canvas_image.format() == QtGui.QImage.Format.Format_Grayscale16
+    shown = _utils.img_qt_to_pil(img_qt=_utils.display_image(image=canvas_image))
+    np.testing.assert_array_equal(exported, np.asarray(shown), strict=True)
+
+
+def test_grayscale32_tiff_keeps_pillow_rgb_conversion() -> None:
+    image = PIL.Image.fromarray(np.array([[1, 1000, 5000]], dtype=np.int32))
+    buf = io.BytesIO()
+    image.save(buf, format="TIFF")
+    exported = utils.decode_img_data_as_rgb(buf.getvalue())
+    np.testing.assert_array_equal(exported, np.asarray(image.convert("RGB")))
 
 
 @pytest.mark.parametrize("mode", _SOURCE_MODES)
