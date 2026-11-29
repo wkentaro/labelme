@@ -5630,6 +5630,36 @@ def test_drag_grabs_the_vertex_whose_fill_covers_its_neighbors_outline(
     )
 
 
+def test_drag_grabs_the_shape_whose_shared_marker_rim_covers_a_point(
+    *, canvas: Canvas
+) -> None:
+    pixmap = QtGui.QPixmap(1200, 880)
+    pixmap.fill(Qt.GlobalColor.black)
+    canvas.pixmap = pixmap
+    canvas.scale = 0.25
+    colors = {"dot": (255, 0, 0), "strip": (0, 255, 0)}
+    canvas.set_color_resolver(resolver=colors.__getitem__)
+    dot = Shape(label="dot", shape_type="point", points=np.array([(316.0, 320.0)]))
+    strip = Shape(
+        label="strip",
+        shape_type="linestrip",
+        points=np.array([(302.0, 320.0), (302.0, 326.0)]),
+    )
+    canvas.load_shapes(shapes=[dot, strip])
+    canvas.selection_changed.connect(
+        lambda chosen: setattr(canvas, "selected_shapes", chosen)
+    )
+    start = QPointF(80, 80)
+    drawn = canvas.grab().toImage().pixelColor(start.toPoint())
+    assert drawn.green() > 2 * drawn.red()
+    strip_before = strip.points.copy()
+
+    _drag_from(canvas=canvas, start=start, end=QPointF(110, 60))
+
+    np.testing.assert_array_equal(dot.points, [(316, 320)])
+    assert not np.array_equal(strip.points, strip_before)
+
+
 @pytest.mark.parametrize(
     ("ratio", "scale", "centers", "pointer"),
     [
