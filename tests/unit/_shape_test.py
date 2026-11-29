@@ -498,23 +498,49 @@ def test_nearest_vertex_index_returns_none_for_empty_shape() -> None:
 _GAP: Final = _shape.ROTATION_HANDLE_GAP
 
 
+@pytest.mark.parametrize("scale", [0.25, 1.0, 4.0])
 @pytest.mark.parametrize(
-    ("index", "expected"),
+    ("index", "midpoint", "outward"),
     [
-        (0, (-_GAP, 2.0)),
-        (1, (5.0, -_GAP)),
-        (2, (10.0 + _GAP, 2.0)),
-        (3, (5.0, 4.0 + _GAP)),
+        (0, (0.0, 2.0), (-1.0, 0.0)),
+        (1, (5.0, 0.0), (0.0, -1.0)),
+        (2, (10.0, 2.0), (1.0, 0.0)),
+        (3, (5.0, 4.0), (0.0, 1.0)),
     ],
 )
-def test_get_rotation_handle_sits_outside_its_edge_midpoint(
-    *, index: int, expected: tuple[float, float]
+def test_get_rotation_handle_sits_the_gap_in_screen_pixels_outside_its_edge(
+    *,
+    scale: float,
+    index: int,
+    midpoint: tuple[float, float],
+    outward: tuple[float, float],
 ) -> None:
     shape = _make_axis_aligned_oriented_rectangle()
 
-    handle = _shape.get_rotation_handle(shape=shape, index=index, scale=1.0)
+    handle = _shape.get_rotation_handle(shape=shape, index=index, scale=scale)
 
+    expected = np.array(midpoint) + np.array(outward) * _GAP / scale
     assert handle == pytest.approx(expected)
+
+
+def test_rotation_handles_sit_outside_the_box_for_either_corner_order() -> None:
+    points = np.array([(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (0.0, 4.0)])
+
+    clockwise = _shape.get_rotation_handles(points=points, scale=1.0)
+    counterclockwise = _shape.get_rotation_handles(points=points[::-1], scale=1.0)
+
+    assert sorted(map(tuple, clockwise.tolist())) == sorted(
+        map(tuple, counterclockwise.tolist())
+    )
+
+
+def test_flat_box_rotation_handles_sit_on_both_sides_of_its_line() -> None:
+    points = np.array([(0.0, 5.0), (10.0, 5.0), (10.0, 5.0), (0.0, 5.0)])
+
+    handles = _shape.get_rotation_handles(points=points, scale=1.0)
+
+    assert handles[1] == pytest.approx((5.0, 5.0 - _GAP))
+    assert handles[3] == pytest.approx((5.0, 5.0 + _GAP))
 
 
 def test_get_rotation_handle_raises_for_non_oriented_rectangle() -> None:

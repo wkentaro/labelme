@@ -393,6 +393,48 @@ def test_dragging_a_thin_box_handle_straight_up_barely_turns_the_box(
     assert abs(_first_edge_degrees(canvas=canvas)) < 5
 
 
+@pytest.mark.parametrize("scale", [0.25, 1.0, 4.0])
+def test_rotation_handles_draw_the_gap_outside_their_edges_at_every_zoom(
+    *, canvas: Canvas, scale: float
+) -> None:
+    pixmap = QtGui.QPixmap(round(200 / scale), round(200 / scale))
+    pixmap.fill(QtGui.QColor("black"))
+    canvas.pixmap = pixmap
+    canvas.scale = scale
+    left, top, right, bottom = (
+        QPointF(x, y) / scale for x, y in ((80, 100), (100, 90), (120, 100), (100, 110))
+    )
+    canvas.load_shapes(
+        shapes=[
+            _make_oriented_rectangle(
+                corners=[
+                    (left.x(), top.y()),
+                    (right.x(), top.y()),
+                    (right.x(), bottom.y()),
+                    (left.x(), bottom.y()),
+                ]
+            )
+        ]
+    )
+
+    for index, (midpoint, outward) in enumerate(
+        zip(
+            (left, top, right, bottom),
+            ((-1, 0), (0, -1), (1, 0), (0, 1)),
+            strict=True,
+        )
+    ):
+        handle = (
+            canvas.transform_image_point_to_widget(point=midpoint)
+            + QPointF(*outward) * _shape.ROTATION_HANDLE_GAP
+        )
+        canvas._refresh_hover_state(pointer=handle)
+        drawn = canvas.grab().toImage().pixelColor(handle.toPoint())
+
+        assert canvas._hover.rotation == index
+        assert drawn == canvas._resolve_palette(label=None).hvertex_fill
+
+
 def test_bounded_move_oriented_rectangle_vertex_clips_when_perpendicular_corner_outside(
     *,
     canvas: Canvas,
