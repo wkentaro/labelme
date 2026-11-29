@@ -4045,7 +4045,31 @@ def test_dragging_near_a_rectangle_derived_corner_resizes_it(
     np.testing.assert_array_equal(rectangle.points, expected)
 
 
-def test_dragging_a_small_rectangle_beside_its_derived_corner_moves_it(
+@pytest.mark.parametrize(
+    "start",
+    [
+        pytest.param((33, 27), id="derived_corner"),
+        pytest.param((27, 27), id="saved_corner"),
+    ],
+)
+def test_dragging_a_small_rectangle_beside_a_corner_moves_it(
+    *, editing_canvas: Canvas, start: tuple[float, float]
+) -> None:
+    rectangle = Shape(
+        shape_type="rectangle", points=np.array([(20, 20), (40, 40)], dtype=np.float64)
+    )
+    editing_canvas.load_shapes(shapes=[rectangle])
+
+    _hover_and_drag(
+        canvas=editing_canvas,
+        start=QPointF(*start),
+        end=QPointF(start[0] + 8, start[1] + 8),
+    )
+
+    np.testing.assert_array_equal(rectangle.points, [(28, 28), (48, 48)])
+
+
+def test_dragging_just_outside_a_small_rectangle_saved_corner_resizes_it(
     *, editing_canvas: Canvas
 ) -> None:
     rectangle = Shape(
@@ -4053,9 +4077,9 @@ def test_dragging_a_small_rectangle_beside_its_derived_corner_moves_it(
     )
     editing_canvas.load_shapes(shapes=[rectangle])
 
-    _hover_and_drag(canvas=editing_canvas, start=QPointF(33, 27), end=QPointF(41, 35))
+    _hover_and_drag(canvas=editing_canvas, start=QPointF(13, 13), end=QPointF(10, 10))
 
-    np.testing.assert_array_equal(rectangle.points, [(28, 28), (48, 48)])
+    np.testing.assert_array_equal(rectangle.points, [(10, 10), (40, 40)])
 
 
 @pytest.mark.parametrize(
