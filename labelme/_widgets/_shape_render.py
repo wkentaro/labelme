@@ -4,6 +4,7 @@ import collections
 import dataclasses
 import sys
 import typing
+from collections.abc import Callable
 from typing import Final
 from typing import Literal
 
@@ -227,6 +228,88 @@ def render_shapes(
             _paint_markers(painter=painter, context=contexts[shape], paths=paths)
 
 
+@dataclasses.dataclass(frozen=True)
+class DrawnMarker:
+    shape: Shape
+    kind: MarkerKind
+    index: int
+
+
+def find_drawn_marker(
+    *,
+    marker_stack: list[Shape],
+    context: Callable[[Shape], ShapeRenderContext],
+    point: npt.NDArray[np.float64],
+) -> DrawnMarker | None:
+    for shape in reversed(marker_stack):
+        shape_context = context(shape)
+        if not shape_context.outline or len(shape.points) == 0:
+            continue
+        layers = _marker_layers(
+            shape=shape,
+            highlight=shape_context.highlight,
+            rotation_highlight=shape_context.rotation_highlight,
+            show_vertices=shape_context.show_vertices,
+        )
+        for group in reversed(typing.get_args(_MarkerGroup)):
+            hits = [
+                hit
+                for layer in layers
+                if layer.group == group
+                and (
+                    hit := _nearest_marker_containing(
+                        shape=shape, layer=layer, context=shape_context, point=point
+                    )
+                )
+                is not None
+            ]
+            if hits:
+                _, kind, index = min(hits)
+                return DrawnMarker(shape=shape, kind=kind, index=index)
+    return None
+
+
+def _nearest_marker_containing(
+    *,
+    shape: Shape,
+    layer: _MarkerLayer,
+    context: ShapeRenderContext,
+    point: npt.NDArray[np.float64],
+) -> tuple[float, MarkerKind, int] | None:
+    indices = layer.indices
+    if layer.kind == "vertex":
+        centers = shape.points[indices]
+    else:
+        centers = np.array(
+            [get_rotation_handle(shape=shape, index=int(i)) for i in indices]
+        ).reshape(-1, 2)
+    offsets = np.abs(point - centers) * context.scale
+    distances = np.hypot(offsets[:, 0], offsets[:, 1])
+    sizes = np.full(len(indices), float(context.point_size))
+    rounds = np.full(len(indices), context.point_type == "round")
+    highlight = (
+        context.highlight if layer.kind == "vertex" else context.rotation_highlight
+    )
+    if highlight is not None:
+        highlighted = indices == highlight.index
+        size, point_type = _resolve_vertex_style(
+            highlight=highlight,
+            vertex_index=highlight.index,
+            default_size=context.point_size,
+            default_point_type=context.point_type,
+        )
+        sizes[highlighted] = size
+        rounds[highlighted] = point_type == "round"
+    reach = (sizes + _OUTLINE_WIDTH) / 2
+    inside = (sizes > 0) & np.where(
+        rounds, distances < reach, offsets.max(axis=1, initial=0) < reach
+    )
+    if not inside.any():
+        return None
+    nearest = int(np.argmin(np.where(inside, distances, np.inf)))
+    return float(distances[nearest]), layer.kind, int(indices[nearest])
+
+
 def _line_color(*, context: ShapeRenderContext) -> QtGui.QColor:
     return context.palette.select_line if context.selected else context.palette.line
 
@@ -265,6 +348,10 @@ def _paint_body(
 _LARGEST_HIGHLIGHT: Final = VertexHighlight(index=0, mode="near")
 
 
+def marker_reach(*, point_size: int) -> float:
+    return point_size * _LARGEST_HIGHLIGHT.size_factor / 2 + _OUTLINE_WIDTH
+
+
 def intersects_rect(
     *,
     painter: QtGui.QPainter,
@@ -279,8 +366,7 @@ def intersects_rect(
         return True
     anchor = points.min(axis=0)
     lo, hi = image_extent(shape=shape)
-    largest_marker = context.point_size * _LARGEST_HIGHLIGHT.size_factor
-    pad = largest_marker / 2 + _OUTLINE_WIDTH
+    pad = marker_reach(point_size=context.point_size)
     left, top = lo * context.scale - pad
     right, bottom = hi * context.scale + pad
     extent = QtCore.QRectF(left, top, right - left, bottom - top)

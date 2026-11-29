@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import enum
+from collections.abc import Callable
 from typing import Final
 
 import numpy as np
@@ -13,7 +14,12 @@ from .._shape import image_extent
 from .._shape import nearest_edge_index
 from .._shape import nearest_rotation_point_index
 from .._shape import nearest_vertex_index
+from ._shape_render import DrawnMarker
+from ._shape_render import ShapeRenderContext
+from ._shape_render import find_drawn_marker
 from ._shape_render import is_hit_by_point
+from ._shape_render import marker_reach
+from ._shape_render import marker_stack
 
 
 class HitKind(enum.Enum):
@@ -34,6 +40,10 @@ def find_hover_target(
     *,
     shapes: list[Shape],
     point: npt.NDArray[np.float64],
+    pixel_center: npt.NDArray[np.float64],
+    context: Callable[[Shape], ShapeRenderContext],
+    selected: list[Shape],
+    lifted: Shape | None,
     scale: float,
     epsilon: float,
     point_size: int,
@@ -45,12 +55,24 @@ def find_hover_target(
 
     # Every pass below costs array work per shape, so drop the shapes the
     # pointer is nowhere near once, up front.
-    margin = max(image_epsilon, point_size / 2 / scale)
+    margin = max(image_epsilon, marker_reach(point_size=point_size) / scale)
     shapes = [
         shape
         for shape in shapes
         if _is_near_extent(shape=shape, point=point, margin=margin)
     ]
+    drawn = find_drawn_marker(
+        marker_stack=marker_stack(
+            shapes=[shape for shape in shapes if shape.visible],
+            selected=selected,
+            lifted=lifted,
+        ),
+        context=context,
+        point=pixel_center,
+    )
+    if drawn is not None:
+        return _marker_target(drawn=drawn)
+
     candidates = _build_candidates(
         shapes=shapes,
         priority_shape=priority_shape,
@@ -101,6 +123,16 @@ def find_hover_target(
         return HitTarget(kind=HitKind.BODY, shape=top, index=None)
 
     return None
+
+
+def _marker_target(*, drawn: DrawnMarker) -> HitTarget:
+    if drawn.shape.shape_type == "point" or drawn.shape.locked:
+        return HitTarget(kind=HitKind.BODY, shape=drawn.shape, index=None)
+    if drawn.kind == "rotation":
+        return HitTarget(
+            kind=HitKind.ROTATION_HANDLE, shape=drawn.shape, index=drawn.index
+        )
+    return HitTarget(kind=HitKind.VERTEX, shape=drawn.shape, index=drawn.index)
 
 
 def find_shape_at(
