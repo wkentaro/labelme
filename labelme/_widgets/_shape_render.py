@@ -4,6 +4,7 @@ import collections
 import dataclasses
 import sys
 import typing
+from collections.abc import Callable
 from typing import Final
 from typing import Literal
 
@@ -22,6 +23,9 @@ from .._shape import get_rotation_handle
 from .._shape import image_extent
 from .._shape import nearest_edge_index
 from .._shape import oriented_rectangle_arrow_points
+
+MarkerKind = Literal["vertex", "rotation"]
+_MarkerGroup = Literal["vertices", "rotations", "hovered", "negatives"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -185,13 +189,143 @@ def render_shape(
     context: ShapeRenderContext,
     cache: ShapeRenderCache | None = None,
 ) -> None:
-    if shape.mask is None and len(shape.points) == 0:
-        return
+    render_shapes(
+        painter=painter, contexts={shape: context}, marker_stack=[shape], cache=cache
+    )
 
-    palette = context.palette
-    color = palette.select_line if context.selected else palette.line
+
+def marker_stack(
+    *, shapes: list[Shape], selected: list[Shape], lifted: Shape | None
+) -> list[Shape]:
+    chosen = set(selected)
+
+    def tier(shape: Shape) -> int:
+        if shape.locked:
+            return 0
+        if shape in chosen:
+            return 3
+        if shape is lifted:
+            return 2
+        return 1
+
+    return sorted(shapes, key=tier)
+
+
+def render_shapes(
+    *,
+    painter: QtGui.QPainter,
+    contexts: dict[Shape, ShapeRenderContext],
+    marker_stack: list[Shape],
+    cache: ShapeRenderCache | None,
+) -> None:
+    marker_paths = {
+        shape: _paint_body(painter=painter, shape=shape, context=context, cache=cache)
+        for shape, context in contexts.items()
+    }
+    for shape in marker_stack:
+        paths = marker_paths[shape]
+        if paths is not None:
+            _paint_markers(painter=painter, context=contexts[shape], paths=paths)
+
+
+@dataclasses.dataclass(frozen=True)
+class DrawnMarker:
+    shape: Shape
+    kind: MarkerKind
+    index: int
+
+
+def find_drawn_marker(
+    *,
+    marker_stack: list[Shape],
+    context: Callable[[Shape], ShapeRenderContext],
+    point: npt.NDArray[np.float64],
+) -> DrawnMarker | None:
+    for shape in reversed(marker_stack):
+        shape_context = context(shape)
+        if not shape_context.outline or len(shape.points) == 0:
+            continue
+        layers = _marker_layers(
+            shape=shape,
+            highlight=shape_context.highlight,
+            rotation_highlight=shape_context.rotation_highlight,
+            show_vertices=shape_context.show_vertices,
+        )
+        for group in reversed(typing.get_args(_MarkerGroup)):
+            hits = [
+                hit
+                for layer in layers
+                if layer.group == group
+                and (
+                    hit := _nearest_marker_containing(
+                        shape=shape, layer=layer, context=shape_context, point=point
+                    )
+                )
+                is not None
+            ]
+            if hits:
+                _, kind, index = min(hits)
+                return DrawnMarker(shape=shape, kind=kind, index=index)
+    return None
+
+
+def _nearest_marker_containing(
+    *,
+    shape: Shape,
+    layer: _MarkerLayer,
+    context: ShapeRenderContext,
+    point: npt.NDArray[np.float64],
+) -> tuple[float, MarkerKind, int] | None:
+    indices = layer.indices
+    if layer.kind == "vertex":
+        centers = shape.points[indices]
+    else:
+        centers = np.array(
+            [get_rotation_handle(shape=shape, index=int(i)) for i in indices]
+        ).reshape(-1, 2)
+    offsets = np.abs(point - centers) * context.scale
+    distances = np.hypot(offsets[:, 0], offsets[:, 1])
+    sizes = np.full(len(indices), float(context.point_size))
+    rounds = np.full(len(indices), context.point_type == "round")
+    highlight = (
+        context.highlight if layer.kind == "vertex" else context.rotation_highlight
+    )
+    if highlight is not None:
+        highlighted = indices == highlight.index
+        size, point_type = _resolve_vertex_style(
+            highlight=highlight,
+            vertex_index=highlight.index,
+            default_size=context.point_size,
+            default_point_type=context.point_type,
+        )
+        sizes[highlighted] = size
+        rounds[highlighted] = point_type == "round"
+    reach = (sizes + _OUTLINE_WIDTH) / 2
+    inside = (sizes > 0) & np.where(
+        rounds, distances < reach, offsets.max(axis=1, initial=0) < reach
+    )
+    if not inside.any():
+        return None
+    nearest = int(np.argmin(np.where(inside, distances, np.inf)))
+    return float(distances[nearest]), layer.kind, int(indices[nearest])
+
+
+def _line_color(*, context: ShapeRenderContext) -> QtGui.QColor:
+    return context.palette.select_line if context.selected else context.palette.line
+
+
+def _paint_body(
+    *,
+    painter: QtGui.QPainter,
+    shape: Shape,
+    context: ShapeRenderContext,
+    cache: ShapeRenderCache | None,
+) -> _ShapePaths | None:
+    if shape.mask is None and len(shape.points) == 0:
+        return None
+
     painter.setPen(
-        QtGui.QPen(color, _OUTLINE_WIDTH, context.line_style)
+        QtGui.QPen(_line_color(context=context), _OUTLINE_WIDTH, context.line_style)
         if context.outline
         else QtCore.Qt.PenStyle.NoPen
     )
@@ -199,14 +333,23 @@ def render_shape(
     if shape.shape_type == "mask" and shape.mask is not None:
         _paint_mask(painter=painter, shape=shape, context=context, cache=cache)
 
+    paths = None
     if len(shape.points) > 0:
-        _paint_shape_points(painter=painter, shape=shape, context=context, cache=cache)
+        paths = _shape_paths(shape=shape, context=context, cache=cache)
+        _paint_outline_and_fill(
+            painter=painter, shape=shape, context=context, paths=paths
+        )
 
     if context.show_label:
         _paint_label(painter=painter, shape=shape, context=context)
+    return paths
 
 
 _LARGEST_HIGHLIGHT: Final = VertexHighlight(index=0, mode="near")
+
+
+def marker_reach(*, point_size: int) -> float:
+    return point_size * _LARGEST_HIGHLIGHT.size_factor / 2 + _OUTLINE_WIDTH
 
 
 def intersects_rect(
@@ -223,8 +366,7 @@ def intersects_rect(
         return True
     anchor = points.min(axis=0)
     lo, hi = image_extent(shape=shape)
-    largest_marker = context.point_size * _LARGEST_HIGHLIGHT.size_factor
-    pad = largest_marker / 2 + _OUTLINE_WIDTH
+    pad = marker_reach(point_size=context.point_size)
     left, top = lo * context.scale - pad
     right, bottom = hi * context.scale + pad
     extent = QtCore.QRectF(left, top, right - left, bottom - top)
@@ -365,15 +507,21 @@ class _ShapePaths:
         default_factory=QtGui.QPainterPath
     )
 
+    def markers(self, *, group: _MarkerGroup) -> list[_Vertex]:
+        return {
+            "vertices": self.vertices,
+            "rotations": self.rotation_vertices,
+            "hovered": self.hover_vertex,
+            "negatives": self.negative_vertices,
+        }[group]
 
-def _paint_shape_points(
+
+def _shape_paths(
     *,
-    painter: QtGui.QPainter,
     shape: Shape,
     context: ShapeRenderContext,
     cache: ShapeRenderCache | None,
-) -> None:
-    palette = context.palette
+) -> _ShapePaths:
     key = None
     if (
         cache is not None
@@ -395,13 +543,6 @@ def _paint_shape_points(
     paths = cache._get(key=key) if cache is not None and key is not None else None
     if paths is None:
         paths = _build_shape_points_paths(shape=shape, context=context)
-        for rect, point_type in paths.vertices:
-            # A zero-width pen is cosmetic in Qt and would still paint a dot.
-            if rect.isEmpty():
-                continue
-            paths.vertex_points.setdefault(
-                (rect.width(), point_type), QtGui.QPolygonF()
-            ).append(rect.center())
         if cache is not None and key is not None:
             cache._put(
                 key=key,
@@ -412,45 +553,76 @@ def _paint_shape_points(
                 + len(paths.vertices) * (256 + 16),
             )
     assert isinstance(paths, _ShapePaths)
+    return paths
 
+
+def _paint_outline_and_fill(
+    *,
+    painter: QtGui.QPainter,
+    shape: Shape,
+    context: ShapeRenderContext,
+    paths: _ShapePaths,
+) -> None:
+    palette = context.palette
     if context.outline:
         painter.drawPath(paths.line)
-        _paint_filled_vertices(
-            painter=painter,
-            vertices=paths.vertices,
-            fill=palette.hvertex_fill
-            if context.highlight is not None
-            else palette.vertex_fill,
-            points=paths.vertex_points,
-        )
-        _paint_filled_vertices(
-            painter=painter,
-            vertices=paths.rotation_vertices,
-            fill=(
-                palette.hvertex_fill
-                if context.rotation_highlight is not None
-                else palette.vertex_fill
-            ),
-        )
-        _paint_filled_vertices(
-            painter=painter, vertices=paths.hover_vertex, fill=palette.hvertex_fill
-        )
     if context.fill and shape.shape_type not in ["line", "linestrip", "points", "mask"]:
         fill = palette.select_fill if context.selected else palette.fill
         painter.fillPath(paths.line, fill)
+
+
+def _marker_pen(
+    *, color: QtGui.QColor, style: QtCore.Qt.PenStyle = QtCore.Qt.PenStyle.SolidLine
+) -> QtGui.QPen:
+    pen = QtGui.QPen(color, _OUTLINE_WIDTH, style)
+    pen.setJoinStyle(QtCore.Qt.PenJoinStyle.MiterJoin)
+    return pen
+
+
+def _paint_markers(
+    *, painter: QtGui.QPainter, context: ShapeRenderContext, paths: _ShapePaths
+) -> None:
     if not context.outline:
         return
+    for group in typing.get_args(_MarkerGroup):
+        vertices = paths.markers(group=group)
+        if not vertices:
+            continue
+        fill = _marker_fill(context=context, group=group)
+        painter.setPen(
+            _marker_pen(color=fill)
+            if group == "negatives"
+            else _marker_pen(
+                color=_line_color(context=context), style=context.line_style
+            )
+        )
+        _paint_filled_vertices(
+            painter=painter,
+            vertices=vertices,
+            fill=fill,
+            points=paths.vertex_points if group == "vertices" else None,
+        )
+        if group == "negatives":
+            _paint_minus_marks(painter=painter, vertices=vertices)
     if paths.orientation_arrow.length() > 0:
-        painter.setPen(QtGui.QPen(palette.vertex_fill, _OUTLINE_WIDTH))
+        painter.setPen(QtGui.QPen(context.palette.vertex_fill, _OUTLINE_WIDTH))
         painter.drawPath(paths.orientation_arrow)
 
-    if paths.negative_vertices:
-        neg_color = QtGui.QColor(*NEGATIVE_RGB)
-        painter.setPen(QtGui.QPen(neg_color, _OUTLINE_WIDTH))
-        _paint_filled_vertices(
-            painter=painter, vertices=paths.negative_vertices, fill=neg_color
-        )
-        _paint_minus_marks(painter=painter, vertices=paths.negative_vertices)
+
+def _marker_fill(*, context: ShapeRenderContext, group: _MarkerGroup) -> QtGui.QColor:
+    palette = context.palette
+    match group:
+        case "vertices":
+            highlighted = context.highlight is not None
+        case "rotations":
+            highlighted = context.rotation_highlight is not None
+        case "hovered":
+            highlighted = True
+        case "negatives":
+            return QtGui.QColor(*NEGATIVE_RGB)
+        case _:
+            typing.assert_never(group)
+    return palette.hvertex_fill if highlighted else palette.vertex_fill
 
 
 def _paint_minus_marks(*, painter: QtGui.QPainter, vertices: list[_Vertex]) -> None:
@@ -468,7 +640,7 @@ def _paint_filled_vertices(
     painter: QtGui.QPainter,
     vertices: list[_Vertex],
     fill: QtGui.QColor,
-    points: dict[tuple[float, str], QtGui.QPolygonF] | None = None,
+    points: dict[tuple[float, str], QtGui.QPolygonF] | None,
 ) -> None:
     # Independent translucent strokes accumulate opacity where markers overlap.
     # Keep their combined outline, and only split ordinary opaque strokes.
@@ -499,7 +671,7 @@ def _paint_filled_vertices(
             path.addRect(rect)
     if not draw_individually:
         painter.drawPath(path)
-    # The shared fill retains the holes and highlights where markers overlap.
+    path.setFillRule(QtCore.Qt.FillRule.WindingFill)
     painter.fillPath(path, fill)
 
 
@@ -603,8 +775,6 @@ def _build_shape_points_paths(
     shape: Shape,
     context: ShapeRenderContext,
 ) -> _ShapePaths:
-    paths = _ShapePaths()
-    scale = context.scale
     points = shape.points
     if shape.shape_type in ("rectangle", "mask", "circle"):
         assert len(points) in [1, 2]
@@ -613,63 +783,132 @@ def _build_shape_points_paths(
     elif shape.shape_type == "points":
         assert len(points) == len(shape.point_labels)
 
-    if shape.shape_type == "points":
-        # Prompt points are standalone markers; their outline only bounds them.
-        for i, point_label in enumerate(shape.point_labels):
-            vertices = paths.vertices if point_label == 1 else paths.negative_vertices
-            _append_shape_vertex(
-                vertices=vertices, shape=shape, context=context, vertex_index=i
+    paths = _ShapePaths()
+    if shape.shape_type != "points":
+        paths.line.addPath(
+            QtGui.QTransform.fromScale(context.scale, context.scale).map(
+                _build_outline_path(shape=shape)
             )
-        return paths
+        )
+    for layer in _marker_layers(
+        shape=shape,
+        highlight=context.highlight,
+        rotation_highlight=context.rotation_highlight,
+        show_vertices=context.show_vertices,
+    ):
+        append = (
+            _append_shape_vertex
+            if layer.kind == "vertex"
+            else _append_shape_rotation_vertex
+        )
+        for index in layer.indices:
+            append(
+                vertices=paths.markers(group=layer.group),
+                shape=shape,
+                context=context,
+                vertex_index=int(index),
+            )
+    for rect, point_type in paths.vertices:
+        if rect.isEmpty():
+            continue
+        paths.vertex_points.setdefault(
+            (rect.width(), point_type), QtGui.QPolygonF()
+        ).append(rect.center())
+    if (
+        shape.shape_type == "oriented_rectangle"
+        and len(points) == ORIENTED_RECTANGLE_POINT_COUNT
+    ):
+        _build_shape_oriented_rectangle_arrow_path(
+            path=paths.orientation_arrow, shape=shape, scale=context.scale
+        )
+    return paths
 
-    paths.line.addPath(
-        QtGui.QTransform.fromScale(scale, scale).map(_build_outline_path(shape=shape))
-    )
+
+@dataclasses.dataclass(frozen=True)
+class _MarkerLayer:
+    group: _MarkerGroup
+    kind: MarkerKind
+    indices: npt.NDArray[np.intp]
+
+
+def _marker_layers(
+    *,
+    shape: Shape,
+    highlight: VertexHighlight | None,
+    rotation_highlight: VertexHighlight | None,
+    show_vertices: bool,
+) -> list[_MarkerLayer]:
+    points = shape.points
+    if shape.shape_type == "points":
+        positive = np.asarray(shape.point_labels) == 1
+        return [
+            _MarkerLayer(
+                group="vertices", kind="vertex", indices=np.flatnonzero(positive)
+            ),
+            _MarkerLayer(
+                group="negatives", kind="vertex", indices=np.flatnonzero(~positive)
+            ),
+        ]
     # A mask's corners are not draggable, and an oriented rectangle's first
     # corner is drawn by the drag preview until its first edge is locked.
     if shape.shape_type == "mask" or (
         shape.shape_type == "oriented_rectangle" and len(points) == 1
     ):
-        return paths
-    is_oriented_rectangle = shape.shape_type == "oriented_rectangle"
-    grouped_corners: set[tuple[float, ...]] = set()
-    for i in range(len(points)):
-        hovered = context.highlight is not None and context.highlight.index == i
-        if not (context.show_vertices or hovered):
-            continue
-        on_top = hovered and is_oriented_rectangle
-        if is_oriented_rectangle and not on_top:
-            corner = tuple(points[i])
-            if corner in grouped_corners:
-                continue
-            grouped_corners.add(corner)
-        _append_shape_vertex(
-            vertices=paths.hover_vertex if on_top else paths.vertices,
-            shape=shape,
-            context=context,
-            vertex_index=i,
-        )
+        return []
+    hovered = (
+        highlight.index
+        if highlight is not None and 0 <= highlight.index < len(points)
+        else None
+    )
+    if not show_vertices:
+        corners = np.array([], dtype=np.intp)
+    elif shape.shape_type == "oriented_rectangle":
+        painted: dict[tuple[float, ...], int] = {}
+        for i in range(len(points)):
+            if i != hovered:
+                painted.setdefault(tuple(points[i]), i)
+        corners = np.array(list(painted.values()), dtype=np.intp)
+    else:
+        corners = np.delete(np.arange(len(points)), [] if hovered is None else hovered)
+    layers = [_MarkerLayer(group="vertices", kind="vertex", indices=corners)]
+    hovered_handle = None
     if (
         shape.shape_type == "oriented_rectangle"
         and len(points) == ORIENTED_RECTANGLE_POINT_COUNT
     ):
-        for i in range(len(points)):
-            if np.array_equal(points[i - 1], points[i]):
-                continue
-            hovered = (
-                context.rotation_highlight is not None
-                and context.rotation_highlight.index == i
+        handles = [
+            i
+            for i in range(len(points))
+            if not np.array_equal(points[i - 1], points[i])
+        ]
+        if rotation_highlight is not None and rotation_highlight.index in handles:
+            hovered_handle = rotation_highlight.index
+        layers.append(
+            _MarkerLayer(
+                group="rotations",
+                kind="rotation",
+                indices=np.array(
+                    [i for i in handles if i != hovered_handle], dtype=np.intp
+                ),
             )
-            _append_shape_rotation_vertex(
-                vertices=paths.hover_vertex if hovered else paths.rotation_vertices,
-                shape=shape,
-                context=context,
-                vertex_index=i,
-            )
-        _build_shape_oriented_rectangle_arrow_path(
-            path=paths.orientation_arrow, shape=shape, scale=scale
         )
-    return paths
+    if hovered is not None:
+        layers.append(
+            _MarkerLayer(
+                group="hovered",
+                kind="vertex",
+                indices=np.array([hovered], dtype=np.intp),
+            )
+        )
+    if hovered_handle is not None:
+        layers.append(
+            _MarkerLayer(
+                group="hovered",
+                kind="rotation",
+                indices=np.array([hovered_handle], dtype=np.intp),
+            )
+        )
+    return layers
 
 
 def is_hit_by_point(
