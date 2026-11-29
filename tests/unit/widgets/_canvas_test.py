@@ -10,6 +10,7 @@ from typing import Final
 from unittest.mock import Mock
 
 import numpy as np
+import numpy.typing as npt
 import osam
 import pytest
 from PySide6 import QtCore
@@ -21,6 +22,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 import labelme
+from labelme import _shape
 from labelme._automation import InferenceRequest
 from labelme._automation import InferenceResult
 from labelme._automation._ai_assist import AiAssistProposal
@@ -297,6 +299,89 @@ def test_rotation_leaves_the_image_when_out_of_bounds_is_allowed(
     canvas._drag_hovered_rotation_point(pos=QPointF(105, 25))
 
     assert canvas.shapes[0].points[:, 0].max() > _WIDTH
+
+
+_WIDE_BOX: Final = [(60.0, 80.0), (100.0, 80.0), (100.0, 84.0), (60.0, 84.0)]
+_NARROW_BOX: Final = [(80.0, 60.0), (84.0, 60.0), (84.0, 100.0), (80.0, 100.0)]
+
+
+def _hover_beside_rotation_handle(
+    *,
+    canvas: Canvas,
+    corners: list[tuple[float, float]],
+    index: int,
+    offset: tuple[int, int],
+) -> npt.NDArray[np.float64]:
+    canvas.pixmap = QtGui.QPixmap(200, 200)
+    shape = _make_oriented_rectangle(corners=corners)
+    canvas.load_shapes(shapes=[shape])
+    press = np.round(_shape.get_rotation_handle(shape=shape, index=index)) + offset
+    canvas._refresh_hover_state(
+        pointer=canvas.transform_image_point_to_widget(point=QPointF(*press))
+    )
+    assert canvas._hover.rotation == index
+    return press
+
+
+def _drag_image_points(
+    *,
+    qtbot: QtBot,
+    canvas: Canvas,
+    start: npt.NDArray[np.float64],
+    end: npt.NDArray[np.float64],
+) -> None:
+    _drag(
+        qtbot=qtbot,
+        canvas=canvas,
+        start=canvas.transform_image_point_to_widget(point=QPointF(*start)).toPoint(),
+        end=canvas.transform_image_point_to_widget(point=QPointF(*end)).toPoint(),
+    )
+
+
+def _first_edge_degrees(*, canvas: Canvas) -> float:
+    dx, dy = canvas.shapes[0].points[1] - canvas.shapes[0].points[0]
+    return math.degrees(math.atan2(dy, dx))
+
+
+@pytest.mark.parametrize(
+    ("corners", "index"),
+    [
+        pytest.param(_WIDE_BOX, 3, id="wide"),
+        pytest.param(_NARROW_BOX, 2, id="narrow"),
+    ],
+)
+def test_radial_drag_from_beside_a_rotation_handle_barely_turns_the_box(
+    *,
+    canvas: Canvas,
+    qtbot: QtBot,
+    corners: list[tuple[float, float]],
+    index: int,
+) -> None:
+    press = _hover_beside_rotation_handle(
+        canvas=canvas, corners=corners, index=index, offset=(2, 2)
+    )
+    center = (np.array(corners[0]) + np.array(corners[2])) / 2
+
+    _drag_image_points(qtbot=qtbot, canvas=canvas, start=press, end=2 * press - center)
+
+    assert abs(_first_edge_degrees(canvas=canvas)) < 5
+
+
+def test_dragging_a_thin_box_handle_straight_up_barely_turns_the_box(
+    *, canvas: Canvas, qtbot: QtBot
+) -> None:
+    press = _hover_beside_rotation_handle(
+        canvas=canvas,
+        corners=[(60.0, 100.0), (140.0, 100.0), (140.0, 106.0), (60.0, 106.0)],
+        index=1,
+        offset=(2, 0),
+    )
+
+    _drag_image_points(
+        qtbot=qtbot, canvas=canvas, start=press, end=press + np.array([0, -4])
+    )
+
+    assert abs(_first_edge_degrees(canvas=canvas)) < 5
 
 
 def test_bounded_move_oriented_rectangle_vertex_clips_when_perpendicular_corner_outside(
