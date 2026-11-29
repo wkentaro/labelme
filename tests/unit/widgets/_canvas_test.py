@@ -5014,6 +5014,34 @@ def test_marker_paints_over_the_fill_of_a_later_selected_shape(
     assert _drawn_owner(canvas=canvas, at=QtCore.QPoint(80, 70)) == 1
 
 
+@pytest.mark.parametrize(
+    "shape_type",
+    [
+        pytest.param("polygon", id="polygon"),
+        pytest.param("linestrip", id="linestrip"),
+    ],
+)
+def test_hovered_vertex_paints_over_the_vertex_beside_it(
+    *,
+    canvas: Canvas,
+    monkeypatch: pytest.MonkeyPatch,
+    shape_type: ShapeType,
+) -> None:
+    (shape,) = _load_owned_shapes(
+        canvas=canvas,
+        monkeypatch=monkeypatch,
+        shapes=[(shape_type, ((40, 40), (48, 40), (70, 70), (40, 70)))],
+    )
+    _hover_widget_point(canvas=canvas, at=(40, 40))
+    pointer = QtCore.QPoint(46, 40)
+    with_neighbor = canvas.grab().toImage().pixelColor(pointer)
+    shape.points[1, 0] = 58
+    without_neighbor = canvas.grab().toImage().pixelColor(pointer)
+
+    assert canvas._hover.vertex == 0
+    assert with_neighbor == without_neighbor
+
+
 def test_orientation_arrow_draws_over_its_hovered_rotation_handle(
     *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
 ) -> None:
