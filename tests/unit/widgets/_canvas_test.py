@@ -5603,6 +5603,33 @@ def test_drag_resizes_the_corner_an_overlapping_rotation_handle_leaves_unpainted
     assert tuple(shape.points[corner]) == pytest.approx((image_end.x(), image_end.y()))
 
 
+def test_drag_grabs_the_vertex_whose_fill_covers_its_neighbors_outline(
+    *, canvas: Canvas
+) -> None:
+    pixmap = QtGui.QPixmap(300, 220)
+    pixmap.fill(Qt.GlobalColor.black)
+    canvas.pixmap = pixmap
+    canvas.set_point_size(point_size=8)
+    shape = Shape(
+        shape_type="polygon",
+        points=np.array([(80, 80), (85, 80), (140, 160), (30, 160)], dtype=float),
+        closed=True,
+    )
+    canvas.load_shapes(shapes=[shape])
+    canvas.selected_shapes = [shape]
+    start = QPointF(80, 80)
+    end = QPointF(67, 62)
+
+    drawn = canvas.grab().toImage().pixelColor(start.toPoint())
+    assert drawn == canvas._resolve_palette(label=None).vertex_fill
+
+    _drag_from(canvas=canvas, start=start, end=end)
+
+    np.testing.assert_array_equal(
+        shape.points, [(67, 62), (85, 80), (140, 160), (30, 160)]
+    )
+
+
 @pytest.mark.parametrize(
     ("ratio", "scale", "centers", "pointer"),
     [
