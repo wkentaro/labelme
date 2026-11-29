@@ -1575,11 +1575,18 @@ class Canvas(QtWidgets.QWidget):
 
     def _capture_rotation_anchors(self, *, press: QPointF) -> None:
         assert self._hover.shape is not None
+        assert self._hover.rotation is not None
         self._rotation_center = _shape.oriented_rectangle_center(
             shape=self._hover.shape
         )
+        grip = np.array([press.x(), press.y()])
+        press_offset_px = np.linalg.norm(grip - self._rotation_center) * self.scale
+        if press_offset_px < 1:
+            grip = _shape.get_rotation_handle(
+                shape=self._hover.shape, index=self._hover.rotation
+            )
         self._rotation_initial_angle = _utils.direction_angle(
-            start=self._rotation_center, end=(press.x(), press.y())
+            start=self._rotation_center, end=grip
         )
         self._rotation_original_points = self._hover.shape.points.copy()
         # A rectangle already outside, e.g. from a file, must stay rotatable.
