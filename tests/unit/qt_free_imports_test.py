@@ -1,25 +1,27 @@
 from __future__ import annotations
 
+import pkgutil
 import subprocess
 import sys
+from typing import Final
 
 import pytest
 
+import labelme._core
 
-@pytest.mark.parametrize(
-    "module",
-    [
-        "labelme._core._shape",
-        "labelme._core._automation",
-        "labelme._core._label_file",
-        "labelme._core._label_path",
-        "labelme._core._label_flags",
-        "labelme._core._save_request",
-        "labelme._core._image_codec",
-        "labelme._core._shape_color",
-        "labelme._core._yaml",
-    ],
+_CORE_MODULES: Final = sorted(
+    module.name
+    for module in pkgutil.walk_packages(
+        labelme._core.__path__, prefix=f"{labelme._core.__name__}."
+    )
 )
+
+
+def test_core_modules_are_discovered() -> None:
+    assert "labelme._core._shape._model" in _CORE_MODULES
+
+
+@pytest.mark.parametrize("module", _CORE_MODULES)
 def test_module_imports_without_qt(*, module: str) -> None:
     # A fresh interpreter: this process has usually imported PySide6 already.
     code = f"import sys, {module}; sys.exit('PySide6' in sys.modules)"
