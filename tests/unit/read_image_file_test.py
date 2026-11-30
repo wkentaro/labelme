@@ -297,7 +297,7 @@ _RAMP_16BIT: Final = np.tile(np.arange(64, dtype=np.uint16) * 1000, (48, 1))
         ),
         pytest.param(
             _RAMP_16BIT.astype(np.complex64),
-            -_RAMP_16BIT.astype(np.float32),
+            -np.clip(_RAMP_16BIT, *np.percentile(_RAMP_16BIT, [2, 98])),
             id="complex64-ramp",
         ),
     ],
@@ -351,6 +351,13 @@ def test_complex_radar_tiff_shows_ships_brighter_than_the_sea() -> None:
     sea = pixels[_ANCHORAGE_SEA].mean()
     for ship in _ANCHORAGE_SHIPS:
         assert pixels[ship].mean() >= 2 * sea
+
+
+def test_complex_radar_tiff_shows_ships_well_above_black() -> None:
+    pixels = _read_displayed_pixels(path=_CAPELLA_ANCHORAGE_SLC)
+
+    for ship in _ANCHORAGE_SHIPS:
+        assert pixels[ship].mean() >= 255 / 4
 
 
 def test_two_band_tiff_falls_back_to_first_band(*, tmp_path: Path) -> None:
