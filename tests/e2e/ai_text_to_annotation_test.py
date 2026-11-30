@@ -20,12 +20,12 @@ from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
+from labelme import _osam_worker
 from labelme._ai_models import osam_client
 from labelme._automation import AiOutputFormat
-from labelme._automation import InferenceRequest
-from labelme._automation import InferenceResult
-from labelme._automation import OsamWorker
-from labelme._automation import _osam_worker
+from labelme._osam_worker import InferenceRequest
+from labelme._osam_worker import InferenceResult
+from labelme._osam_worker import OsamWorker
 from labelme._shape import Shape
 from labelme._widgets._label_dialog import LabelDialog
 from labelme._widgets._label_dialog import LabelDialogEntry

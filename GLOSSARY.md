@@ -71,7 +71,7 @@ The ordered list of models the user has explicitly requested from the AI Models 
 _Avoid_: background service (downloads do not outlive Labelme).
 
 **Model Session**:
-A loaded ML model that backs AI Assist or AI-Find All. One Model Session serves many proposals across the lifetime of the app. The legacy code directory `_automation/` hosts this layer.
+A loaded ML model that backs AI Assist or AI-Find All. One Model Session serves many proposals across the lifetime of the app. The code loads and runs it through the live model client in `labelme/_osam_worker.py`.
 _Avoid_: automation (legacy code-only term), backend, engine.
 
 **Prompt Compatibility**:

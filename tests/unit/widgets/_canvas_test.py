@@ -22,12 +22,12 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 import labelme
-from labelme._automation import InferenceRequest
-from labelme._automation import InferenceResult
 from labelme._automation._ai_assist import AiAssistProposal
 from labelme._automation._ai_assist import AiAssistSession
 from labelme._automation._scaling import UNSCALED
 from labelme._config import load_config
+from labelme._osam_worker import InferenceRequest
+from labelme._osam_worker import InferenceResult
 from labelme._shape import Shape
 from labelme._shape import ShapeType
 from labelme._widgets import _shape_render
