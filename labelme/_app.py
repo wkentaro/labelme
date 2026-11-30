@@ -3914,12 +3914,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def prompt_output_dir(self) -> None:
         default_output_dir: str
-        if self._opened_folder.output_dir is not None:
-            default_output_dir = str(self._opened_folder.output_dir)
-        elif self._image_path:
-            default_output_dir = str(Path(self._image_path).parent)
-        else:
+        if self._opened_folder.output_dir is None:
             default_output_dir = self.current_path()
+        else:
+            default_output_dir = str(self._opened_folder.output_dir)
 
         output_dir = QtWidgets.QFileDialog.getExistingDirectory(
             self,
@@ -4684,9 +4682,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if self._prev_opened_dir and Path(self._prev_opened_dir).exists():
             default_open_dir_path = self._prev_opened_dir
         else:
-            default_open_dir_path = (
-                str(Path(self._image_path).parent) if self._image_path else "."
-            )
+            default_open_dir_path = self.current_path()
 
         dir_path = str(
             QtWidgets.QFileDialog.getExistingDirectory(
