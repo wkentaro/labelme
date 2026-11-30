@@ -115,6 +115,7 @@ addopts = "--strict-markers -m 'not network'"
 filterwarnings = [
   "error::ResourceWarning",
   "error::pytest.PytestUnraisableExceptionWarning",
+  "error::numpy.exceptions.ComplexWarning",
 ]
 qt_api = "pyside6"
 testpaths = ["tests"]
