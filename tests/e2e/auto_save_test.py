@@ -21,6 +21,7 @@ from ..conftest import assert_labelfile_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
+from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -386,7 +387,7 @@ def test_failed_auto_save_stays_nonmodal_after_target_changes(
     qtbot.waitUntil(lambda: not _raw_auto_save_win._save_writer.is_busy)
     assert errors_shown == []
 
-    image_path = _raw_auto_save_win._image_path
+    image_path = open_document(_raw_auto_save_win).image_path
     assert image_path is not None
     monkeypatch.setattr(
         QMessageBox,
@@ -444,11 +445,11 @@ def test_auto_save_keeps_a_file_replaced_with_another_images_annotations(
     win = _auto_save_win
     win.mark_dirty()
     qtbot.waitUntil(lambda: not win._is_changed)
-    assert win._image_path is not None
+    assert win._document is not None
     label_path = Path(win.current_label_file_path())
     # Another program replaces the file with another Image's annotations.
     other_image = label_path.with_name("other.jpg")
-    other_image.write_bytes(Path(win._image_path).read_bytes())
+    other_image.write_bytes(Path(open_document(win).image_path).read_bytes())
     data = json.loads(label_path.read_text())
     data["imagePath"] = other_image.name
     replaced = json.dumps(data)

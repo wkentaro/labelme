@@ -9,6 +9,7 @@ from pytestqt.qtbot import QtBot
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -28,7 +29,7 @@ def test_navigation_after_closing_image(
     paths = win.image_list[:]
     win._docks.file_list.setCurrentRow(row)
     win.close_file()
-    assert win._image_path is None
+    assert win._document is None
     assert win._docks.file_list.currentRow() == row
 
     action = (
@@ -39,7 +40,7 @@ def test_navigation_after_closing_image(
     assert action.isEnabled()
     action.trigger()
 
-    assert win._image_path == paths[expected_row]
+    assert open_document(win).image_path == paths[expected_row]
     assert win._docks.file_list.currentRow() == expected_row
 
 

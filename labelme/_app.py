@@ -46,6 +46,8 @@ from ._core import _label_path
 from ._core import _save_request
 from ._core import _shape
 from ._core import _shape_color
+from ._core._document import Document
+from ._core._document import FileContents
 from ._core._label_file import Annotation
 from ._core._label_file import ImageDecodeLimitError
 from ._core._label_file import ImageNotFoundError
@@ -129,14 +131,6 @@ class _OpenedFolder:
             stem = _label_path.comparable_stem(path=image_path)
             paths_by_stem.setdefault(stem, []).append(image_path)
         return paths_by_stem
-
-
-class _FileContents(NamedTuple):
-    # What an Annotation File holds, as a save writes it. A None path is an
-    # Image that has no file.
-    path: str | None
-    shapes: list[ShapeDict]
-    flags: dict[str, bool]
 
 
 class _SaveTarget(NamedTuple):
@@ -302,8 +296,6 @@ class MainWindow(QtWidgets.QMainWindow):
     _config_overrides: dict
 
     _is_changed: bool = False
-    # To tell when Undo returns to the file.
-    _file_contents: _FileContents
     _shape_clipboard: ShapeClipboard
     _zoom_mode: _ZoomMode
     _is_canvas_pointer_active: bool = False
@@ -329,10 +321,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     _opened_folder_value: _OpenedFolder
     _image: QtGui.QImage
-    _annotation: Annotation | None
-    _label_file_path: str | None
+    _document: Document | None
     _failed_save_path: str | None
-    _image_path: str | None
     _file_list_image_path: str | None
     _file_search_pattern: re.Pattern[str]
     _prev_image_path: str | None
@@ -444,7 +434,6 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._status_bar = self._setup_status_bar()
         self._save_revision = 0
-        self._file_contents = _FileContents(path=None, shapes=[], flags={})
         self._save_target = None
         self._save_writer = SaveWriter(parent=self)
         self._save_writer.finished.connect(self._on_save_finished)
@@ -1415,10 +1404,8 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
         self._image = QtGui.QImage()
-        self._annotation = None
-        self._label_file_path = None
+        self._document = None
         self._failed_save_path = None
-        self._image_path = None
         self._file_list_image_path = None
         self._annotated_paths = set()
         self._image_list_items = {}
@@ -1805,7 +1792,7 @@ class MainWindow(QtWidgets.QMainWindow):
         file_list = self._docks.file_list
         file_index = file_list.currentRow() if file_list.currentItem() else None
         return _format_window_title(
-            image_path=self._image_path,
+            image_path=None if self._document is None else self._document.image_path,
             file_index=file_index,
             file_count=file_list.count(),
             dirty=dirty,
@@ -1814,7 +1801,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _save_destination(self) -> str:
         # Where a save that asks nothing writes the open document. It never
         # replaces an existing Annotation File other than the one loaded.
-        assert self._image_path is not None
+        assert self._document is not None
         # Chosen once per document: after its own first write the disk no
         # longer tells a first copy from a file that was already there.
         if self._save_target is None:
@@ -1827,27 +1814,29 @@ class MainWindow(QtWidgets.QMainWindow):
         # Like _save_destination, without choosing one.
         if self._save_target is not None:
             return self._save_target.path
-        return self._label_file_path
+        assert self._document is not None
+        return self._document.annotation_file_path
 
     def _choose_save_destination(self) -> str:
-        assert self._image_path is not None
+        document = self._document
+        assert document is not None
         resolved = _label_path.resolve_label_path(
-            image_path=self._file_list_image_path or self._image_path,
+            image_path=self._file_list_image_path or document.image_path,
             output_dir=self._opened_folder.output_dir,
             root_prefix=self._opened_folder.root,
         )
-        if self._label_file_path is None:
+        if document.annotation_file_path is None:
             return resolved
         # The Annotation Folder takes the first copy of a file opened from
         # elsewhere.
         if self._opened_folder.output_dir is not None and not Path(resolved).exists():
             return resolved
-        return self._label_file_path
+        return document.annotation_file_path
 
     def mark_dirty(self) -> None:
         # The Flags dock stays clickable with no Image open; nothing can be
         # dirty then.
-        if self._image_path is None:
+        if self._document is None:
             return
         self._save_revision += 1
         self._sync_edit_actions()
@@ -1855,7 +1844,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._actions.save.setEnabled(True)
         self.setWindowTitle(self._get_window_title(dirty=True))
         if self._actions.save_auto.isChecked():
-            assert self._image_path is not None
             self._queue_auto_save(label_path=self._save_destination())
         else:
             self._status_bar.save.setText(self.tr("Unsaved changes"))
@@ -2197,11 +2185,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_target = None
         self._docks.label_list.clear()
         self._load_flags(flags={}, widget=self._docks.flag_list)
-        self._annotation = None
+        self._document = None
         self._image = QtGui.QImage()
-        self._image_path = None
         self._file_list_image_path = None
-        self._label_file_path = None
         self._failed_save_path = None
         self._status_bar.save.clear()
         self._status_bar.retry.hide()
@@ -2216,11 +2202,13 @@ class MainWindow(QtWidgets.QMainWindow):
         # Back where the file the document saves to is, nothing is unsaved. A
         # write still running may hold the step undone, so Undo then saves
         # over it as any edit.
+        assert self._document is not None
+        saved = self._document.saved
         back_to_clean = (
             not self._save_writer.is_busy
-            and self._file_contents.path == self._known_save_destination()
-            and self._read_flag_dock_states() == self._file_contents.flags
-            and _saved_shapes_equal(a=canvas.shapes, b=self._file_contents.shapes)
+            and saved.path == self._known_save_destination()
+            and self._read_flag_dock_states() == saved.flags
+            and _saved_shapes_equal(a=canvas.shapes, b=saved.shapes)
         )
         # Undoing a step that saves nothing, such as hiding a shape, leaves
         # the file as it was.
@@ -2573,7 +2561,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return True
 
     def _reopen_closed_image(self, item: QtWidgets.QListWidgetItem, /) -> None:
-        if self._image_path is None and item is self._docks.file_list.currentItem():
+        if self._document is None and item is self._docks.file_list.currentItem():
             self._load_selected_image(item, item)
 
     def _on_shape_selection_changed(self, selected_shapes: list[Shape], /) -> None:
@@ -2738,9 +2726,9 @@ class MainWindow(QtWidgets.QMainWindow):
             )
 
     def _capture_save_request(self, *, label_path: str) -> SaveRequest:
-        assert self._image_path
-        assert self._annotation is not None
-        image_path = self._file_list_image_path or self._image_path
+        document = self._document
+        assert document is not None
+        image_path = self._file_list_image_path or document.image_path
         # An Annotation File can hold the only copy of its Image; dropping the
         # embedded data then loses the Image and the file no longer opens.
         has_image_file = Path(image_path).is_file() and image_path.lower().endswith(
@@ -2753,10 +2741,10 @@ class MainWindow(QtWidgets.QMainWindow):
                     image_path=image_path,
                     label_dir=Path(label_path).parent,
                 ),
-                image_data=self._annotation.image_data,
+                image_data=document.annotation.image_data,
                 shapes=self._shape_dicts(),
                 flags=self._read_flag_dock_states(),
-                other_data=copy.deepcopy(self._annotation.other_data),
+                other_data=copy.deepcopy(document.annotation.other_data),
             ),
             image_height=self._image.height(),
             image_width=self._image.width(),
@@ -2780,8 +2768,10 @@ class MainWindow(QtWidgets.QMainWindow):
         ]
 
     def _record_saved_annotation(self, *, label_path: str) -> None:
-        assert self._image_path is not None
-        self._label_file_path = label_path
+        assert self._document is not None
+        self._document = dataclasses.replace(
+            self._document, annotation_file_path=label_path
+        )
         self._refresh_image_list_checkmarks(label_path=label_path)
         self._failed_save_path = None
         self._status_bar.save.setText(self.tr("Saved"))
@@ -2829,10 +2819,14 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _record_file_contents(self, *, request: SaveRequest) -> None:
         # Every successful write changes what the file holds.
-        self._file_contents = _FileContents(
-            path=request.filename,
-            shapes=request.annotation.shapes,
-            flags=request.annotation.flags,
+        assert self._document is not None
+        self._document = dataclasses.replace(
+            self._document,
+            saved=FileContents(
+                path=request.filename,
+                shapes=request.annotation.shapes,
+                flags=request.annotation.flags,
+            ),
         )
 
     def _insert_shapes(self, *, shapes: list[Shape]) -> None:
@@ -3104,9 +3098,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._canvas_widgets.scroll_bars[orientation].setValue(int(value))
 
     def _remember_current_viewport(self) -> None:
-        if self._image_path is None:
+        if self._document is None:
             return
-        self._viewport_states[self._image_path] = _ViewportState(
+        self._viewport_states[self._document.image_path] = _ViewportState(
             zoom_mode=self._zoom_mode,
             zoom_value=self._canvas_widgets.zoom_widget.value(),
             scroll_values={
@@ -3115,10 +3109,10 @@ class MainWindow(QtWidgets.QMainWindow):
             },
             view_offset=self._canvas_widgets.canvas.get_view_offset(),
         )
-        self._prev_image_path = self._image_path
+        self._prev_image_path = self._document.image_path
 
     def _set_zoom(self, *, value: float, pos: QtCore.QPointF | None) -> None:
-        if self._image_path is None:
+        if self._document is None:
             logger.warning("image_path is None, cannot set zoom")
             return
 
@@ -3221,14 +3215,15 @@ class MainWindow(QtWidgets.QMainWindow):
         *,
         is_initial_load: bool = False,
     ) -> None:
-        if self._image_path is None:
+        if self._document is None:
             logger.warning("image_path is None, cannot set brightness/contrast")
             return
+        image_path = self._document.image_path
 
         brightness: int | None
         contrast: int | None
         brightness, contrast = self._brightness_contrast_values.get(
-            self._image_path, (None, None)
+            image_path, (None, None)
         )
         if is_initial_load:
             if self._config["keep_prev_brightness_contrast"] and self._prev_image_path:
@@ -3263,10 +3258,10 @@ class MainWindow(QtWidgets.QMainWindow):
             contrast = dialog.slider_contrast.value()
             dialog.deleteLater()
 
-        self._brightness_contrast_values[self._image_path] = (brightness, contrast)
+        self._brightness_contrast_values[image_path] = (brightness, contrast)
         logger.debug(
             "Updated states for {}: brightness={}, contrast={}",
-            self._image_path,
+            image_path,
             brightness,
             contrast,
         )
@@ -3469,10 +3464,10 @@ class MainWindow(QtWidgets.QMainWindow):
         # Keep Previous carries Shapes onto another Image. Reloading the open
         # one, as a change of Annotation Folder does, would copy its Shapes
         # into the new destination, discarded edits included.
-        is_reload = image_or_label_path in (
+        is_reload = self._document is not None and image_or_label_path in (
             self._file_list_image_path,
-            self._image_path,
-            self._label_file_path,
+            self._document.image_path,
+            self._document.annotation_file_path,
         )
         prev_shapes: list[Shape] = (
             self._canvas_widgets.canvas.shapes
@@ -3608,10 +3603,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._remember_current_viewport()
         self.reset_state()
         self._canvas_widgets.canvas.setEnabled(False)
-        self._annotation = annotation
-        self._image_path = image_path
         self._file_list_image_path = file_list_image_path
-        self._label_file_path = label_file_path
         self._image = image
         t0 = time.time()
         self._canvas_widgets.canvas.load_pixmap(
@@ -3631,11 +3623,16 @@ class MainWindow(QtWidgets.QMainWindow):
             shapes=prev_shapes if carry_prev_shapes else shapes, replace=True
         )
         self._load_flags(flags=annotation.flags, widget=self._docks.flag_list)
-        # The carried Shapes are not in this Image's file.
-        self._file_contents = _FileContents(
-            path=label_file_path,
-            shapes=[] if carry_prev_shapes else self._shape_dicts(),
-            flags=self._read_flag_dock_states(),
+        self._document = Document(
+            image_path=image_path,
+            annotation_file_path=label_file_path,
+            annotation=annotation,
+            # The carried Shapes are not in this Image's file.
+            saved=FileContents(
+                path=label_file_path,
+                shapes=[] if carry_prev_shapes else self._shape_dicts(),
+                flags=self._read_flag_dock_states(),
+            ),
         )
         if carry_prev_shapes:
             self.mark_dirty()
@@ -3645,7 +3642,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._canvas_widgets.canvas.setEnabled(True)
         # Zoom changes the live scroll positions, so resolve the intended
         # viewport first.
-        target_viewport = self._viewport_states.get(self._image_path)
+        target_viewport = self._viewport_states.get(image_path)
         if self._config["keep_prev_scale"] and self._prev_image_path is not None:
             target_viewport = self._viewport_states.get(self._prev_image_path)
         self._update_zoom_floor()
@@ -3871,8 +3868,12 @@ class MainWindow(QtWidgets.QMainWindow):
     def _prefetch_neighbors(self) -> None:
         self._image_prefetcher.retain(
             current=None
-            if self._file_list_image_path is None or self._annotation is None
-            else (self._file_list_image_path, self._annotation.image_data, self._image),
+            if self._file_list_image_path is None or self._document is None
+            else (
+                self._file_list_image_path,
+                self._document.annotation.image_data,
+                self._image,
+            ),
             neighbors=[
                 path
                 for step in (1, -1)
@@ -3980,6 +3981,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _save_label_file(self, *, save_as: bool) -> None:
         assert not self._image.isNull(), "cannot save empty image"
+        assert self._document is not None
 
         label_path: str | None = None
         if not save_as:
@@ -3990,7 +3992,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     self._save_target is not None
                     and self._save_target.overwrite_confirmed
                 )
-                or self._label_file_path is not None
+                or self._document.annotation_file_path is not None
             ):
                 label_path = self._save_destination()
         if label_path is None:
@@ -4009,14 +4011,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.save_labels(label_path=label_path)
 
     def prompt_save_file_path(self) -> str:
-        assert self._image_path is not None
+        assert self._document is not None
         # Suggest where the document saves until the user picks elsewhere.
         target = self._save_target
         default_path = (
             target.path
             if target is not None and not target.overwrite_confirmed
             else _label_path.resolve_label_path(
-                image_path=self._file_list_image_path or self._image_path,
+                image_path=self._file_list_image_path or self._document.image_path,
                 output_dir=self._opened_folder.output_dir,
                 root_prefix=self._opened_folder.root,
             )
@@ -4047,11 +4049,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_navigation_actions()
 
     def current_label_file_path(self) -> str:
-        assert self._image_path is not None
-        if self._label_file_path is not None:
-            return self._label_file_path
+        document = self._document
+        assert document is not None
+        if document.annotation_file_path is not None:
+            return document.annotation_file_path
         return _label_path.resolve_label_path(
-            image_path=self._file_list_image_path or self._image_path,
+            image_path=self._file_list_image_path or document.image_path,
             output_dir=self._opened_folder.output_dir,
             root_prefix=self._opened_folder.root,
         )
@@ -4112,18 +4115,21 @@ class MainWindow(QtWidgets.QMainWindow):
         # but keep the image on the canvas.
         self._docks.label_list.clear()
         self._load_flags(flags={}, widget=self._docks.flag_list)
-        assert self._annotation is not None
-        self._annotation = dataclasses.replace(
-            self._annotation, flags={}, other_data={}
-        )
         # Drop the pre-delete backups first so undo cannot resurrect the
         # annotations of the file we just removed; the reload below re-seeds the
         # stack with the empty state, keeping "top mirrors current" intact.
         self._canvas_widgets.canvas.shape_backups.clear()
         self._canvas_widgets.canvas.load_shapes(shapes=[], replace=True)
-        # As an Image with no file.
-        self._file_contents = _FileContents(
-            path=None, shapes=[], flags=self._read_flag_dock_states()
+        assert self._document is not None
+        self._document = dataclasses.replace(
+            self._document,
+            annotation=dataclasses.replace(
+                self._document.annotation, flags={}, other_data={}
+            ),
+            # As an Image with no file.
+            saved=FileContents(
+                path=None, shapes=[], flags=self._read_flag_dock_states()
+            ),
         )
         self.mark_clean()
         self._actions.delete_file.setEnabled(self.has_label_file())
@@ -4479,7 +4485,7 @@ class MainWindow(QtWidgets.QMainWindow):
             subprocess.Popen(["xdg-open", config_file])
 
     def has_label_file(self) -> bool:
-        if self._image_path is None:
+        if self._document is None:
             return False
 
         label_path = self._own_label_file_path()
@@ -4488,9 +4494,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def _own_label_file_path(self) -> str | None:
         # Unlike current_label_file_path, never a destination that may hold
         # another Image's Annotation File.
-        assert self._image_path is not None
-        return self._label_file_path or _label_path.find_label_path(
-            image_path=self._file_list_image_path or self._image_path,
+        document = self._document
+        assert document is not None
+        return document.annotation_file_path or _label_path.find_label_path(
+            image_path=self._file_list_image_path or document.image_path,
             output_dir=self._opened_folder.output_dir,
             root_prefix=self._opened_folder.root,
             cached=False,
@@ -4500,9 +4507,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._wait_for_save()
         if not self._is_changed:
             return True
-        assert self._image_path is not None
+        assert self._document is not None
         prompt_text = self.tr('Save annotation changes to "{}"?').format(
-            Path(self._image_path).name
+            Path(self._document.image_path).name
         )
         user_choice = QtWidgets.QMessageBox.question(
             self,
@@ -4561,7 +4568,9 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def current_path(self) -> str:
-        return str(Path(self._image_path).parent) if self._image_path else "."
+        if self._document is None:
+            return "."
+        return str(Path(self._document.image_path).parent)
 
     def delete_selected_shapes(self) -> None:
         self.remove_labels(shapes=self._canvas_widgets.canvas.delete_selected())
@@ -4605,7 +4614,7 @@ class MainWindow(QtWidgets.QMainWindow):
             # A failed load keeps the previous image open beside the new
             # folder's Images: the new Annotation Folder serves those Images,
             # and the open image keeps saving where it did.
-            if self._image_path:
+            if self._document is not None:
                 self._save_destination()
             output_dir, missing_output_dir = self._remembered_output_dir(
                 opened_dir=opened_dir

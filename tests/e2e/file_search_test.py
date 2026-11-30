@@ -13,6 +13,7 @@ import labelme._app
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
+from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -54,8 +55,8 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
     )
     assert win.windowTitle().endswith("*")
 
-    active_image_path = win._image_path
-    active_annotation = win._annotation
+    active_image_path = open_document(win).image_path
+    active_annotation = open_document(win).annotation
     active_shape_ids = [id(shape) for shape in win._canvas_widgets.canvas.shapes]
     continue_checks: list[bool] = []
     load_calls: list[str] = []
@@ -85,8 +86,8 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
 
     assert [Path(path).name for path in win.image_list] == ["2011_000006.jpg"]
     assert win._docks.file_list.currentItem() is None
-    assert win._image_path == active_image_path
-    assert win._annotation is active_annotation
+    assert open_document(win).image_path == active_image_path
+    assert open_document(win).annotation is active_annotation
     assert [
         id(shape) for shape in win._canvas_widgets.canvas.shapes
     ] == active_shape_ids
@@ -99,8 +100,8 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
     win._docks.file_search.setText(r"JPG$")
 
     assert win.image_list == []
-    assert win._image_path == active_image_path
-    assert win._annotation is active_annotation
+    assert open_document(win).image_path == active_image_path
+    assert open_document(win).annotation is active_annotation
     assert scan_calls == [str(image_dir)]
     assert continue_checks == []
     assert load_calls == []
@@ -112,8 +113,8 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
     current_item = win._docks.file_list.currentItem()
     assert current_item is not None
     assert current_item.data(Qt.ItemDataRole.UserRole) == active_image_path
-    assert win._image_path == active_image_path
-    assert win._annotation is active_annotation
+    assert open_document(win).image_path == active_image_path
+    assert open_document(win).annotation is active_annotation
     assert [
         id(shape) for shape in win._canvas_widgets.canvas.shapes
     ] == active_shape_ids
@@ -133,12 +134,12 @@ def test_invalid_search_keeps_last_valid_filter_on_current_directory(
     search = win._docks.file_search
     search.setText(r"2011_000006\.jpg$")
     matching_paths = win.image_list[:]
-    active_path = win._image_path
+    active_path = open_document(win).image_path
     assert len(matching_paths) == 1
 
     search.setText("[")
     assert win.image_list == matching_paths
-    assert win._image_path == active_path
+    assert open_document(win).image_path == active_path
     assert not win._docks.file_search_error.isHidden()
 
     win._load_from_file_or_dir(file_or_dir=str(data_path / "annotated"))
@@ -161,7 +162,7 @@ def test_invalid_startup_search_leaves_images_available(
 ) -> None:
     win = main_win(file_or_dir=data_path / "raw", config_overrides={"file_search": "["})
     assert len(win.image_list) == 3
-    assert win._image_path is not None
+    assert win._document is not None
     assert not win._docks.file_search_error.isHidden()
     win._docks.file_search.setText(r"2011_000006\.jpg$")
     assert len(win.image_list) == 1
@@ -229,7 +230,7 @@ def test_file_list_shows_each_folder_once_as_a_heading(
     # Rows still map one to one to Images, so Next Image crosses folders.
     file_list.setCurrentRow(1)
     win._open_next_image()
-    assert win._image_path == str(root / "site_osaka/img_0001.jpg")
+    assert open_document(win).image_path == str(root / "site_osaka/img_0001.jpg")
 
     # A search keeps the folder above its first match.
     win._docks.file_search.setText("0002")

@@ -20,6 +20,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import drag_canvas
 from .conftest import image_to_widget_pos
+from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -343,10 +344,10 @@ def test_navigation_chooses_viewport_by_keep_previous_scale(
     canvas.pan_view(step=QPointF(17, 23))
     first_view_offset = canvas.get_view_offset()
 
-    first_image_path = win._image_path
+    first_image_path = open_document(win).image_path
     assert first_image_path is not None
     win._open_next_image()
-    qtbot.waitUntil(lambda: win._image_path != first_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path != first_image_path)
 
     if keep_prev_scale:
         _wait_for_viewport(
@@ -381,7 +382,7 @@ def test_navigation_chooses_viewport_by_keep_previous_scale(
     assert second_view_offset != first_view_offset
 
     win._open_prev_image()
-    qtbot.waitUntil(lambda: win._image_path == first_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path == first_image_path)
     expected_zoom = 350 if keep_prev_scale else _VIEWPORT_ZOOM
     expected_scroll_values = (
         second_scroll_values if keep_prev_scale else first_scroll_values
@@ -418,12 +419,12 @@ def test_navigation_restores_view_offset_with_retained_brightness(
     canvas = win._canvas_widgets.canvas
     canvas.pan_view(step=QPointF(17, 23))
     expected_view_offset = canvas.get_view_offset()
-    first_image_path = win._image_path
+    first_image_path = open_document(win).image_path
     assert first_image_path is not None
     win._brightness_contrast_values[first_image_path] = (150, 100)
 
     win._open_next_image()
-    qtbot.waitUntil(lambda: win._image_path != first_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path != first_image_path)
 
     assert canvas.get_view_offset() == expected_view_offset
 
@@ -490,7 +491,7 @@ def test_navigation_restores_viewport_after_layout_settles(
     with qtbot.waitSignal(v_bar.rangeChanged):
         win._add_zoom(steps=-1, pos=None)
 
-    first_image_path = win._image_path
+    first_image_path = open_document(win).image_path
     assert first_image_path is not None
     expected_scroll_values = {
         orientation: bar.value()
@@ -499,9 +500,9 @@ def test_navigation_restores_viewport_after_layout_settles(
     expected_view_offset = win._canvas_widgets.canvas.get_view_offset()
 
     win._open_next_image()
-    qtbot.waitUntil(lambda: win._image_path != first_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path != first_image_path)
     win._open_prev_image()
-    qtbot.waitUntil(lambda: win._image_path == first_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path == first_image_path)
     qtbot.waitUntil(
         lambda: win._canvas_widgets.canvas.size()
         == win._canvas_widgets.canvas.sizeHint()
@@ -530,7 +531,7 @@ def test_open_file_keeps_previous_viewport(
     next_image_path = str(data_path / "raw/2011_000006.jpg")
 
     win._load_from_file_or_dir(file_or_dir=next_image_path)
-    qtbot.waitUntil(lambda: win._image_path == next_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path == next_image_path)
     _wait_for_viewport(
         qtbot=qtbot,
         win=win,
@@ -553,7 +554,7 @@ def test_file_search_keeps_previous_viewport(
 
     win._docks.file_search.setText("2011_000006")
     win._open_next_image()
-    qtbot.waitUntil(lambda: win._image_path == next_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path == next_image_path)
     _wait_for_viewport(
         qtbot=qtbot,
         win=win,
@@ -578,7 +579,7 @@ def test_close_and_open_restores_viewport(
 
     win.close_file()
     win._load_from_file_or_dir(file_or_dir=next_image_path)
-    qtbot.waitUntil(lambda: win._image_path == next_image_path)
+    qtbot.waitUntil(lambda: open_document(win).image_path == next_image_path)
     _wait_for_viewport(
         qtbot=qtbot,
         win=win,

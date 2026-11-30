@@ -89,7 +89,7 @@ def test_empty_state_actions_are_keyboard_reachable(
     assert button.focusPolicy() & QtCore.Qt.FocusPolicy.TabFocus
     qtbot.keyClick(button, QtCore.Qt.Key.Key_Space)
 
-    qtbot.waitUntil(lambda: win._image_path is not None)
+    qtbot.waitUntil(lambda: win._document is not None)
     assert not win._canvas_widgets.empty_state.isVisible()
     assert win._canvas_widgets.canvas.isVisible()
 

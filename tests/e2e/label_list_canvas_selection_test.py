@@ -16,6 +16,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
 from .conftest import draw_triangle
+from .conftest import open_document
 from .conftest import schedule_on_dialog
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -382,12 +383,11 @@ def test_open_different_file_repopulates_label_list(
     assert shapes_first > 0
     assert len(label_list) == shapes_first
 
-    image_path_before = win._image_path
+    image_path_before = open_document(win).image_path
     win._open_next_image()
 
     def _assert_next_image_loaded() -> None:
-        assert win._image_path is not None
-        assert win._image_path != image_path_before
+        assert open_document(win).image_path != image_path_before
 
     qtbot.waitUntil(_assert_next_image_loaded, timeout=5000)
 

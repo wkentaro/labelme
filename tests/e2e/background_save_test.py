@@ -20,6 +20,8 @@ from labelme._app import _SaveTarget
 from labelme._core._save_request import SaveRequest
 from labelme._core._shape import Shape
 
+from .conftest import open_document
+
 
 @pytest.fixture
 def blocked_writer(
@@ -160,7 +162,7 @@ def test_transitions_wait_for_active_writer(
         assert not old_path.exists()
     elif action == "close_file":
         raw_win.close_file()
-        assert raw_win._image_path is None
+        assert raw_win._document is None
         assert json.loads(old_path.read_text())["shapes"][0]["points"][0][0] == 2
     elif action == "close":
         raw_win.close()
@@ -374,7 +376,7 @@ def test_manual_save_uses_first_auto_save_destination(
     entered, release, writes = blocked_writer
     _edit(win=raw_win, x=1)
     assert entered.wait(5)
-    assert raw_win._label_file_path is None
+    assert open_document(raw_win).annotation_file_path is None
 
     def reject_prompt() -> str:
         pytest.fail("The first auto-save already has a destination")
@@ -382,7 +384,7 @@ def test_manual_save_uses_first_auto_save_destination(
     monkeypatch.setattr(raw_win, "prompt_save_file_path", reject_prompt)
     QtCore.QTimer.singleShot(50, release.set)
     raw_win._save_label_file(save_as=False)
-    assert raw_win._label_file_path == writes[0].filename
+    assert open_document(raw_win).annotation_file_path == writes[0].filename
     assert (
         json.loads(Path(writes[0].filename).read_text())["shapes"][0]["points"][0][0]
         == 1
@@ -442,7 +444,7 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
         )
     else:
         assert not new_path.exists()
-    assert raw_win._label_file_path == str(destination)
+    assert open_document(raw_win).annotation_file_path == str(destination)
     assert not raw_win._is_changed
     assert not raw_win._save_writer.is_busy
     assert raw_win._status_bar.save.text() == "Saved"

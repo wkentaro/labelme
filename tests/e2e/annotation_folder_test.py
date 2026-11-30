@@ -17,6 +17,7 @@ from labelme._app import MainWindow
 from labelme._core import _label_path
 
 from .conftest import MainWinFactory
+from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -222,14 +223,14 @@ def test_failed_folder_open_keeps_each_image_on_its_own_annotation_folder(
     )
     win._load_from_file_or_dir(file_or_dir=str(first_images))
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    first_image = win._image_path
+    first_image = open_document(win).image_path
     assert first_image is not None
 
     # The second folder's first image fails, so the first image stays open
     # while the second folder's Images are listed.
     win._load_from_file_or_dir(file_or_dir=str(second_images))
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
-    assert win._image_path == first_image
+    assert open_document(win).image_path == first_image
     assert win._known_save_destination() == str(
         first_folder / f"{Path(first_image).stem}.json"
     )
@@ -270,12 +271,12 @@ def test_failed_folder_open_keeps_another_images_annotation_file(
 
     win = main_win(file_or_dir=first_images)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    assert win._image_path == str(first_images / "a.jpg")
+    assert open_document(win).image_path == str(first_images / "a.jpg")
     assert not win.has_label_file()
 
     win._load_from_file_or_dir(file_or_dir=str(second_images))
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
-    assert win._image_path == str(first_images / "a.jpg")
+    assert open_document(win).image_path == str(first_images / "a.jpg")
     assert not win.has_label_file()
 
     win.mark_dirty()
@@ -317,7 +318,7 @@ def test_failed_parent_folder_open_keeps_open_subfolder_image_destination(
     # image fails, so the open image keeps its own destination.
     win._load_from_file_or_dir(file_or_dir=str(parent))
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
-    assert win._image_path == str(image)
+    assert open_document(win).image_path == str(image)
     assert win._opened_folder.output_dir == parent_folder
     assert win._known_save_destination() == str(sub_folder / "02-valid.json")
 
@@ -688,7 +689,7 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
     def open_x_png() -> None:
         win._docks.file_list.setCurrentRow(1)
         win._load_file(image_or_label_path=str(images / "x.png"))
-        assert win._image_path == str(images / "x.png")
+        assert open_document(win).image_path == str(images / "x.png")
 
     def save() -> None:
         win._save_label_file(save_as=False)
@@ -700,7 +701,7 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
 
     # x.png opens on its own, not on x.jpg's Annotation File.
     open_x_png()
-    assert win._label_file_path is None
+    assert open_document(win).annotation_file_path is None
     save()
     assert (images / "x.png.json").exists()
     assert _check_states(win=win) == [Qt.CheckState.Checked] * 2
@@ -710,7 +711,7 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
     taken = (images / "x.json").read_text()
     (images / "x.png.json").write_text(taken)
     open_x_png()
-    assert win._label_file_path is None
+    assert open_document(win).annotation_file_path is None
     win.mark_dirty()
     # The default destination, as Auto Save and Retry use it; only a
     # destination confirmed in the Save dialog may replace another's file.
@@ -751,8 +752,10 @@ def test_same_named_images_in_subfolders_keep_separate_annotations(
     assert _check_states(win=win) == [Qt.CheckState.Checked, Qt.CheckState.Unchecked]
 
     win._docks.file_list.setCurrentRow(1)
-    qtbot.waitUntil(lambda: win._image_path == str(images / "b" / "0001.jpg"))
-    assert win._label_file_path is None
+    qtbot.waitUntil(
+        lambda: open_document(win).image_path == str(images / "b" / "0001.jpg")
+    )
+    assert open_document(win).annotation_file_path is None
     win._save_label_file(save_as=False)
     qtbot.waitUntil(lambda: (out / "b" / "0001.json").exists())
     assert _check_states(win=win) == [Qt.CheckState.Checked] * 2
@@ -784,8 +787,8 @@ def test_opened_image_resolves_against_its_own_folder(
         )
     win = main_win(file_or_dir=images, output_dir=out)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    assert win._label_file_path == str(out / "a" / "0001.json")
+    assert open_document(win).annotation_file_path == str(out / "a" / "0001.json")
 
     win._window_state.setValue(ANNOTATION_FOLDERS_KEY, {str(images / "a"): str(out)})
     win._load_from_file_or_dir(file_or_dir=str(image))
-    assert win._label_file_path == str(out / "0001.json")
+    assert open_document(win).annotation_file_path == str(out / "0001.json")

@@ -18,6 +18,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
 from .conftest import draw_triangle
+from .conftest import open_document
 from .conftest import schedule_on_dialog
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -213,10 +214,12 @@ def test_navigation_disables_undo_for_clean_image_history(
     _draw_and_commit_polygon(qtbot=qtbot, win=win, label="new")
     assert win._actions.undo.isEnabled()
 
-    image_path = win._image_path
+    image_path = open_document(win).image_path
 
     win._actions.open_next_img.trigger()
-    qtbot.waitUntil(lambda: win._image_path != image_path, timeout=_SHAPE_TIMEOUT_MS)
+    qtbot.waitUntil(
+        lambda: open_document(win).image_path != image_path, timeout=_SHAPE_TIMEOUT_MS
+    )
 
     assert not canvas.can_restore_shape
     assert not win._actions.undo.isEnabled()
