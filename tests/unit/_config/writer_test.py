@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from labelme import _config
-from labelme import _yaml
+from labelme._core import _yaml
 
 
 def _parse(*, config_file: Path) -> dict | None:

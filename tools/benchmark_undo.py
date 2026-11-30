@@ -17,7 +17,7 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 
 from labelme._app import MainWindow
-from labelme._shape import Shape
+from labelme._core._shape import Shape
 from labelme._widgets._canvas import _Hover
 from labelme._widgets._shape_render import ShapeRenderCache
 

@@ -10,7 +10,7 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 from PySide6.QtWidgets import QApplication
 
-from labelme._shape import Shape
+from labelme._core._shape import Shape
 from labelme._widgets import _shape_render
 from labelme._widgets._shape_render import Palette
 from labelme._widgets._shape_render import ShapeRenderContext

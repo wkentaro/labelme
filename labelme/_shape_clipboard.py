@@ -4,7 +4,7 @@ from collections.abc import Iterable
 
 from PySide6 import QtCore
 
-from ._shape import Shape
+from ._core._shape import Shape
 
 
 class ShapeClipboard(QtCore.QObject):

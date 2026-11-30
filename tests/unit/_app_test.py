@@ -16,8 +16,8 @@ from PySide6 import QtGui
 
 from labelme import __appname__
 from labelme import _app
-from labelme._shape import Shape
-from labelme._shape import ShapeDict
+from labelme._core._shape import Shape
+from labelme._core._shape import ShapeDict
 
 
 @pytest.mark.parametrize("has_openjpeg", [True, False])

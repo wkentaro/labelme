@@ -7,7 +7,7 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 
 from .. import _ai_models
-from .. import _automation
+from .._core import _automation
 from .._utils import new_icon
 from ._integer_slider import IntegerSlider
 from ._model_picker import ModelPicker

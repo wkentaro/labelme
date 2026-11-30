@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from labelme._shape import Shape
+from labelme._core._shape import Shape
 from labelme._shape_clipboard import ShapeClipboard
 
 

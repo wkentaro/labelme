@@ -27,7 +27,7 @@ from PySide6.QtWidgets import QColorDialog
 from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
-import labelme._image_codec
+import labelme._core._image_codec
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:  # noqa: GR005 -- pluggy calls hooks positionally
@@ -133,7 +133,7 @@ def assert_labelfile_sanity(filename: str, /) -> None:
         assert img_file.exists()
         img = imgviz.io.imread(img_file)
     else:
-        img = labelme._image_codec.img_b64_to_arr(img_b64=image_data)
+        img = labelme._core._image_codec.img_b64_to_arr(img_b64=image_data)
 
     height, width = img.shape[:2]
     assert height == data["imageHeight"]

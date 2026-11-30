@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from labelme._label_path import find_label_path
-from labelme._label_path import has_label_file
-from labelme._label_path import resolve_label_path
-from labelme._label_path import resolve_stored_image_path
+from labelme._core._label_path import find_label_path
+from labelme._core._label_path import has_label_file
+from labelme._core._label_path import resolve_label_path
+from labelme._core._label_path import resolve_stored_image_path
 
 
 @pytest.mark.parametrize(

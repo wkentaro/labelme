@@ -9,8 +9,8 @@ from PySide6 import QtWidgets
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._label_file import read_label_file
-from labelme._shape import Shape
+from labelme._core._label_file import read_label_file
+from labelme._core._shape import Shape
 from labelme._widgets import ConversionDetailDialog
 from labelme._widgets._canvas import Canvas
 

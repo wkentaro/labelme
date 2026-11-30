@@ -18,6 +18,7 @@ lint:
     git ls-files "*.md" | xargs uv run mdformat --check
     git ls-files "*.yml" "*.yaml" | xargs uv run yamlfix --check
     uv run typos
+    uv run lint-imports
 
 # Format code
 format:

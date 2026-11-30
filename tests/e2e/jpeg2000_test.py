@@ -10,7 +10,7 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 from pytestqt.qtbot import QtBot
 
-from labelme._label_file import read_label_file
+from labelme._core._label_file import read_label_file
 
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon

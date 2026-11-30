@@ -8,18 +8,18 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from labelme._automation import Detection
-from labelme._automation import _suppression
-from labelme._automation import shapes_from_detections
-from labelme._automation._mask_logits import MaskLogits
-from labelme._automation._scaling import Scale
-from labelme._automation._scaling import scale_mask
-from labelme._automation._scaling import scale_shape
-from labelme._automation._suppression import _local_mask_from_detection
-from labelme._automation._suppression import match_detections_to_existing_shapes
-from labelme._automation._suppression import suppress_detections_greedy
-from labelme._shape import Shape
-from labelme._shape import ShapeType
+from labelme._core._automation import Detection
+from labelme._core._automation import _suppression
+from labelme._core._automation import shapes_from_detections
+from labelme._core._automation._mask_logits import MaskLogits
+from labelme._core._automation._scaling import Scale
+from labelme._core._automation._scaling import scale_mask
+from labelme._core._automation._scaling import scale_shape
+from labelme._core._automation._suppression import _local_mask_from_detection
+from labelme._core._automation._suppression import match_detections_to_existing_shapes
+from labelme._core._automation._suppression import suppress_detections_greedy
+from labelme._core._shape import Shape
+from labelme._core._shape import ShapeType
 
 
 @pytest.fixture

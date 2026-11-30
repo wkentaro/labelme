@@ -18,9 +18,9 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 from pytestqt.qtbot import QtBot
 
-from labelme._automation import _osam_worker
-from labelme._automation._osam_worker import InferenceRequest
-from labelme._automation._osam_worker import OsamWorker
+from labelme import _osam_worker
+from labelme._osam_worker import InferenceRequest
+from labelme._osam_worker import OsamWorker
 
 _IMAGE: Final = QtGui.QImage(3, 2, QtGui.QImage.Format.Format_RGB32)
 _WAIT_MS: Final = 30_000

@@ -17,9 +17,9 @@ import labelme
 from labelme import __appname__
 from labelme import _locale
 from labelme._app import MainWindow
-from labelme._automation import InferenceRequest
-from labelme._automation import OsamWorker
 from labelme._model_manager import ModelManager
+from labelme._osam_worker import InferenceRequest
+from labelme._osam_worker import OsamWorker
 
 _MODEL_NAME: Final = "efficientsam:10m"
 _TIMEOUT_S: Final = 600

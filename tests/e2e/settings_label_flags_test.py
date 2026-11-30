@@ -8,8 +8,8 @@ from PySide6 import QtCore
 from PySide6 import QtWidgets
 from pytestqt.qtbot import QtBot
 
+from labelme._core._yaml import safe_load
 from labelme._widgets._settings_dialog import _LabelFlagsEditor
-from labelme._yaml import safe_load
 
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction

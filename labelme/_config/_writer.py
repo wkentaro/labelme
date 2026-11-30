@@ -16,7 +16,7 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.comments import CommentedSeq
 from ruamel.yaml.error import YAMLError
 
-from .. import _yaml
+from .._core import _yaml
 from ._migration import migrate_config
 from ._shape_color import validate_shape_color
 

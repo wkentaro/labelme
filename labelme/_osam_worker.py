@@ -22,10 +22,10 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 from PySide6 import QtWidgets
 
-from .._ai_models import Device
-from .._ai_models import model_info
-from .._ai_models import osam_client
-from ._scaling import Scale
+from ._ai_models import Device
+from ._ai_models import model_info
+from ._ai_models import osam_client
+from ._core._automation._scaling import Scale
 
 if TYPE_CHECKING:
     import osam

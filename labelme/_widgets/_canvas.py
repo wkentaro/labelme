@@ -27,18 +27,21 @@ from PySide6.QtCore import QRectF
 from PySide6.QtCore import Qt
 
 from .. import _ai_models
-from .. import _automation
 from .. import _config
-from .. import _shape
 from .. import _utils
-from .._shape import CIRCLE_POINT_COUNT
-from .._shape import MIN_LINESTRIP_POINT_COUNT
-from .._shape import MIN_POLYGON_POINT_COUNT
-from .._shape import ORIENTED_RECTANGLE_POINT_COUNT
-from .._shape import POLYLINE_SHAPE_TYPES
-from .._shape import RECTANGLE_POINT_COUNT
-from .._shape import Shape
-from .._shape import ShapeType
+from .._core import _automation
+from .._core import _shape
+from .._core._shape import CIRCLE_POINT_COUNT
+from .._core._shape import MIN_LINESTRIP_POINT_COUNT
+from .._core._shape import MIN_POLYGON_POINT_COUNT
+from .._core._shape import ORIENTED_RECTANGLE_POINT_COUNT
+from .._core._shape import POLYLINE_SHAPE_TYPES
+from .._core._shape import RECTANGLE_POINT_COUNT
+from .._core._shape import Shape
+from .._core._shape import ShapeType
+from .._osam_worker import InferenceRequest
+from .._osam_worker import InferenceResult
+from .._osam_worker import OsamWorker
 from . import _canvas_interaction
 from ._canvas_interaction import CursorRole
 from ._canvas_interaction import HitKind
@@ -310,7 +313,7 @@ class Canvas(QtWidgets.QWidget):
     _ai_preview_timer: QtCore.QTimer
     _line: _DraftShape
     _scale: float
-    _osam_worker: _automation.OsamWorker | None
+    _osam_worker: OsamWorker | None
     _ai_preview_job: _AiJob | None
     _ai_result_job: _AiJob | None
     _ai_finalize_job: _AiJob | None
@@ -841,7 +844,7 @@ class Canvas(QtWidgets.QWidget):
         self._ai_suppress_existing_shape_matches = enabled
         self._clear_ai_existing_shape_highlights()
 
-    def set_osam_worker(self, *, worker: _automation.OsamWorker) -> None:
+    def set_osam_worker(self, *, worker: OsamWorker) -> None:
         self._osam_worker = worker
         worker.finished.connect(self._on_ai_job_finished)
         worker.failed.connect(self._on_ai_job_failed)
@@ -906,7 +909,7 @@ class Canvas(QtWidgets.QWidget):
         self._osam_worker.submit(
             channel=channel,
             job=job,
-            request=_automation.InferenceRequest(
+            request=InferenceRequest(
                 model_name=self._get_mode_ai_model_name(),
                 image=self.pixmap.toImage(),
                 points=job.points,
@@ -977,7 +980,7 @@ class Canvas(QtWidgets.QWidget):
             self.update(rect)
 
     def _ai_proposer(
-        self, *, job: _AiJob, result: _automation.InferenceResult
+        self, *, job: _AiJob, result: InferenceResult
     ) -> Callable[..., _automation.AiAssistProposal]:
         # Takes existing_shapes; the settings are fixed as they are now.
         thresholds = (
@@ -1003,7 +1006,7 @@ class Canvas(QtWidgets.QWidget):
         )
 
     def _propose_ai_shapes(
-        self, *, job: _AiJob, result: _automation.InferenceResult
+        self, *, job: _AiJob, result: InferenceResult
     ) -> _automation.AiAssistProposal:
         proposal = self._ai_proposer(job=job, result=result)(
             # AI-Find All skips covered objects once its batch has a label.
@@ -1042,9 +1045,7 @@ class Canvas(QtWidgets.QWidget):
             return None
         return job if self._is_current_ai_segment_job(job=job) else None
 
-    def _on_ai_job_finished(
-        self, job: object, result: _automation.InferenceResult, /
-    ) -> None:
+    def _on_ai_job_finished(self, job: object, result: InferenceResult, /) -> None:
         ai_job = self._take_ai_job(job=job)
         if ai_job is None:
             return

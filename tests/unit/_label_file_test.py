@@ -18,20 +18,20 @@ import PIL.Image
 import pytest
 from numpy.typing import NDArray
 
-from labelme._image_codec import img_arr_to_b64
-from labelme._label_file import Annotation
-from labelme._label_file import LabelFileReadError
-from labelme._label_file import LabelFileWriteError
-from labelme._label_file import _check_image_dimensions
-from labelme._label_file import _dump_shape_to_json_obj
-from labelme._label_file import _load_shape_json_obj
-from labelme._label_file import _normalize_to_uint8
-from labelme._label_file import is_label_file_path
-from labelme._label_file import read_label_file
-from labelme._label_file import read_label_file_image_path
-from labelme._label_file import relink_label_file
-from labelme._label_file import write_label_file
-from labelme._shape import ShapeDict
+from labelme._core._image_codec import img_arr_to_b64
+from labelme._core._label_file import Annotation
+from labelme._core._label_file import LabelFileReadError
+from labelme._core._label_file import LabelFileWriteError
+from labelme._core._label_file import _check_image_dimensions
+from labelme._core._label_file import _dump_shape_to_json_obj
+from labelme._core._label_file import _load_shape_json_obj
+from labelme._core._label_file import _normalize_to_uint8
+from labelme._core._label_file import is_label_file_path
+from labelme._core._label_file import read_label_file
+from labelme._core._label_file import read_label_file_image_path
+from labelme._core._label_file import relink_label_file
+from labelme._core._label_file import write_label_file
+from labelme._core._shape import ShapeDict
 
 
 def test_read_label_file_load_windows_path(*, data_path: Path, tmp_path: Path) -> None:
@@ -305,7 +305,7 @@ def test_load_shape_json_obj_rejects_oversized_mask_before_decoding(
     def _fail(**_: object) -> None:
         raise AssertionError("decoded")
 
-    monkeypatch.setattr("labelme._label_file._image_codec.img_b64_to_arr", _fail)
+    monkeypatch.setattr("labelme._core._label_file._image_codec.img_b64_to_arr", _fail)
     shape_json_obj = {
         "label": "mask",
         "points": [[0, 0], [4096, 4095]],
@@ -776,7 +776,7 @@ def test_write_label_file_atomically_replaces_existing_file(
         replacement_sources.append(source)
         real_replace(src, dst)
 
-    monkeypatch.setattr("labelme._label_file.os.replace", _replace)
+    monkeypatch.setattr("labelme._core._label_file.os.replace", _replace)
 
     write_label_file(
         filename=str(existing_label_file),
@@ -838,7 +838,7 @@ def _save(*, label_file: Path, annotation: Annotation) -> None:
 
 @pytest.fixture
 def fresh_sweep_memory(*, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("labelme._label_file._SWEPT_DIRECTORIES", set())
+    monkeypatch.setattr("labelme._core._label_file._SWEPT_DIRECTORIES", set())
 
 
 @pytest.mark.usefixtures("fresh_sweep_memory")
@@ -1030,7 +1030,9 @@ def test_write_label_file_denied_temporary_creation_preserves_existing_file(
 
     # Portable fault injection complements the real POSIX permission test on
     # Windows and when an elevated process bypasses directory mode bits.
-    monkeypatch.setattr("labelme._label_file.open", _deny_temporary_file, raising=False)
+    monkeypatch.setattr(
+        "labelme._core._label_file.open", _deny_temporary_file, raising=False
+    )
     with pytest.raises(LabelFileWriteError) as caught:
         write_label_file(
             filename=str(existing_label_file),
@@ -1082,7 +1084,7 @@ def test_write_label_file_write_failure_preserves_existing_file(
         file.write("{")
         raise OSError("disk full")
 
-    monkeypatch.setattr("labelme._label_file.json.dump", _fail_during_write)
+    monkeypatch.setattr("labelme._core._label_file.json.dump", _fail_during_write)
 
     with pytest.raises(LabelFileWriteError, match="disk full"):
         write_label_file(
@@ -1109,7 +1111,7 @@ def test_write_label_file_close_failure_preserves_existing_file(
         # i.e. an error surfacing only when the temporary file is closed.
         os.close(file.fileno())
 
-    monkeypatch.setattr("labelme._label_file.json.dump", _fail_during_close)
+    monkeypatch.setattr("labelme._core._label_file.json.dump", _fail_during_close)
 
     with pytest.raises(LabelFileWriteError, match="failed to write"):
         write_label_file(
@@ -1133,7 +1135,7 @@ def test_write_label_file_replacement_failure_preserves_existing_file(
     def _fail_replace(_src: str, _dst: str) -> None:
         raise OSError("replace failed")
 
-    monkeypatch.setattr("labelme._label_file.os.replace", _fail_replace)
+    monkeypatch.setattr("labelme._core._label_file.os.replace", _fail_replace)
 
     with pytest.raises(LabelFileWriteError, match="replace failed"):
         write_label_file(

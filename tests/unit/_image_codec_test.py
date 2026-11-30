@@ -7,7 +7,7 @@ import numpy as np
 import PIL.Image
 import pytest
 
-from labelme import _image_codec
+from labelme._core import _image_codec
 
 from .utils.util import data_dir
 from .utils.util import get_img_and_data

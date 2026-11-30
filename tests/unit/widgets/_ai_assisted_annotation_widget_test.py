@@ -6,7 +6,7 @@ import pytest
 from PySide6 import QtGui
 from pytestqt.qtbot import QtBot
 
-from labelme._automation import AiOutputFormat
+from labelme._core._automation import AiOutputFormat
 from labelme._widgets._ai_assisted_annotation_widget import AiAssistedAnnotationWidget
 
 

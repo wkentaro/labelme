@@ -8,7 +8,7 @@ import pytest
 from PySide6 import QtCore
 from PySide6 import QtGui
 
-from labelme._shape import Shape
+from labelme._core._shape import Shape
 from labelme._widgets import _shape_render as render
 
 

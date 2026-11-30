@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 import labelme._app
-import labelme._save_request
+import labelme._core._save_request
 from labelme._app import MainWindow
 from labelme._widgets._shape_render import bounds as _shape_bounds
 
@@ -246,13 +246,13 @@ def test_failed_auto_save_keeps_annotation_dirty_and_allows_manual_retry(
 
     monkeypatch.setattr(QMessageBox, "critical", _record_critical)
 
-    original_write_label_file = labelme._save_request.write_label_file
+    original_write_label_file = labelme._core._save_request.write_label_file
 
     def _raise_permission_error(*_args: object, **_kwargs: object) -> None:
         raise PermissionError("read-only output directory")
 
     monkeypatch.setattr(
-        labelme._save_request, "write_label_file", _raise_permission_error
+        labelme._core._save_request, "write_label_file", _raise_permission_error
     )
 
     draw_and_commit_polygon(
@@ -297,7 +297,7 @@ def test_failed_auto_save_keeps_annotation_dirty_and_allows_manual_retry(
     assert _raw_auto_save_win.isVisible()
 
     monkeypatch.setattr(
-        labelme._save_request, "write_label_file", original_write_label_file
+        labelme._core._save_request, "write_label_file", original_write_label_file
     )
     monkeypatch.setattr(
         _raw_auto_save_win, "prompt_save_file_path", lambda: str(label_file)
@@ -316,7 +316,7 @@ def test_failed_auto_save_keeps_annotation_dirty_and_allows_manual_retry(
     assert not _raw_auto_save_win._actions.save.isEnabled()
 
     monkeypatch.setattr(
-        labelme._save_request, "write_label_file", _raise_permission_error
+        labelme._core._save_request, "write_label_file", _raise_permission_error
     )
     qtbot.keyPress(canvas, Qt.Key.Key_Right)
     qtbot.keyRelease(canvas, Qt.Key.Key_Right)
@@ -352,7 +352,7 @@ def test_failed_auto_save_stays_nonmodal_after_target_changes(
         raise PermissionError("read-only output directory")
 
     monkeypatch.setattr(
-        labelme._save_request, "write_label_file", _raise_permission_error
+        labelme._core._save_request, "write_label_file", _raise_permission_error
     )
 
     draw_and_commit_polygon(
@@ -420,7 +420,7 @@ def test_auto_save_checks_the_existing_file_off_the_gui_thread(
     win = _auto_save_win
     win.mark_dirty()
     qtbot.waitUntil(lambda: not win._is_changed)
-    original = labelme._save_request.label_file_belongs_to_image
+    original = labelme._core._save_request.label_file_belongs_to_image
     on_gui_thread: list[bool] = []
 
     def record(*, label_path: Path, image_path: str, cached: bool) -> bool:
@@ -428,7 +428,9 @@ def test_auto_save_checks_the_existing_file_off_the_gui_thread(
         return original(label_path=label_path, image_path=image_path, cached=cached)
 
     # The check parses the whole Annotation File, embedded image included.
-    monkeypatch.setattr(labelme._save_request, "label_file_belongs_to_image", record)
+    monkeypatch.setattr(
+        labelme._core._save_request, "label_file_belongs_to_image", record
+    )
 
     win.mark_dirty()
     qtbot.waitUntil(lambda: not win._is_changed)

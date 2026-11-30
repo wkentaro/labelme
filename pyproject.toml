@@ -80,6 +80,7 @@ dev = [
   "packaging>=26.1",
   "hypothesis>=6.170.15",
   "mdformat-frontmatter>=2.2.0",
+  "import-linter>=2.17",
 ]
 
 [project.scripts]
@@ -155,3 +156,13 @@ ignore = ["UP040"]
 
 [tool.ruff.lint.isort]
 force-single-line = true
+
+[tool.importlinter]
+root_package = "labelme"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Core modules do not import Qt"
+type = "forbidden"
+source_modules = ["labelme._core"]
+forbidden_modules = ["PySide6"]

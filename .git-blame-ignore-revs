@@ -40,3 +40,5 @@ f3ab366983d82c9dfabc576de9fd87f68a8417ea
 f6f03ddee51f984fd15f7ea6524849e316bc4be7
 # chore: fix various miscellaneous type:ignores
 af7f402a4f6d93ac8fe5c71beb60cd9d11beb342
+# refactor(core): move Qt-free modules into labelme._core
+ad650a73083215479b361eaebd20dc363825abe0

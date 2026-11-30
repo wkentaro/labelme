@@ -21,7 +21,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._label_file import read_label_file
+from labelme._core._label_file import read_label_file
 
 from ..conftest import assert_labelfile_sanity
 from ..conftest import close_or_pause

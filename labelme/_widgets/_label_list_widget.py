@@ -14,7 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QStyle
 
 from .. import _utils
-from .._shape import Shape
+from .._core._shape import Shape
 
 LABEL_COLOR_ROLE: Final = Qt.ItemDataRole.UserRole.value + 1
 

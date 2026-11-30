@@ -4,8 +4,8 @@ import functools
 
 from PySide6 import QtCore
 
-from ._save_request import SaveRequest
-from ._save_request import write_save_request
+from ._core._save_request import SaveRequest
+from ._core._save_request import write_save_request
 
 
 def _write_and_notify(

@@ -10,12 +10,12 @@ import osam
 import pytest
 from numpy.typing import NDArray
 
-from labelme._automation import _text_detection
-from labelme._automation._text_detection import MaskOutputUnavailableError
-from labelme._automation._text_detection import get_bboxes_from_texts
-from labelme._automation._text_detection import nms_bboxes
-from labelme._automation._text_detection import propose_shapes_from_texts
-from labelme._shape import Shape
+from labelme._core._automation import _text_detection
+from labelme._core._automation._text_detection import MaskOutputUnavailableError
+from labelme._core._automation._text_detection import get_bboxes_from_texts
+from labelme._core._automation._text_detection import nms_bboxes
+from labelme._core._automation._text_detection import propose_shapes_from_texts
+from labelme._core._shape import Shape
 
 
 class _Response(NamedTuple):

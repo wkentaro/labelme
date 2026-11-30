@@ -6,7 +6,7 @@ import pytest
 
 from labelme._app import MainWindow
 from labelme._app import _AiTextJob
-from labelme._automation import OsamWorker
+from labelme._osam_worker import OsamWorker
 from labelme._widgets._canvas import Canvas
 
 from .conftest import MainWinFactory

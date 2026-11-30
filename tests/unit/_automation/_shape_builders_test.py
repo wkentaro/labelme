@@ -8,13 +8,13 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from labelme._automation import MASK_REQUIRED_SHAPE_TYPES
-from labelme._automation import AiOutputFormat
-from labelme._automation import Detection
-from labelme._automation import assign_available_group_ids
-from labelme._automation import shapes_from_detections
-from labelme._automation._mask_logits import MaskLogits
-from labelme._shape import Shape
+from labelme._core._automation import MASK_REQUIRED_SHAPE_TYPES
+from labelme._core._automation import AiOutputFormat
+from labelme._core._automation import Detection
+from labelme._core._automation import assign_available_group_ids
+from labelme._core._automation import shapes_from_detections
+from labelme._core._automation._mask_logits import MaskLogits
+from labelme._core._shape import Shape
 
 from ...mask_utils import shape_to_mask
 

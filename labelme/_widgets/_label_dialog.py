@@ -11,8 +11,8 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 from PySide6 import QtWidgets
 
-from .._label_flags import compile_label_flags
-from .._label_flags import get_default_flags
+from .._core._label_flags import compile_label_flags
+from .._core._label_flags import get_default_flags
 
 LabelDialogField = Literal["label", "flags", "group_id", "description"]
 

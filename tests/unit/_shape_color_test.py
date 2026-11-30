@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from labelme._shape_color import resolve_shape_color
+from labelme._core._shape_color import resolve_shape_color
 
 
 @pytest.mark.parametrize(

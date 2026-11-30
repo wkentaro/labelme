@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-from labelme import _image_codec
+from labelme._core import _image_codec
 
 here = Path(__file__).parent
 data_dir = here.parent.parent / "data"

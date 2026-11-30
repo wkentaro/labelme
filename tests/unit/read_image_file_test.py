@@ -14,12 +14,12 @@ import PIL.Image
 import pytest
 import tifffile
 
-from labelme._label_file import RASTER_MAX_SIDE
-from labelme._label_file import ImageDecodeLimitError
-from labelme._label_file import ImageTooLargeError
-from labelme._label_file import LabelFileReadError
-from labelme._label_file import read_image_file
-from labelme._label_file import read_label_file
+from labelme._core._label_file import RASTER_MAX_SIDE
+from labelme._core._label_file import ImageDecodeLimitError
+from labelme._core._label_file import ImageTooLargeError
+from labelme._core._label_file import LabelFileReadError
+from labelme._core._label_file import read_image_file
+from labelme._core._label_file import read_label_file
 
 
 def _make_image(*, tmp_path: Path, filename: str, mode: str) -> Path:

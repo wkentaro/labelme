@@ -36,32 +36,35 @@ from labelme import __appname__
 from labelme import __version__
 
 from . import _ai_models
-from . import _automation
 from . import _config
-from . import _label_file
-from . import _label_flags
-from . import _label_path
-from . import _save_request
-from . import _shape
-from . import _shape_color
 from . import _utils
 from . import _widgets
+from ._core import _automation
+from ._core import _label_file
+from ._core import _label_flags
+from ._core import _label_path
+from ._core import _save_request
+from ._core import _shape
+from ._core import _shape_color
+from ._core._label_file import Annotation
+from ._core._label_file import ImageDecodeLimitError
+from ._core._label_file import ImageNotFoundError
+from ._core._label_file import ImageTooLargeError
+from ._core._label_file import LabelFileError
+from ._core._label_file import LabelFileReadError
+from ._core._save_request import SaveRequest
+from ._core._shape import ConvertBlocker
+from ._core._shape import ConvertTarget
+from ._core._shape import MergeBlocker
+from ._core._shape import Shape
+from ._core._shape import ShapeDict
+from ._core._shape import ShapeType
 from ._image_prefetcher import ImagePrefetcher
-from ._label_file import Annotation
-from ._label_file import ImageDecodeLimitError
-from ._label_file import ImageNotFoundError
-from ._label_file import ImageTooLargeError
-from ._label_file import LabelFileError
-from ._label_file import LabelFileReadError
 from ._model_manager import ModelManager
-from ._save_request import SaveRequest
+from ._osam_worker import InferenceRequest
+from ._osam_worker import InferenceResult
+from ._osam_worker import OsamWorker
 from ._save_writer import SaveWriter
-from ._shape import ConvertBlocker
-from ._shape import ConvertTarget
-from ._shape import MergeBlocker
-from ._shape import Shape
-from ._shape import ShapeDict
-from ._shape import ShapeType
 from ._shape_clipboard import ShapeClipboard
 from ._utils import ImageDecodeRequirement
 from ._widgets import AiAssistedAnnotationWidget
@@ -286,7 +289,7 @@ class MainWindow(QtWidgets.QMainWindow):
     _save_writer: SaveWriter
     _image_prefetcher: ImagePrefetcher
     _model_manager: ModelManager
-    _osam_worker: _automation.OsamWorker
+    _osam_worker: OsamWorker
     _ai_text_job: _AiTextJob | None
     _ai_status: _AiStatus
     _ai_status_timer: QtCore.QTimer
@@ -447,7 +450,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_writer.finished.connect(self._on_save_finished)
         self._image_prefetcher = ImagePrefetcher()
         self._model_manager = ModelManager(parent=self)
-        self._osam_worker = _automation.OsamWorker(parent=self)
+        self._osam_worker = OsamWorker(parent=self)
         self._osam_worker.finished.connect(self._on_ai_text_finished)
         self._osam_worker.failed.connect(self._on_ai_text_failed)
         self._osam_worker.not_pulled.connect(self._on_ai_model_not_pulled)
@@ -1971,7 +1974,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._osam_worker.submit(
             channel="text",
             job=job,
-            request=_automation.InferenceRequest(
+            request=InferenceRequest(
                 model_name=model_name,
                 image=canvas.pixmap.toImage(),
                 texts=texts,
@@ -2078,9 +2081,7 @@ class MainWindow(QtWidgets.QMainWindow):
         logger.error("AI text inference failed: {}", message)
         self._on_inference_failed(message)
 
-    def _on_ai_text_finished(
-        self, job: object, result: _automation.InferenceResult, /
-    ) -> None:
+    def _on_ai_text_finished(self, job: object, result: InferenceResult, /) -> None:
         # A result lands whenever inference ends. Applied mid-draw, mid-drag
         # or under a dialog, its Shapes would split that action's Undo
         # snapshot or join the Shapes being labeled, so it waits. The worker
