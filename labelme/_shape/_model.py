@@ -38,6 +38,9 @@ ORIENTED_RECTANGLE_POINT_COUNT: Final = 4
 MIN_LINESTRIP_POINT_COUNT: Final = 2
 MIN_POLYGON_POINT_COUNT: Final = 3
 
+_RECTANGLE_CORNER_SOURCES: Final = np.array([(0, 0), (1, 0), (1, 1), (0, 1)])
+_RECTANGLE_SAVED_CORNERS_FIRST: Final = np.array([0, 2, 1, 3], dtype=np.intp)
+
 
 class ShapeDict(TypedDict):
     label: str
@@ -114,8 +117,29 @@ class Shape:
         self.points = np.delete(self.points, i, axis=0)
         self.point_labels = np.delete(self.point_labels, i)
 
+    def vertices(self) -> npt.NDArray[np.float64]:
+        if not self.is_full_rectangle():
+            return self.points
+        x_sources, y_sources = _RECTANGLE_CORNER_SOURCES.T
+        return np.column_stack([self.points[x_sources, 0], self.points[y_sources, 1]])
+
+    def vertex_pick_order(self) -> npt.NDArray[np.intp]:
+        if self.is_full_rectangle():
+            return _RECTANGLE_SAVED_CORNERS_FIRST
+        return np.arange(len(self.points))
+
+    def is_full_rectangle(self) -> bool:
+        return (
+            self.shape_type == "rectangle" and len(self.points) == RECTANGLE_POINT_COUNT
+        )
+
     def move_vertex(self, *, i: int, pos: npt.ArrayLike) -> None:
-        self.points[i] = np.asarray(pos, dtype=np.float64).reshape(2)
+        position = np.asarray(pos, dtype=np.float64).reshape(2)
+        if self.is_full_rectangle():
+            x_source, y_source = _RECTANGLE_CORNER_SOURCES[i]
+            self.points[x_source, 0], self.points[y_source, 1] = position
+            return
+        self.points[i] = position
 
     def copy(self) -> Shape:
         return copy.deepcopy(self)

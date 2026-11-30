@@ -277,12 +277,7 @@ def _nearest_marker_containing(
     point: npt.NDArray[np.float64],
 ) -> tuple[float, MarkerKind, int] | None:
     indices = layer.indices
-    if layer.kind == "vertex":
-        centers = shape.points[indices]
-    else:
-        centers = np.array(
-            [get_rotation_handle(shape=shape, index=int(i)) for i in indices]
-        ).reshape(-1, 2)
+    centers = _marker_centers(shape=shape, layer=layer)
     offsets = np.abs(point - centers) * context.scale
     distances = np.hypot(offsets[:, 0], offsets[:, 1])
     sizes = np.full(len(indices), float(context.point_size))
@@ -710,39 +705,12 @@ def _resolve_vertex_style(
     return default_size, default_point_type
 
 
-def _append_shape_vertex(
-    *,
-    vertices: list[_Vertex],
-    shape: Shape,
-    context: ShapeRenderContext,
-    vertex_index: int,
-) -> None:
-    size, point_type = _resolve_vertex_style(
-        highlight=context.highlight,
-        vertex_index=vertex_index,
-        default_size=context.point_size,
-        default_point_type=context.point_type,
-    )
-    pos = QtCore.QPointF(*(shape.points[vertex_index] * context.scale))
-    _append_vertex(vertices=vertices, pos=pos, size=size, point_type=point_type)
-
-
-def _append_shape_rotation_vertex(
-    *,
-    vertices: list[_Vertex],
-    shape: Shape,
-    context: ShapeRenderContext,
-    vertex_index: int,
-) -> None:
-    size, point_type = _resolve_vertex_style(
-        highlight=context.rotation_highlight,
-        vertex_index=vertex_index,
-        default_size=context.point_size,
-        default_point_type=context.point_type,
-    )
-    handle = get_rotation_handle(shape=shape, index=vertex_index)
-    pos = QtCore.QPointF(*(handle * context.scale))
-    _append_vertex(vertices=vertices, pos=pos, size=size, point_type=point_type)
+def _marker_centers(*, shape: Shape, layer: _MarkerLayer) -> npt.NDArray[np.float64]:
+    if layer.kind == "vertex":
+        return shape.vertices()[layer.indices]
+    return np.array(
+        [get_rotation_handle(shape=shape, index=int(i)) for i in layer.indices]
+    ).reshape(-1, 2)
 
 
 def _append_vertex(
@@ -796,17 +764,23 @@ def _build_shape_points_paths(
         rotation_highlight=context.rotation_highlight,
         show_vertices=context.show_vertices,
     ):
-        append = (
-            _append_shape_vertex
-            if layer.kind == "vertex"
-            else _append_shape_rotation_vertex
+        highlight = (
+            context.highlight if layer.kind == "vertex" else context.rotation_highlight
         )
-        for index in layer.indices:
-            append(
-                vertices=paths.markers(group=layer.group),
-                shape=shape,
-                context=context,
+        for index, center in zip(
+            layer.indices, _marker_centers(shape=shape, layer=layer), strict=True
+        ):
+            size, point_type = _resolve_vertex_style(
+                highlight=highlight,
                 vertex_index=int(index),
+                default_size=context.point_size,
+                default_point_type=context.point_type,
+            )
+            _append_vertex(
+                vertices=paths.markers(group=layer.group),
+                pos=QtCore.QPointF(*(center * context.scale)),
+                size=size,
+                point_type=point_type,
             )
     for rect, point_type in paths.vertices:
         if rect.isEmpty():
@@ -857,7 +831,7 @@ def _marker_layers(
         return []
     hovered = (
         highlight.index
-        if highlight is not None and 0 <= highlight.index < len(points)
+        if highlight is not None and 0 <= highlight.index < len(shape.vertices())
         else None
     )
     if not show_vertices:
@@ -869,7 +843,8 @@ def _marker_layers(
                 painted.setdefault(tuple(points[i]), i)
         corners = np.array(list(painted.values()), dtype=np.intp)
     else:
-        corners = np.delete(np.arange(len(points)), [] if hovered is None else hovered)
+        order = shape.vertex_pick_order()
+        corners = order[order != hovered]
     layers = [_MarkerLayer(group="vertices", kind="vertex", indices=corners)]
     hovered_handle = None
     if (

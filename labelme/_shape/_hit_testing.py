@@ -29,8 +29,24 @@ def nearest_vertex_index(
     # single point *is* the shape, not a draggable vertex; neither exposes one.
     if shape.shape_type in ("mask", "point") or len(shape.points) == 0:
         return None
-    distances = np.linalg.norm(shape.points - point, axis=1)
-    return _find_closest_index_within(distances=distances, epsilon=image_epsilon)
+    order = shape.vertex_pick_order()
+    distances = np.linalg.norm(shape.vertices()[order] - point, axis=1)
+    closest = _find_closest_index_within(
+        distances=distances,
+        epsilon=_vertex_reach(shape=shape, point=point, image_epsilon=image_epsilon),
+    )
+    return None if closest is None else int(order[closest])
+
+
+def _vertex_reach(
+    *, shape: Shape, point: npt.NDArray[np.float64], image_epsilon: float
+) -> float:
+    if not shape.is_full_rectangle():
+        return image_epsilon
+    lo, hi = shape.points.min(axis=0), shape.points.max(axis=0)
+    if np.any(point < lo) or np.any(point > hi):
+        return image_epsilon
+    return min(image_epsilon, float(np.linalg.norm(hi - lo)) / 4)
 
 
 def nearest_edge_index(
