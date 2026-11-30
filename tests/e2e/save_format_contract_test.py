@@ -19,6 +19,7 @@ from labelme._core import _image_codec
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
+from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
 _RAW_FILE_NAME: Final[str] = "raw/2011_000003.jpg"
@@ -90,7 +91,7 @@ def test_save_falls_back_to_an_absolute_image_path_across_drives(
         qtbot=qtbot, win=win, label="cat", vertices=_DEFAULT_TRIANGLE
     )
 
-    image_path = win._image_path
+    image_path = open_document(win).image_path
     assert image_path is not None
     real_relpath = os.path.relpath
 
@@ -114,7 +115,7 @@ def test_save_falls_back_to_an_absolute_image_path_across_drives(
 
     win2 = main_win(file_or_dir=str(label_path), output_dir=str(tmp_path))
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win2)
-    assert win2._image_path == image_path
+    assert open_document(win2).image_path == image_path
 
     canvas2 = win2._canvas_widgets.canvas
     qtbot.waitUntil(
@@ -294,7 +295,7 @@ def test_open_json_with_missing_image_shows_error_and_recovers(
     assert "No such file or directory" in details
 
     raw_win._load_file(image_or_label_path=str(data_path / _RAW_FILE_NAME))
-    qtbot.waitUntil(lambda: raw_win._annotation is not None, timeout=5_000)
+    qtbot.waitUntil(lambda: raw_win._document is not None, timeout=5_000)
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 

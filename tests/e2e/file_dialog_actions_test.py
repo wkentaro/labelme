@@ -14,6 +14,7 @@ from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -84,16 +85,17 @@ def _trigger_change_output_dir(win: MainWindow, /) -> None:
 
 def _verify_open_file(win: MainWindow, paths: _Paths, /) -> bool:
     return (
-        win._image_path is not None
-        and Path(win._image_path).resolve() == paths.next_image.resolve()
+        win._document is not None
+        and Path(win._document.image_path).resolve() == paths.next_image.resolve()
     )
 
 
 def _verify_open_dir(win: MainWindow, paths: _Paths, /) -> bool:
     return (
         win._docks.file_list.count() > 0
-        and win._image_path is not None
-        and Path(win._image_path).parent.resolve() == paths.annotated_dir.resolve()
+        and win._document is not None
+        and Path(win._document.image_path).parent.resolve()
+        == paths.annotated_dir.resolve()
     )
 
 
@@ -187,9 +189,9 @@ def test_open_file_dialog_normalizes_the_reported_path(
     )
 
     win._open_file_with_dialog()
-    qtbot.waitUntil(lambda: win._image_path == str(target))
+    qtbot.waitUntil(lambda: open_document(win).image_path == str(target))
 
-    assert win._image_path in win.image_list
+    assert open_document(win).image_path in win.image_list
     current_item = win._docks.file_list.currentItem()
     assert current_item is not None
     assert current_item.data(Qt.ItemDataRole.UserRole) == str(target)

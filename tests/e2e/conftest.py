@@ -30,6 +30,7 @@ from labelme.__main__ import main
 from labelme._ai_models import AI_ASSIST_MODEL_OPTIONS
 from labelme._ai_models import AI_TEXT_MODEL_OPTIONS
 from labelme._app import MainWindow
+from labelme._core._document import Document
 from labelme._utils._image import img_qt_to_arr
 from labelme._widgets._canvas import Canvas
 from labelme._widgets._label_dialog import LabelDialog
@@ -346,11 +347,16 @@ def select_shape(*, qtbot: QtBot, canvas: Canvas, shape_index: int = 0) -> None:
     assert len(canvas.selected_shapes) == 1
 
 
+def open_document(win: MainWindow, /) -> Document:
+    assert win._document is not None
+    return win._document
+
+
 def show_window_and_wait_for_imagedata(*, qtbot: QtBot, win: MainWindow) -> None:
     win.show()
 
     def check_image_data() -> None:
-        assert win._annotation is not None
+        assert win._document is not None
         # A neighbor prefetch decodes straight from its file and holds it
         # open meanwhile, which blocks deleting it on Windows.
         assert all(f.done() for f in win._image_prefetcher._decoded.values())

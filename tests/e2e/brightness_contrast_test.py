@@ -16,6 +16,7 @@ from labelme._widgets._brightness_contrast_dialog import BrightnessContrastDialo
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import canvas_pixels
+from .conftest import open_document
 from .conftest import save_12bit_ramp
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -51,9 +52,10 @@ def test_brightness_contrast_dialog(
     canvas.pan_view(step=QPointF(17, 23), constrain_to_center=False)
     expected_view_offset = canvas.get_view_offset()
 
-    assert annotated_win._annotation is not None
     dialog = BrightnessContrastDialog(
-        img=_image_codec.img_data_to_pil(img_data=annotated_win._annotation.image_data),
+        img=_image_codec.img_data_to_pil(
+            img_data=open_document(annotated_win).annotation.image_data
+        ),
         callback=annotated_win._on_brightness_contrast_changed,
         parent=annotated_win,
     )
@@ -82,15 +84,15 @@ def test_kept_brightness_contrast_leaves_no_dialog_per_image(
         config_overrides={"keep_prev_brightness_contrast": True},
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    image_path = win._image_path
-    assert image_path is not None
+    image_path = open_document(win).image_path
     win._brightness_contrast_values[image_path] = (150, 100)
 
     for _ in range(2):
-        previous_path = win._image_path
+        previous_path = open_document(win).image_path
         win._open_next_image()
         qtbot.waitUntil(
-            lambda previous_path=previous_path: win._image_path != previous_path
+            lambda previous_path=previous_path: open_document(win).image_path
+            != previous_path
         )
 
     assert win.findChildren(BrightnessContrastDialog) == []
@@ -159,7 +161,7 @@ def test_kept_neutral_brightness_contrast_shows_the_next_16bit_image_as_is(
     _brighten_then_restore_defaults(win=win)
 
     win._open_next_image()
-    qtbot.waitUntil(lambda: win._image_path == str(tmp_path / "b.png"))
+    qtbot.waitUntil(lambda: open_document(win).image_path == str(tmp_path / "b.png"))
 
     np.testing.assert_array_equal(canvas_pixels(win=win), opened)
 

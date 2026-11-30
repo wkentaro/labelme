@@ -9,6 +9,8 @@ from labelme._core._label_file import read_label_file
 from labelme._core._save_request import write_save_request
 from labelme._core._shape import Shape
 
+from .conftest import open_document
+
 
 def test_save_request_owns_mutable_annotation_data(
     *, raw_win: MainWindow, tmp_path: Path
@@ -24,8 +26,7 @@ def test_save_request_owns_mutable_annotation_data(
         other_data={"custom": [1]},
     )
     win._commit_shapes(shapes=[shape])
-    assert win._annotation is not None
-    win._annotation.other_data["custom"] = [2]
+    open_document(win).annotation.other_data["custom"] = [2]
     path = tmp_path / "request.json"
     request = win._capture_save_request(label_path=str(path))
     shape.points[:] = 99
@@ -33,7 +34,7 @@ def test_save_request_owns_mutable_annotation_data(
     shape.mask[:] = False
     shape.flags["checked"] = False
     shape.other_data["custom"].append(3)
-    win._annotation.other_data["custom"].append(4)
+    open_document(win).annotation.other_data["custom"].append(4)
     write_save_request(request=request)
     restored = read_label_file(filename=str(path))
     assert restored.shapes[0]["points"] == [[0, 0], [2, 2]]

@@ -14,6 +14,7 @@ from labelme._core._label_file import read_label_file
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -40,8 +41,7 @@ def test_save_through_directory_alias_reopens_source_image(
         file_or_dir=str(image_path), config_overrides={"with_image_data": False}
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    assert win._annotation is not None
-    image_data = win._annotation.image_data
+    image_data = open_document(win).annotation.image_data
     label_path = alias / "labels" / "saved.json"
 
     assert win.save_labels(label_path=str(label_path))
@@ -51,10 +51,8 @@ def test_save_through_directory_alias_reopens_source_image(
     if use_image_alias:
         assert saved.image_path == "../image.jpg"
     assert win._load_file(image_or_label_path=str(label_path))
-    assert win._annotation is not None
-    assert win._annotation.image_data == image_data
-    assert win._image_path is not None
-    assert Path(win._image_path).samefile(image_path)
+    assert open_document(win).annotation.image_data == image_data
+    assert Path(open_document(win).image_path).samefile(image_path)
     assert win.save_labels(label_path=str(label_path))
     assert read_label_file(filename=str(label_path)).image_data == image_data
 
@@ -70,7 +68,7 @@ def test_close_file(
     pause: bool,
     set_fit_mode: Callable[[MainWindow], None],
 ) -> None:
-    assert annotated_win._annotation is not None
+    assert annotated_win._document is not None
     assert annotated_win._canvas_widgets.canvas.isEnabled()
 
     set_fit_mode(annotated_win)
@@ -78,7 +76,7 @@ def test_close_file(
     annotated_win.resize(annotated_win.width() + 50, annotated_win.height() + 50)
 
     assert not annotated_win._canvas_widgets.canvas.isEnabled()
-    assert annotated_win._annotation is None
+    assert annotated_win._document is None
     assert annotated_win.windowTitle() == "Labelme"
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
@@ -94,15 +92,14 @@ def test_reopen_closed_image_from_current_row(
 ) -> None:
     win = main_win(file_or_dir=str(data_path / "annotated"))
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    assert win._annotation is not None
-    n_shapes = len(win._annotation.shapes)
+    n_shapes = len(open_document(win).annotation.shapes)
     assert n_shapes > 0
     file_list = win._docks.file_list
     item = file_list.currentItem()
     assert item is not None
 
     win.close_file()
-    assert win._annotation is None
+    assert win._document is None
     assert file_list.currentItem() is item
 
     viewport = file_list.viewport()
@@ -116,9 +113,9 @@ def test_reopen_closed_image_from_current_row(
         # Enter activates the row on Windows and Linux; macOS uses Cmd+O.
         file_list.itemActivated.emit(item)
 
-    qtbot.waitUntil(lambda: win._annotation is not None)
+    qtbot.waitUntil(lambda: win._document is not None)
     assert win._canvas_widgets.canvas.isEnabled()
-    assert len(win._annotation.shapes) == n_shapes
+    assert len(open_document(win).annotation.shapes) == n_shapes
 
 
 def test_delete_label_file(
@@ -175,8 +172,7 @@ def test_delete_label_file_drops_its_flags_and_extra_keys(
     win = main_win(file_or_dir=str(label_file), config_overrides=dict(auto_save=False))
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     assert win._docks.flag_list.count() == 1
-    assert win._annotation is not None
-    assert win._annotation.other_data == {"reviewer": "someone"}
+    assert open_document(win).annotation.other_data == {"reviewer": "someone"}
 
     def _confirm(*, message: str) -> bool:
         del message
@@ -187,8 +183,8 @@ def test_delete_label_file_drops_its_flags_and_extra_keys(
 
     assert not label_file.exists()
     assert win._docks.flag_list.count() == 0
-    assert win._annotation.flags == {}
-    assert win._annotation.other_data == {}
+    assert open_document(win).annotation.flags == {}
+    assert open_document(win).annotation.other_data == {}
     assert not win._is_changed
 
 
@@ -218,8 +214,7 @@ def test_delete_label_file_keeps_image(
     assert canvas.isEnabled()
     assert canvas.shapes == []
     assert len(win._docks.label_list) == 0
-    assert win._image_path is not None
-    assert win._annotation is not None
+    assert win._document is not None
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 

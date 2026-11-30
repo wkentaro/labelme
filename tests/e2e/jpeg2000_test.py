@@ -14,6 +14,7 @@ from labelme._core._label_file import read_label_file
 
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
+from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 from .drag_and_drop_test import _drag_enter_accepted
 from .drag_and_drop_test import _make_drop_mime
@@ -76,7 +77,7 @@ def test_open_jpeg2000_without_qt_decoder(
             _send_drop(win=win, mime=mime)
 
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    assert win._image_path == str(image_path)
+    assert open_document(win).image_path == str(image_path)
     assert win.image_list == [str(image_path)]
     assert win._image.size() == QtCore.QSize(32, 24)
     assert win._image.pixelColor(0, 0) == QtGui.QColor(34, 123, 210)
