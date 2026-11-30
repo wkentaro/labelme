@@ -651,7 +651,8 @@ def _imread_tiff(*, filename: str, max_decode_mb: int | None) -> PIL.Image.Image
         series = tif.series[0]
         img_arr: NDArray = series.asarray()
     if np.iscomplexobj(img_arr):
-        img_arr = np.abs(img_arr)
+        magnitude = np.abs(img_arr)
+        img_arr = np.clip(magnitude, *np.nanpercentile(magnitude, [2, 98]))
     if series.keyframe.photometric == tifffile.PHOTOMETRIC.MINISWHITE:
         img_arr = (
             -img_arr if np.issubdtype(img_arr.dtype, np.inexact) else np.invert(img_arr)
