@@ -164,15 +164,5 @@ include_external_packages = true
 [[tool.importlinter.contracts]]
 name = "Core modules do not import Qt"
 type = "forbidden"
-source_modules = [
-  "labelme._core._shape",
-  "labelme._core._automation",
-  "labelme._core._label_file",
-  "labelme._core._label_path",
-  "labelme._core._label_flags",
-  "labelme._core._save_request",
-  "labelme._core._image_codec",
-  "labelme._core._shape_color",
-  "labelme._core._yaml",
-]
+source_modules = ["labelme._core"]
 forbidden_modules = ["PySide6"]
