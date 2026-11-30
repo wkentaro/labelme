@@ -30,6 +30,10 @@ _Avoid_: class, category, tag, name; also avoid "label" to mean the Annotation F
 The on-disk persisted form of one Annotation, stored as JSON. There is one Annotation File per Image. The code reads and writes it with `read_label_file` / `write_label_file` in `labelme/_core/_label_file.py`; the `label_file` name is historical and is not promoted as glossary vocabulary.
 _Avoid_: label file, JSON file (when more precision is helpful), annotation json.
 
+**Document**:
+The Image open for annotation, its Annotation, the Annotation File it loads from and saves to, and the last saved contents. There is one Document at a time. An edit gives it unsaved changes until it is saved, or until Undo returns its Annotation to the last saved contents.
+_Avoid_: open document, file (for the whole bundle), session.
+
 **Annotation Folder**:
 The folder where Labelme reads and writes Annotation Files instead of next to each Image. Optional and unset by default, so each Annotation File sits next to its Image. When it is set, Labelme does not fall back to an Annotation File next to the Image. Set it with `--output` or Change Annotation Folder…. Labelme remembers it per opened folder in the Window State and restores it when that folder, or an Image in it, is opened again; `--output` replaces the remembered folder for the folder it is given with. Choosing one needs an opened folder, and an Annotation File opened directly leaves the opened folder's Annotation Folder behind. A remembered folder that no longer exists is skipped with a status-bar notice and kept for when it returns. Save As can still write the current Image's Annotation File elsewhere.
 _Avoid_: output dir, save dir, label folder, annotations dir.
