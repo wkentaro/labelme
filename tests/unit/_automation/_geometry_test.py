@@ -8,17 +8,17 @@ import scipy.ndimage
 import skimage
 from numpy.typing import NDArray
 
-from labelme._automation._geometry import _approximate_polygons
-from labelme._automation._geometry import _compute_mask_deviation
-from labelme._automation._geometry import _compute_relative_deviation
-from labelme._automation._geometry import _filter_lands_beyond_deviation
-from labelme._automation._geometry import compute_circle_from_mask
-from labelme._automation._geometry import compute_oriented_rectangle_from_mask
-from labelme._automation._geometry import compute_polygon_from_circle
-from labelme._automation._geometry import compute_polygons_from_mask
-from labelme._automation._geometry import round_bbox_to_int
-from labelme._automation._geometry import shape_to_xyxy_bbox
-from labelme._shape import Shape
+from labelme._core._automation._geometry import _approximate_polygons
+from labelme._core._automation._geometry import _compute_mask_deviation
+from labelme._core._automation._geometry import _compute_relative_deviation
+from labelme._core._automation._geometry import _filter_lands_beyond_deviation
+from labelme._core._automation._geometry import compute_circle_from_mask
+from labelme._core._automation._geometry import compute_oriented_rectangle_from_mask
+from labelme._core._automation._geometry import compute_polygon_from_circle
+from labelme._core._automation._geometry import compute_polygons_from_mask
+from labelme._core._automation._geometry import round_bbox_to_int
+from labelme._core._automation._geometry import shape_to_xyxy_bbox
+from labelme._core._shape import Shape
 
 
 def test_round_bbox_to_int_uses_ties_to_even_for_tuple_and_array() -> None:

@@ -7,8 +7,8 @@ from typing import cast
 
 from loguru import logger
 
-from .. import _yaml
 from .._ai_models import AI_TEXT_MODEL_OPTIONS
+from .._core import _yaml
 from ._migration import migrate_config
 from ._schema import SETTINGS
 from ._schema import Group

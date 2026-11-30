@@ -7,7 +7,7 @@ import numpy.typing as npt
 import pytest
 from PySide6.QtCore import Qt
 
-from labelme._shape import Shape
+from labelme._core._shape import Shape
 from labelme._widgets._canvas_interaction import CursorRole
 from labelme._widgets._canvas_interaction import HitKind
 from labelme._widgets._canvas_interaction import HitTarget

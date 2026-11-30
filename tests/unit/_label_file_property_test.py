@@ -13,18 +13,18 @@ from hypothesis import strategies as st
 from hypothesis.extra.numpy import array_shapes
 from hypothesis.extra.numpy import arrays
 
-from labelme._image_codec import img_arr_to_data
-from labelme._label_file import _RESERVED_TOP_LEVEL_KEYS
-from labelme._label_file import Annotation
-from labelme._label_file import read_label_file
-from labelme._label_file import write_label_file
-from labelme._shape import CIRCLE_POINT_COUNT
-from labelme._shape import LINE_POINT_COUNT
-from labelme._shape import MIN_LINESTRIP_POINT_COUNT
-from labelme._shape import MIN_POLYGON_POINT_COUNT
-from labelme._shape import ORIENTED_RECTANGLE_POINT_COUNT
-from labelme._shape import RECTANGLE_POINT_COUNT
-from labelme._shape import ShapeDict
+from labelme._core._image_codec import img_arr_to_data
+from labelme._core._label_file import _RESERVED_TOP_LEVEL_KEYS
+from labelme._core._label_file import Annotation
+from labelme._core._label_file import read_label_file
+from labelme._core._label_file import write_label_file
+from labelme._core._shape import CIRCLE_POINT_COUNT
+from labelme._core._shape import LINE_POINT_COUNT
+from labelme._core._shape import MIN_LINESTRIP_POINT_COUNT
+from labelme._core._shape import MIN_POLYGON_POINT_COUNT
+from labelme._core._shape import ORIENTED_RECTANGLE_POINT_COUNT
+from labelme._core._shape import RECTANGLE_POINT_COUNT
+from labelme._core._shape import ShapeDict
 
 _JSON_VALUES: Final = st.recursive(
     st.none()

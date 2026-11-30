@@ -12,9 +12,9 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
-from labelme import _label_path
 from labelme._app import ANNOTATION_FOLDERS_KEY
 from labelme._app import MainWindow
+from labelme._core import _label_path
 
 from .conftest import MainWinFactory
 from .conftest import select_shape

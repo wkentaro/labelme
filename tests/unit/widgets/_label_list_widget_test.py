@@ -9,7 +9,7 @@ from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QStyle
 from pytestqt.qtbot import QtBot
 
-from labelme._shape import Shape
+from labelme._core._shape import Shape
 from labelme._widgets._label_list_widget import LabelListWidget
 from labelme._widgets._label_list_widget import LabelListWidgetItem
 from labelme._widgets._label_list_widget import _ItemModel

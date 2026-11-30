@@ -26,9 +26,9 @@ from labelme import __version__
 
 from . import _config
 from . import _locale
-from . import _yaml
 from ._app import MainWindow
-from ._label_file import is_label_file_path
+from ._core import _yaml
+from ._core._label_file import is_label_file_path
 from ._utils import apply_color_theme
 from ._utils import new_icon
 

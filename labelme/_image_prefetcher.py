@@ -9,7 +9,7 @@ from typing import Final
 from loguru import logger
 from PySide6 import QtGui
 
-from ._label_file import read_image_file
+from ._core._label_file import read_image_file
 from ._utils import get_reader_decode_requirement
 
 _Decoded = tuple[bytes, QtGui.QImage] | None

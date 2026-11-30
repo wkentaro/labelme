@@ -11,7 +11,7 @@ from typing import Final
 import pytest
 from PIL import Image
 
-from labelme import _yaml
+from labelme._core import _yaml
 
 from .conftest import REPO
 from .conftest import Ctl

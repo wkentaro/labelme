@@ -9,11 +9,11 @@ import numpy as np
 import numpy.typing as npt
 from PySide6.QtCore import Qt
 
-from .._shape import Shape
-from .._shape import image_extent
-from .._shape import nearest_edge_index
-from .._shape import nearest_rotation_point_index
-from .._shape import nearest_vertex_index
+from .._core._shape import Shape
+from .._core._shape import image_extent
+from .._core._shape import nearest_edge_index
+from .._core._shape import nearest_rotation_point_index
+from .._core._shape import nearest_vertex_index
 from ._shape_render import DrawnMarker
 from ._shape_render import ShapeRenderContext
 from ._shape_render import find_drawn_marker

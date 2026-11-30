@@ -11,9 +11,9 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 from pytestqt.qtbot import QtBot
 
-from labelme._shape import Shape
+from labelme._core._shape import Shape
+from labelme._core._yaml import safe_load
 from labelme._widgets._models_widget import ModelsWidget
-from labelme._yaml import safe_load
 
 from ..conftest import DOWNLOAD_START_TIMEOUT_MS
 from ..conftest import set_model_blobs

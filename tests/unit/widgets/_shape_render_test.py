@@ -7,8 +7,8 @@ import pytest
 from PySide6 import QtCore
 from PySide6 import QtGui
 
-from labelme._shape import Shape
-from labelme._shape import ShapeType
+from labelme._core._shape import Shape
+from labelme._core._shape import ShapeType
 from labelme._widgets._shape_render import Palette
 from labelme._widgets._shape_render import ShapeRenderContext
 from labelme._widgets._shape_render import VertexHighlight

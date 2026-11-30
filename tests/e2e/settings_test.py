@@ -14,6 +14,7 @@ from labelme import _utils
 from labelme._app import MainWindow
 from labelme._config import _writer
 from labelme._config import load_config
+from labelme._core._yaml import safe_load
 from labelme._locale import TRANSLATE_DIR
 from labelme._widgets import SettingsDialog
 from labelme._widgets._integer_slider import IntegerSlider
@@ -21,7 +22,6 @@ from labelme._widgets._label_list_widget import LABEL_COLOR_ROLE
 from labelme._widgets._models_widget import ModelsWidget
 from labelme._widgets._settings_dialog import _ColorSwatchButton
 from labelme._widgets._settings_dialog import _PlainTextEdit
-from labelme._yaml import safe_load
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory

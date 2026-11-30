@@ -8,12 +8,12 @@ import osam
 import pytest
 from numpy.typing import NDArray
 
-from labelme._automation import _mask_logits
-from labelme._automation._mask_logits import Box
-from labelme._automation._mask_logits import MaskLogits
-from labelme._automation._scaling import Scale
-from labelme._automation._scaling import scale_shape
-from labelme._shape import Shape
+from labelme._core._automation import _mask_logits
+from labelme._core._automation._mask_logits import Box
+from labelme._core._automation._mask_logits import MaskLogits
+from labelme._core._automation._scaling import Scale
+from labelme._core._automation._scaling import scale_shape
+from labelme._core._shape import Shape
 
 _OFF, _ON = 0, 65535
 _SENT_IMAGE: Final[Box] = (0, 0, 32, 32)

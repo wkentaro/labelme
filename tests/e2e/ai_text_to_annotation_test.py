@@ -22,11 +22,11 @@ from pytestqt.qtbot import QtBot
 
 from labelme import _osam_worker
 from labelme._ai_models import osam_client
-from labelme._automation import AiOutputFormat
+from labelme._core._automation import AiOutputFormat
+from labelme._core._shape import Shape
 from labelme._osam_worker import InferenceRequest
 from labelme._osam_worker import InferenceResult
 from labelme._osam_worker import OsamWorker
-from labelme._shape import Shape
 from labelme._widgets._label_dialog import LabelDialog
 from labelme._widgets._label_dialog import LabelDialogEntry
 
@@ -553,7 +553,9 @@ def test_text_prompt_error_preserves_annotation(
         ),
     )
     if failure_stage == "postprocessing":
-        monkeypatch.setattr("labelme._automation._text_detection.nms_bboxes", _raise)
+        monkeypatch.setattr(
+            "labelme._core._automation._text_detection.nms_bboxes", _raise
+        )
     _run_text_prompt(
         win=win,
         text="person",

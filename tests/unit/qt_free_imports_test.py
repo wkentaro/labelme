@@ -9,15 +9,15 @@ import pytest
 @pytest.mark.parametrize(
     "module",
     [
-        "labelme._shape",
-        "labelme._automation",
-        "labelme._label_file",
-        "labelme._label_path",
-        "labelme._label_flags",
-        "labelme._save_request",
-        "labelme._image_codec",
-        "labelme._shape_color",
-        "labelme._yaml",
+        "labelme._core._shape",
+        "labelme._core._automation",
+        "labelme._core._label_file",
+        "labelme._core._label_path",
+        "labelme._core._label_flags",
+        "labelme._core._save_request",
+        "labelme._core._image_codec",
+        "labelme._core._shape_color",
+        "labelme._core._yaml",
     ],
 )
 def test_module_imports_without_qt(*, module: str) -> None:

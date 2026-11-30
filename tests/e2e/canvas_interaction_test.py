@@ -14,9 +14,9 @@ from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
-from labelme import _image_codec
 from labelme._app import MainWindow
-from labelme._shape import Shape
+from labelme._core import _image_codec
+from labelme._core._shape import Shape
 from labelme._widgets import _canvas_interaction
 from labelme._widgets._canvas import Canvas
 from labelme._widgets._canvas import _CanvasMode

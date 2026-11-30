@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 
 from labelme._app import MainWindow
-from labelme._label_file import read_label_file
-from labelme._save_request import write_save_request
-from labelme._shape import Shape
+from labelme._core._label_file import read_label_file
+from labelme._core._save_request import write_save_request
+from labelme._core._shape import Shape
 
 
 def test_save_request_owns_mutable_annotation_data(

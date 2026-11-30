@@ -5,13 +5,13 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from labelme._automation._scaling import Scale
-from labelme._automation._scaling import _first_pixels_centered_from
-from labelme._automation._scaling import _scale_pixel_span
-from labelme._automation._scaling import scale_bbox
-from labelme._automation._scaling import scale_pixel_box
-from labelme._automation._scaling import scale_shape
-from labelme._shape import Shape
+from labelme._core._automation._scaling import Scale
+from labelme._core._automation._scaling import _first_pixels_centered_from
+from labelme._core._automation._scaling import _scale_pixel_span
+from labelme._core._automation._scaling import scale_bbox
+from labelme._core._automation._scaling import scale_pixel_box
+from labelme._core._automation._scaling import scale_shape
+from labelme._core._shape import Shape
 
 
 @pytest.mark.parametrize(

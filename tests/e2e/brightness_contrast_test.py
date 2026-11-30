@@ -9,8 +9,8 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import QPointF
 from pytestqt.qtbot import QtBot
 
-from labelme import _image_codec
 from labelme._app import MainWindow
+from labelme._core import _image_codec
 from labelme._widgets._brightness_contrast_dialog import BrightnessContrastDialog
 
 from ..conftest import close_or_pause

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from labelme._label_flags import compile_label_flags
+from labelme._core._label_flags import compile_label_flags
 
 
 def test_compile_label_flags_none_is_empty() -> None:

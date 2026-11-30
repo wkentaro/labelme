@@ -5,7 +5,7 @@ import io
 import pytest
 from ruamel.yaml import YAMLError
 
-from labelme import _yaml
+from labelme._core import _yaml
 
 
 def test_safe_load_parses_string_into_nested_structure() -> None:

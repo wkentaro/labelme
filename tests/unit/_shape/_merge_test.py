@@ -3,11 +3,11 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from labelme._shape import MergeBlocker
-from labelme._shape import Shape
-from labelme._shape import can_merge_shapes
-from labelme._shape import merge_blocker
-from labelme._shape import merge_masks
+from labelme._core._shape import MergeBlocker
+from labelme._core._shape import Shape
+from labelme._core._shape import can_merge_shapes
+from labelme._core._shape import merge_blocker
+from labelme._core._shape import merge_masks
 
 
 def _full_mask(*, xmin: float, ymin: float, size: int, label: str) -> Shape:

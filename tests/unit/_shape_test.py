@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 from loguru import logger
 
-from labelme import _shape
-from labelme._shape import Shape
-from labelme._shape import ShapeType
+from labelme._core import _shape
+from labelme._core._shape import Shape
+from labelme._core._shape import ShapeType
 
 
 def _make_oriented_rectangle(*, points: list[tuple[float, float]]) -> Shape:

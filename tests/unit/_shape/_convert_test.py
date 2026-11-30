@@ -7,13 +7,13 @@ import PIL.Image
 import PIL.ImageDraw
 import pytest
 
-from labelme._shape import ConvertBlocker
-from labelme._shape import ConvertTarget
-from labelme._shape import Shape
-from labelme._shape import ShapeType
-from labelme._shape import conversion_needs_detail
-from labelme._shape import convert_blocker
-from labelme._shape import convert_shape
+from labelme._core._shape import ConvertBlocker
+from labelme._core._shape import ConvertTarget
+from labelme._core._shape import Shape
+from labelme._core._shape import ShapeType
+from labelme._core._shape import conversion_needs_detail
+from labelme._core._shape import convert_blocker
+from labelme._core._shape import convert_shape
 
 
 def _shape(

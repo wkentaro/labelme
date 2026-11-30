@@ -13,16 +13,16 @@ import numpy.typing as npt
 from PySide6 import QtCore
 from PySide6 import QtGui
 
-from .._automation import find_mask_contours
-from .._shape import CIRCLE_POINT_COUNT
-from .._shape import LINE_POINT_COUNT
-from .._shape import ORIENTED_RECTANGLE_POINT_COUNT
-from .._shape import RECTANGLE_POINT_COUNT
-from .._shape import Shape
-from .._shape import get_rotation_handle
-from .._shape import image_extent
-from .._shape import nearest_edge_index
-from .._shape import oriented_rectangle_arrow_points
+from .._core._automation import find_mask_contours
+from .._core._shape import CIRCLE_POINT_COUNT
+from .._core._shape import LINE_POINT_COUNT
+from .._core._shape import ORIENTED_RECTANGLE_POINT_COUNT
+from .._core._shape import RECTANGLE_POINT_COUNT
+from .._core._shape import Shape
+from .._core._shape import get_rotation_handle
+from .._core._shape import image_extent
+from .._core._shape import nearest_edge_index
+from .._core._shape import oriented_rectangle_arrow_points
 
 MarkerKind = Literal["vertex", "rotation"]
 _MarkerGroup = Literal["vertices", "rotations", "hovered", "negatives"]

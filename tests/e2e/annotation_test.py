@@ -20,8 +20,8 @@ from PySide6.QtWidgets import QComboBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._automation._types import AiOutputFormat
-from labelme._shape import Shape
+from labelme._core._automation._types import AiOutputFormat
+from labelme._core._shape import Shape
 from labelme._widgets import LabelDialogEntry
 
 from ..conftest import assert_labelfile_sanity

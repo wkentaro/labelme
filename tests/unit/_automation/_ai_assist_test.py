@@ -9,15 +9,15 @@ import osam
 import pytest
 from numpy.typing import NDArray
 
-from labelme._automation import Detection
-from labelme._automation import _ai_assist
-from labelme._automation._ai_assist import AiAssistProposal
-from labelme._automation._ai_assist import AiAssistSession
-from labelme._automation._ai_assist import _detections_from_annotations
-from labelme._automation._ai_assist import _is_point_inside_detection
-from labelme._automation._scaling import UNSCALED
-from labelme._automation._scaling import scale_mask
-from labelme._shape import Shape
+from labelme._core._automation import Detection
+from labelme._core._automation import _ai_assist
+from labelme._core._automation._ai_assist import AiAssistProposal
+from labelme._core._automation._ai_assist import AiAssistSession
+from labelme._core._automation._ai_assist import _detections_from_annotations
+from labelme._core._automation._ai_assist import _is_point_inside_detection
+from labelme._core._automation._scaling import UNSCALED
+from labelme._core._automation._scaling import scale_mask
+from labelme._core._shape import Shape
 
 
 class _Response(NamedTuple):

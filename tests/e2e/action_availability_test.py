@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QFileDialog
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._shape import Shape
+from labelme._core._shape import Shape
 from labelme._widgets import LabelDialogEntry
 
 from .conftest import MainWinFactory
