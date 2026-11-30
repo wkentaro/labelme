@@ -20,6 +20,7 @@ from labelme._core._label_file import ImageTooLargeError
 from labelme._core._label_file import LabelFileReadError
 from labelme._core._label_file import read_image_file
 from labelme._core._label_file import read_label_file
+from tests.data.radar.fetch_capella_anchorage import fetch_crop
 
 
 def _make_image(*, tmp_path: Path, filename: str, mode: str) -> Path:
@@ -321,6 +322,16 @@ def test_miniswhite_tiff_reads_as_the_same_minisblack_tiff(
             read[name] = np.asarray(image)
 
     np.testing.assert_array_equal(read["white_zero.tif"], read["black_zero.tif"])
+
+
+_CAPELLA_ANCHORAGE_SLC: Final = (
+    Path(__file__).parents[1] / "data" / "radar" / "capella_anchorage_slc.tif"
+)
+
+
+@pytest.mark.network
+def test_capella_anchorage_fixture_matches_its_source() -> None:
+    np.testing.assert_array_equal(tifffile.imread(_CAPELLA_ANCHORAGE_SLC), fetch_crop())
 
 
 def test_two_band_tiff_falls_back_to_first_band(*, tmp_path: Path) -> None:
