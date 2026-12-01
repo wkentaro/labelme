@@ -4899,17 +4899,33 @@ def _shape_from_dict(*, shape_dict: ShapeDict) -> Shape:
 
 
 def _restore_shapes(*, shape_dicts: list[ShapeDict], shown: list[Shape]) -> list[Shape]:
-    hidden = [_shape_to_dict(shape=shape) for shape in shown if not shape.visible]
     shapes = [_shape_from_dict(shape_dict=shape_dict) for shape_dict in shape_dicts]
-    for shape, shape_dict in zip(shapes, shape_dicts, strict=True):
-        twin = next(
-            (i for i, h in enumerate(hidden) if shape_dicts_equal(a=h, b=shape_dict)),
-            None,
-        )
-        if twin is not None:
-            del hidden[twin]
-            shape.visible = False
+    for restored, kept in _matching_positions(
+        restored=shape_dicts, shown=[_shape_to_dict(shape=shape) for shape in shown]
+    ):
+        shapes[restored].visible = shown[kept].visible
     return shapes
+
+
+def _matching_positions(
+    *, restored: list[ShapeDict], shown: list[ShapeDict]
+) -> list[tuple[int, int]]:
+    if len(restored) == len(shown):
+        return [(i, i) for i in range(len(restored))]
+    if len(restored) < len(shown):
+        return _subsequence_positions(fewer=restored, more=shown)
+    return [(j, i) for i, j in _subsequence_positions(fewer=shown, more=restored)]
+
+
+def _subsequence_positions(
+    *, fewer: list[ShapeDict], more: list[ShapeDict]
+) -> list[tuple[int, int]]:
+    pairs: list[tuple[int, int]] = []
+    for j, shape_dict in enumerate(more):
+        i = len(pairs)
+        if i < len(fewer) and shape_dicts_equal(a=fewer[i], b=shape_dict):
+            pairs.append((i, j))
+    return pairs
 
 
 def _text_models_unable_to_create(

@@ -7,12 +7,14 @@ import pytest
 from PySide6.QtCore import QPoint
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
 from .conftest import image_to_widget_pos
 from .conftest import move_held_mouse
@@ -194,6 +196,68 @@ def test_undo_after_an_edit_and_a_hide_undoes_the_edit(
     assert not canvas.shapes[1].visible
     assert np.array_equal(canvas.shapes[0].points, loaded_points)
     assert not has_unsaved_changes(win)
+
+
+def _visibility(*, win: MainWindow) -> list[bool]:
+    return [shape.visible for shape in win._canvas_widgets.canvas.shapes]
+
+
+def test_undo_keeps_a_shape_hidden_after_its_own_edit(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={"auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    win._docks.label_list[0].setCheckState(Qt.CheckState.Unchecked)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    hidden = _visibility(win=win)
+    assert hidden[:2] == [False, True]
+
+    win._actions.undo.trigger()
+    win._actions.undo.trigger()
+
+    assert _visibility(win=win) == hidden
+    assert win._docks.label_list[0].checkState() == Qt.CheckState.Unchecked
+
+
+def test_undo_keeps_each_duplicate_its_own_visibility(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={"auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    canvas = win._canvas_widgets.canvas
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    win._actions.duplicate.trigger()
+    copy_index = len(canvas.shapes) - 1
+    win._docks.label_list[copy_index].setCheckState(Qt.CheckState.Unchecked)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    hidden = _visibility(win=win)
+    assert hidden[0] is True
+    assert hidden[copy_index] is False
+
+    win._actions.undo.trigger()
+
+    assert _visibility(win=win) == hidden
 
 
 def test_undo_after_hiding_mid_drag_undoes_only_the_drag(
