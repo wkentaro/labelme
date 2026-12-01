@@ -232,7 +232,7 @@ def test_failed_folder_open_keeps_each_image_on_its_own_annotation_folder(
     win._load_from_file_or_dir(file_or_dir=str(second_images))
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert open_document(win).image_path == first_image
-    assert win._known_save_destination() == str(
+    assert win._save_destination() == str(
         first_folder / f"{Path(first_image).stem}.json"
     )
     assert win._opened_folder.output_dir == second_folder
@@ -321,7 +321,7 @@ def test_failed_parent_folder_open_keeps_open_subfolder_image_destination(
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert open_document(win).image_path == str(image)
     assert win._opened_folder.output_dir == parent_folder
-    assert win._known_save_destination() == str(sub_folder / "02-valid.json")
+    assert win._save_destination() == str(sub_folder / "02-valid.json")
 
 
 def test_unsaved_changes_save_before_the_annotation_folder_switches(

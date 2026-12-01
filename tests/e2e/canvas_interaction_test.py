@@ -353,7 +353,7 @@ def test_right_click_just_outside_polygon_can_insert_edge_point(
         points=np.array([(30, 60), (170, 60), (170, 120), (30, 120)], dtype=np.float64),
         closed=True,
     )
-    annotated_win._load_shapes(shapes=[shape], replace=True)
+    annotated_win._commit_shapes(shapes=[shape])
     edge = image_to_widget_pos(canvas=canvas, image_pos=QPointF(100, 60))
     outside = edge - QPoint(0, 2)
     hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=outside)

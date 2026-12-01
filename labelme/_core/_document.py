@@ -6,6 +6,7 @@ from typing import NewType
 
 from ._annotation_file import Annotation
 from ._shape import ShapeDict
+from ._shape import shape_dicts_equal
 
 Revision = NewType("Revision", int)
 
@@ -57,17 +58,60 @@ class History[T]:
 
 
 @dataclass(frozen=True)
-class FileContents:
-    # What an Annotation File holds, as a save writes it. A None path is an
-    # Image that has no file.
-    path: str | None
-    shapes: list[ShapeDict]
-    flags: dict[str, bool]
-
-
-@dataclass(frozen=True)
 class Document:
     image_path: str
     annotation_file_path: str | None
-    annotation: Annotation
-    saved: FileContents
+    history: History[Annotation]
+    clean_revision: Revision | None
+
+    @property
+    def annotation(self) -> Annotation:
+        return self.history.current
+
+    @property
+    def revision(self) -> Revision:
+        return self.history.revision
+
+    def has_unsaved_changes(self) -> bool:
+        return self.history.revision != self.clean_revision
+
+    def can_undo(self) -> bool:
+        return self.history.can_undo()
+
+    def _holds_shapes(self, *, shapes: list[ShapeDict]) -> bool:
+        held = self.annotation.shapes
+        return held is shapes or (
+            len(held) == len(shapes)
+            and all(
+                shape_dicts_equal(a=a, b=b) for a, b in zip(held, shapes, strict=True)
+            )
+        )
+
+    def apply(self, *, annotation: Annotation) -> Document:
+        current = self.annotation
+        if (
+            annotation.flags == current.flags
+            and annotation.image_path == current.image_path
+            and annotation.image_data == current.image_data
+            and annotation.other_data == current.other_data
+            and self._holds_shapes(shapes=annotation.shapes)
+        ):
+            return self
+        return dataclasses.replace(self, history=self.history.push(value=annotation))
+
+    def undo(self) -> Document:
+        return dataclasses.replace(self, history=self.history.undo())
+
+    def restart(self, *, annotation: Annotation) -> Document:
+        return dataclasses.replace(
+            self, history=self.history.restart(value=annotation)
+        ).mark_clean()
+
+    def mark_clean(self) -> Document:
+        return dataclasses.replace(self, clean_revision=self.history.revision)
+
+    def mark_writing(self) -> Document:
+        return dataclasses.replace(self, clean_revision=None)
+
+    def mark_written(self, *, revision: Revision) -> Document:
+        return dataclasses.replace(self, clean_revision=revision)

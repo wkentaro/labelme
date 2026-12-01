@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import collections
 import contextlib
 import copy
 import dataclasses
@@ -54,7 +53,8 @@ from ._core._annotation_file import ImageDecodeLimitError
 from ._core._annotation_file import ImageNotFoundError
 from ._core._annotation_file import ImageTooLargeError
 from ._core._document import Document
-from ._core._document import FileContents
+from ._core._document import History
+from ._core._document import Revision
 from ._core._save_request import SaveRequest
 from ._core._shape import ConvertBlocker
 from ._core._shape import ConvertTarget
@@ -62,6 +62,7 @@ from ._core._shape import MergeBlocker
 from ._core._shape import Shape
 from ._core._shape import ShapeDict
 from ._core._shape import ShapeType
+from ._core._shape import shape_dicts_equal
 from ._image_prefetcher import ImagePrefetcher
 from ._model_manager import ModelManager
 from ._osam_worker import InferenceRequest
@@ -279,7 +280,6 @@ def _try_load_config(
 class MainWindow(QtWidgets.QMainWindow):
     _label_list_menu_origin: QtCore.QPoint | None
     _large_image_confirmed: bool
-    _save_revision: int
     _save_target: _SaveTarget | None
     _save_writer: SaveWriter
     _image_prefetcher: ImagePrefetcher
@@ -296,7 +296,6 @@ class MainWindow(QtWidgets.QMainWindow):
     _config: dict
     _config_overrides: dict
 
-    _is_changed: bool = False
     _shape_clipboard: ShapeClipboard
     _zoom_mode: _ZoomMode
     _is_canvas_pointer_active: bool = False
@@ -323,7 +322,6 @@ class MainWindow(QtWidgets.QMainWindow):
     _opened_folder_value: _OpenedFolder
     _image: QtGui.QImage
     _document: Document | None
-    _history: collections.deque[list[Shape]]
     _failed_save_path: str | None
     _file_list_image_path: str | None
     _file_search_pattern: re.Pattern[str]
@@ -363,7 +361,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._docks = self._setup_dock_widgets()
 
         self.setAcceptDrops(True)
-        self._history = collections.deque(maxlen=self._config["canvas"]["num_backups"])
         self._canvas_widgets = self._setup_canvas()
 
         self._actions = self._setup_actions()
@@ -436,7 +433,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._setup_toolbars()
 
         self._status_bar = self._setup_status_bar()
-        self._save_revision = 0
         self._save_target = None
         self._save_writer = SaveWriter(parent=self)
         self._save_writer.finished.connect(self._on_save_finished)
@@ -1594,7 +1590,7 @@ class MainWindow(QtWidgets.QMainWindow):
         flag.setObjectName("Flags")
         self._load_flags(flags={}, widget=flag_list)
         flag.setWidget(flag_list)
-        flag_list.itemChanged.connect(self.mark_dirty)
+        flag_list.itemChanged.connect(self._on_image_flag_changed)
 
         label_list = LabelListWidget()
         label_list.item_selection_changed.connect(self._label_selection_changed)
@@ -1791,15 +1787,18 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         self._menus.edit.addActions(actions)
 
-    def _get_window_title(self, *, dirty: bool) -> str:
+    def _get_window_title(self) -> str:
         file_list = self._docks.file_list
         file_index = file_list.currentRow() if file_list.currentItem() else None
         return _format_window_title(
             image_path=None if self._document is None else self._document.image_path,
             file_index=file_index,
             file_count=file_list.count(),
-            dirty=dirty,
+            dirty=self._has_unsaved_changes(),
         )
+
+    def _has_unsaved_changes(self) -> bool:
+        return self._document is not None and self._document.has_unsaved_changes()
 
     def _save_destination(self) -> str:
         # Where a save that asks nothing writes the open document. It never
@@ -1812,13 +1811,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 path=self._choose_save_destination(), overwrite_confirmed=False
             )
         return self._save_target.path
-
-    def _known_save_destination(self) -> str | None:
-        # Like _save_destination, without choosing one.
-        if self._save_target is not None:
-            return self._save_target.path
-        assert self._document is not None
-        return self._document.annotation_file_path
 
     def _choose_save_destination(self) -> str:
         document = self._document
@@ -1836,21 +1828,34 @@ class MainWindow(QtWidgets.QMainWindow):
             return resolved
         return document.annotation_file_path
 
-    def mark_dirty(self) -> None:
-        # The Flags dock stays clickable with no Image open; nothing can be
-        # dirty then.
-        if self._document is None:
+    def _apply_annotation(self, *, annotation: Annotation) -> None:
+        assert self._document is not None
+        edited = self._document.apply(annotation=annotation)
+        if edited is self._document:
             return
-        self._save_revision += 1
-        self._sync_edit_actions()
-        self._is_changed = True
-        self._actions.save.setEnabled(True)
-        self.setWindowTitle(self._get_window_title(dirty=True))
-        if self._actions.save_auto.isChecked():
+        self._document = edited
+        self._on_revision_changed()
+
+    def _apply_shapes(self, *, shapes: list[Shape]) -> None:
+        assert self._document is not None
+        self._apply_annotation(
+            annotation=dataclasses.replace(
+                self._document.annotation,
+                shapes=[_shape_to_dict(shape=shape) for shape in shapes],
+            )
+        )
+
+    def _on_revision_changed(self) -> None:
+        if not self._has_unsaved_changes():
+            self._failed_save_path = None
+            self._status_bar.save.clear()
+            self._status_bar.retry.hide()
+        elif self._actions.save_auto.isChecked():
             self._queue_auto_save(label_path=self._save_destination())
         else:
             self._status_bar.save.setText(self.tr("Unsaved changes"))
             self._status_bar.retry.setVisible(self._failed_save_path is not None)
+        self._sync_unsaved_changes()
 
     def _queue_auto_save(self, *, label_path: str) -> None:
         try:
@@ -1858,20 +1863,22 @@ class MainWindow(QtWidgets.QMainWindow):
         except (AnnotationFileError, OSError, ValueError) as error:
             self._show_save_failure(label_path=label_path, error=error)
             return
+        assert self._document is not None
+        self._document = self._document.mark_writing()
         self._status_bar.save.setText(self.tr("Saving…"))
         self._status_bar.save.setToolTip(label_path)
         self._status_bar.retry.hide()
-        self._save_writer.submit(request=request, revision=self._save_revision)
+        self._save_writer.submit(request=request, revision=self._document.revision)
 
     def _on_save_finished(
-        self, request: SaveRequest, revision: int, error: BaseException | None, /
+        self, request: SaveRequest, revision: Revision, error: BaseException | None, /
     ) -> None:
-        # Older writes may finish after further edits; only the latest revision
-        # can clear the dirty marker or replace its failure status, but every
-        # write changes what the file holds.
+        assert self._document is not None
+        if self._save_writer.is_busy:
+            return
         if error is None:
-            self._record_file_contents(request=request)
-        if revision != self._save_revision:
+            self._document = self._document.mark_written(revision=revision)
+        if revision != self._document.revision:
             return
         if error is not None:
             self._show_save_failure(label_path=request.filename, error=error)
@@ -1898,10 +1905,14 @@ class MainWindow(QtWidgets.QMainWindow):
             dialog.deleteLater()
 
     def mark_clean(self) -> None:
+        if self._document is not None:
+            self._document = self._document.mark_clean()
+        self._sync_unsaved_changes()
+
+    def _sync_unsaved_changes(self) -> None:
         self._sync_edit_actions()
-        self._is_changed = False
-        self._actions.save.setEnabled(False)
-        self.setWindowTitle(self._get_window_title(dirty=False))
+        self._actions.save.setEnabled(self._has_unsaved_changes())
+        self.setWindowTitle(self._get_window_title())
 
     def show_status_message(self, *, message: str, delay: int = 500) -> None:
         self.statusBar().showMessage(message, delay)
@@ -2170,7 +2181,7 @@ class MainWindow(QtWidgets.QMainWindow):
             shapes=shapes, label_flags=self._config["label_flags"]
         )
         self._load_shapes(shapes=shapes, replace=False)
-        self.mark_dirty()
+        self._apply_shapes(shapes=self._canvas_widgets.canvas.shapes)
         return shapes
 
     def _report_ai_find_all_result(self, *, shapes: list[Shape], name: str) -> None:
@@ -2194,49 +2205,32 @@ class MainWindow(QtWidgets.QMainWindow):
         self._failed_save_path = None
         self._status_bar.save.clear()
         self._status_bar.retry.hide()
-        self._history.clear()
         self._canvas_widgets.canvas.reset_state()
 
     # Callbacks
 
     def undo_shape_edit(self) -> None:
-        if not self._can_undo:
+        if self._document is None or not self._document.can_undo():
             return
         canvas = self._canvas_widgets.canvas
-        before = canvas.shapes
-        self._history.pop()
-        shapes = self._history.pop()
-        canvas.selected_shapes = []
-        # Back where the file the document saves to is, nothing is unsaved. A
-        # write still running may hold the step undone, so Undo then saves
-        # over it as any edit.
-        assert self._document is not None
-        saved = self._document.saved
-        back_to_clean = (
-            not self._save_writer.is_busy
-            and saved.path == self._known_save_destination()
-            and self._read_flag_dock_states() == saved.flags
-            and _saved_shapes_equal(a=shapes, b=saved.shapes)
-        )
-        # Undoing a step that saves nothing, such as hiding a shape, leaves
-        # the file as it was.
-        self._commit_shapes(
-            shapes=shapes,
-            changed=not back_to_clean and not _saved_shapes_equal(a=before, b=shapes),
-        )
-        if back_to_clean:
-            # Neither the pending changes nor a failed save are left.
-            self._failed_save_path = None
-            self._status_bar.save.clear()
-            self._status_bar.retry.hide()
-            self.mark_clean()
-
-    @property
-    def _can_undo(self) -> bool:
-        return len(self._history) > 1
-
-    def _record_shapes(self, *, shapes: list[Shape]) -> None:
-        self._history.append([s.copy() for s in shapes])
+        before = self._document.annotation
+        self._document = self._document.undo()
+        annotation = self._document.annotation
+        if annotation.shapes is not before.shapes:
+            canvas.selected_shapes = []
+            self._docks.label_list.clear()
+            self._load_shapes(
+                shapes=_restore_shapes(
+                    shape_dicts=annotation.shapes, shown=canvas.shapes
+                ),
+                replace=True,
+            )
+        if annotation.flags != before.flags:
+            self._load_flags(
+                flags=self._current_image_flags(flags=annotation.flags),
+                widget=self._docks.flag_list,
+            )
+        self._on_revision_changed()
 
     def tutorial(self) -> None:
         url = "https://github.com/wkentaro/labelme/tree/main/examples/tutorial"  # NOQA
@@ -2250,7 +2244,9 @@ class MainWindow(QtWidgets.QMainWindow):
         selected = canvas.selected_shapes
         self._actions.edit_mode.setEnabled(not busy)
         self._actions.undo_last_point.setEnabled(canvas.is_drawing)
-        self._actions.undo.setEnabled(not busy and self._can_undo)
+        self._actions.undo.setEnabled(
+            not busy and self._document is not None and self._document.can_undo()
+        )
         # Locked shapes stay selectable, but only unlocked ones can be deleted.
         self._actions.delete.setEnabled(
             not busy and any(not shape.locked for shape in selected)
@@ -2544,11 +2540,10 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             self._register_label(label=shape.label)
         canvas = self._canvas_widgets.canvas
-        self._record_shapes(shapes=canvas.shapes)
         canvas.discard_ai_find_all_draft()
         # A new label changes the Shape's color and its drawn text.
         canvas.update()
-        self.mark_dirty()
+        self._apply_shapes(shapes=canvas.shapes)
 
     def _on_file_search_changed(self) -> None:
         try:
@@ -2694,15 +2689,11 @@ class MainWindow(QtWidgets.QMainWindow):
             self._label_selection_changed
         )
         self._canvas_widgets.canvas.load_shapes(shapes=shapes, replace=replace)
-        self._record_shapes(shapes=self._canvas_widgets.canvas.shapes)
 
-    def _commit_shapes(self, *, shapes: list[Shape], changed: bool = True) -> None:
+    def _commit_shapes(self, *, shapes: list[Shape]) -> None:
         self._docks.label_list.clear()
         self._load_shapes(shapes=shapes, replace=True)
-        if changed:
-            self.mark_dirty()
-        else:
-            self._sync_edit_actions()
+        self._apply_shapes(shapes=shapes)
 
     def _load_flags(
         self,
@@ -2711,17 +2702,34 @@ class MainWindow(QtWidgets.QMainWindow):
         widget: QtWidgets.QListWidget,
     ) -> None:
         widget.clear()
-        for key in dict.fromkeys([*(self._config["flags"] or []), *flags]):
+        for key, checked in self._image_flags(flags=flags).items():
             item: QtWidgets.QListWidgetItem = QtWidgets.QListWidgetItem(key)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(
-                Qt.CheckState.Checked
-                if flags.get(key, False)
-                else Qt.CheckState.Unchecked
+                Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
             )
             widget.addItem(item)
         if hasattr(self, "_docks"):
             self._sync_flag_dock()
+
+    def _image_flags(self, *, flags: dict[str, bool]) -> dict[str, bool]:
+        return {
+            key: flags.get(key, False)
+            for key in dict.fromkeys([*(self._config["flags"] or []), *flags])
+        }
+
+    def _current_image_flags(self, *, flags: dict[str, bool]) -> dict[str, bool]:
+        dock_keys = dict.fromkeys(self._read_flag_dock_states(), False)
+        return self._image_flags(flags=dock_keys | flags)
+
+    def _on_image_flag_changed(self) -> None:
+        if self._document is None:
+            return
+        self._apply_annotation(
+            annotation=dataclasses.replace(
+                self._document.annotation, flags=self._read_flag_dock_states()
+            )
+        )
 
     def _on_flag_dock_toggled(self, checked: bool, /) -> None:  # noqa: FBT001 -- QAction.toggled slot
         # Hiding or minimizing the window toggles the dock too, which is not
@@ -2742,6 +2750,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _capture_save_request(self, *, label_path: str) -> SaveRequest:
         document = self._document
         assert document is not None
+        annotation = document.annotation
         image_path = self._file_list_image_path or document.image_path
         # An Annotation File can hold the only copy of its Image; dropping the
         # embedded data then loses the Image and the file no longer opens.
@@ -2755,10 +2764,10 @@ class MainWindow(QtWidgets.QMainWindow):
                     image_path=image_path,
                     label_dir=Path(label_path).parent,
                 ),
-                image_data=document.annotation.image_data,
-                shapes=self._shape_dicts(),
-                flags=self._read_flag_dock_states(),
-                other_data=copy.deepcopy(document.annotation.other_data),
+                image_data=annotation.image_data,
+                shapes=annotation.shapes,
+                flags=self._current_image_flags(flags=annotation.flags),
+                other_data=copy.deepcopy(annotation.other_data),
             ),
             image_height=self._image.height(),
             image_width=self._image.width(),
@@ -2773,14 +2782,6 @@ class MainWindow(QtWidgets.QMainWindow):
             ),
         )
 
-    def _shape_dicts(self) -> list[ShapeDict]:
-        # The Shapes as a save writes them.
-        return [
-            _shape_to_dict(shape=shape)
-            for item in self._docks.label_list
-            if (shape := item.shape()) is not None
-        ]
-
     def _record_saved_annotation(self, *, label_path: str) -> None:
         assert self._document is not None
         self._document = dataclasses.replace(
@@ -2792,7 +2793,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._status_bar.save.setToolTip(label_path)
         self._status_bar.retry.hide()
         self._actions.delete_file.setEnabled(True)
-        self.mark_clean()
+        self._sync_unsaved_changes()
 
     def _save_error_text(self, *, error: BaseException) -> str:
         if isinstance(error, _save_request.ForeignAnnotationFileError):
@@ -2817,31 +2818,25 @@ class MainWindow(QtWidgets.QMainWindow):
     def save_labels(self, *, label_path: str) -> bool:
         self._save_writer.discard_pending()
         self._wait_for_save()
+        assert self._document is not None
+        revision = self._document.revision
+        if label_path != self._document.annotation_file_path:
+            self._document = self._document.mark_writing()
         try:
             request = self._capture_save_request(label_path=label_path)
+            self._document = self._document.mark_writing()
             _save_request.write_save_request(request=request)
         except (AnnotationFileError, OSError, ValueError) as e:
             self._show_save_failure(label_path=label_path, error=e)
+            self._sync_unsaved_changes()
             self.show_error_message(
                 title=self.tr("Error Saving Annotation File"),
                 message=self.tr("<b>%s</b>") % self._save_error_text(error=e),
             )
             return False
-        self._record_file_contents(request=request)
+        self._document = self._document.mark_written(revision=revision)
         self._record_saved_annotation(label_path=request.filename)
         return True
-
-    def _record_file_contents(self, *, request: SaveRequest) -> None:
-        # Every successful write changes what the file holds.
-        assert self._document is not None
-        self._document = dataclasses.replace(
-            self._document,
-            saved=FileContents(
-                path=request.filename,
-                shapes=request.annotation.shapes,
-                flags=request.annotation.flags,
-            ),
-        )
 
     def _insert_shapes(self, *, shapes: list[Shape]) -> None:
         # Committing reloads the shapes, which would discard an unfinished one.
@@ -2976,9 +2971,6 @@ class MainWindow(QtWidgets.QMainWindow):
         canvas = self._canvas_widgets.canvas
         label_list = self._docks.label_list
         changed = False
-        # Detached so a row's own handler cannot flip its selection group
-        # again, and so the whole change takes one Undo snapshot. The model
-        # keeps notifying the view, which repaints the checkboxes.
         label_list.item_changed.disconnect(self._on_label_item_changed)
         try:
             for item, value in changes:
@@ -2993,7 +2985,6 @@ class MainWindow(QtWidgets.QMainWindow):
         finally:
             label_list.item_changed.connect(self._on_label_item_changed)
         if changed:
-            self._record_shapes(shapes=canvas.shapes)
             canvas.discard_ai_find_all_draft()
             self._sync_edit_actions()
 
@@ -3007,9 +2998,15 @@ class MainWindow(QtWidgets.QMainWindow):
     # Callback functions:
 
     def _on_canvas_edited(self, shapes: list[Shape], /) -> None:
-        if self._history and _saved_shapes_equal(a=self._history[-1], b=shapes):
+        assert self._document is not None
+        edited = self._document.apply(
+            annotation=dataclasses.replace(
+                self._document.annotation,
+                shapes=[_shape_to_dict(shape=shape) for shape in shapes],
+            )
+        )
+        if edited is self._document:
             return
-        self._record_shapes(shapes=shapes)
         self._cancel_deferred_fit_selection()
         kept = set(shapes)
         self.remove_labels(
@@ -3019,7 +3016,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 if (s := item.shape()) is not None and s not in kept
             ]
         )
-        self.mark_dirty()
+        self._document = edited
+        self._on_revision_changed()
 
     def _label_new_shapes(self, shapes: list[Shape], /) -> bool:
         entry = self._ask_new_shape_entry(query="")
@@ -3467,7 +3465,7 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 self._docks.file_list.setCurrentItem(item)
         self._docks.file_list.repaint()
-        self.setWindowTitle(self._get_window_title(dirty=self._is_changed))
+        self.setWindowTitle(self._get_window_title())
 
     def _load_file(self, *, image_or_label_path: str) -> bool:
         # Qt file dialogs separate with forward slashes even on Windows, while
@@ -3642,25 +3640,26 @@ class MainWindow(QtWidgets.QMainWindow):
             # A lock approves a shape on its own image, not on the next one.
             for shape in prev_shapes:
                 shape.locked = False
-        self._load_shapes(
-            shapes=prev_shapes if carry_prev_shapes else shapes, replace=True
+        if carry_prev_shapes:
+            shapes = prev_shapes
+        self._load_shapes(shapes=shapes, replace=True)
+        flags = self._image_flags(flags=annotation.flags)
+        self._load_flags(flags=flags, widget=self._docks.flag_list)
+        history = History.start(
+            value=dataclasses.replace(
+                annotation,
+                shapes=[_shape_to_dict(shape=shape) for shape in shapes],
+                flags=flags,
+            ),
+            depth=self._config["canvas"]["num_backups"],
         )
-        self._load_flags(flags=annotation.flags, widget=self._docks.flag_list)
         self._document = Document(
             image_path=image_path,
             annotation_file_path=annotation_file_path,
-            annotation=annotation,
-            # The carried Shapes are not in this Image's file.
-            saved=FileContents(
-                path=annotation_file_path,
-                shapes=[] if carry_prev_shapes else self._shape_dicts(),
-                flags=self._read_flag_dock_states(),
-            ),
+            history=history,
+            clean_revision=None if carry_prev_shapes else history.revision,
         )
-        if carry_prev_shapes:
-            self.mark_dirty()
-        else:
-            self.mark_clean()
+        self._on_revision_changed()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
         self._canvas_widgets.canvas.setEnabled(True)
         # Zoom changes the live scroll positions, so resolve the intended
@@ -4135,22 +4134,21 @@ class MainWindow(QtWidgets.QMainWindow):
 
         # Only the label file was deleted, not the image: clear the annotations
         # but keep the image on the canvas.
-        self._docks.label_list.clear()
-        self._load_flags(flags={}, widget=self._docks.flag_list)
-        self._history.clear()
-        self._load_shapes(shapes=[], replace=True)
         assert self._document is not None
-        self._document = dataclasses.replace(
-            self._document,
+        self._document = self._document.restart(
             annotation=dataclasses.replace(
-                self._document.annotation, flags={}, other_data={}
-            ),
-            # As an Image with no file.
-            saved=FileContents(
-                path=None, shapes=[], flags=self._read_flag_dock_states()
-            ),
+                self._document.annotation,
+                shapes=[],
+                flags=self._image_flags(flags={}),
+                other_data={},
+            )
         )
-        self.mark_clean()
+        self._docks.label_list.clear()
+        self._load_flags(
+            flags=self._document.annotation.flags, widget=self._docks.flag_list
+        )
+        self._load_shapes(shapes=[], replace=True)
+        self._sync_unsaved_changes()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
 
     @property
@@ -4522,7 +4520,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _can_continue(self) -> bool:
         self._wait_for_save()
-        if not self._is_changed:
+        if not self._has_unsaved_changes():
             return True
         assert self._document is not None
         prompt_text = self.tr('Save annotation changes to "{}"?').format(
@@ -4539,7 +4537,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         if user_choice == QtWidgets.QMessageBox.StandardButton.Save:
             self._save_annotation_file(save_as=False)
-            return not self._is_changed
+            return not self._has_unsaved_changes()
         return user_choice == QtWidgets.QMessageBox.StandardButton.Discard
 
     def show_error_message(self, *, title: str, message: str) -> int:
@@ -4819,7 +4817,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._update_annotated_count()
         self._sync_navigation_actions()
-        self.setWindowTitle(self._get_window_title(dirty=self._is_changed))
+        self.setWindowTitle(self._get_window_title())
 
     def _refresh_image_list_checkmarks(self, *, label_path: str) -> None:
         # Save As can write or delete any image's Annotation File, so re-apply
@@ -4880,24 +4878,38 @@ def _shapes_from_dicts(
     shape_dicts: list[ShapeDict],
     label_flags: dict[str, list[str]] | None,
 ) -> list[Shape]:
-    shapes: list[Shape] = []
-    for shape_dict in shape_dicts:
-        shape = Shape(
-            label=shape_dict["label"],
-            shape_type=cast(ShapeType, shape_dict["shape_type"]),
-            group_id=shape_dict["group_id"],
-            description=shape_dict["description"],
-            mask=shape_dict["mask"],
-            points=np.array(shape_dict["points"], dtype=np.float64),
-            closed=True,
-        )
-
-        shape.flags = shape_dict["flags"]
-        shape.other_data = shape_dict["other_data"]
-        shape.locked = shape_dict["locked"]
-
-        shapes.append(shape)
+    shapes = [_shape_from_dict(shape_dict=shape_dict) for shape_dict in shape_dicts]
     _label_flags.apply_default_flags(shapes=shapes, label_flags=label_flags)
+    return shapes
+
+
+def _shape_from_dict(*, shape_dict: ShapeDict) -> Shape:
+    mask = shape_dict["mask"]
+    return Shape(
+        label=shape_dict["label"],
+        shape_type=cast(ShapeType, shape_dict["shape_type"]),
+        group_id=shape_dict["group_id"],
+        description=shape_dict["description"],
+        mask=None if mask is None else mask.copy(),
+        points=np.array(shape_dict["points"], dtype=np.float64),
+        flags=dict(shape_dict["flags"]),
+        other_data=copy.deepcopy(shape_dict["other_data"]),
+        locked=shape_dict["locked"],
+        closed=True,
+    )
+
+
+def _restore_shapes(*, shape_dicts: list[ShapeDict], shown: list[Shape]) -> list[Shape]:
+    hidden = [_shape_to_dict(shape=shape) for shape in shown if not shape.visible]
+    shapes = [_shape_from_dict(shape_dict=shape_dict) for shape_dict in shape_dicts]
+    for shape, shape_dict in zip(shapes, shape_dicts, strict=True):
+        twin = next(
+            (i for i, h in enumerate(hidden) if shape_dicts_equal(a=h, b=shape_dict)),
+            None,
+        )
+        if twin is not None:
+            del hidden[twin]
+            shape.visible = False
     return shapes
 
 
@@ -4953,27 +4965,6 @@ def _annotated_check_state(*, annotated: bool) -> Qt.CheckState:
 
 def _file_list_item_path(*, item: QtWidgets.QListWidgetItem) -> str:
     return item.data(Qt.ItemDataRole.UserRole)
-
-
-def _saved_shapes_equal(*, a: list[Shape], b: list[Shape] | list[ShapeDict]) -> bool:
-    # Compares what a save writes, so view state such as visibility is ignored.
-    # Shape by Shape, so the first difference ends the comparison.
-    return len(a) == len(b) and all(
-        _shape_dicts_equal(
-            a=_shape_to_dict(shape=shape_a),
-            b=shape_b if isinstance(shape_b, dict) else _shape_to_dict(shape=shape_b),
-        )
-        for shape_a, shape_b in zip(a, b, strict=True)
-    )
-
-
-def _shape_dicts_equal(*, a: ShapeDict, b: ShapeDict) -> bool:
-    mask_a, mask_b = a["mask"], b["mask"]
-    if {**a, "mask": None} != {**b, "mask": None}:
-        return False
-    if mask_a is None or mask_b is None:
-        return mask_a is mask_b
-    return np.array_equal(mask_a, mask_b)
 
 
 def _shape_to_dict(*, shape: Shape) -> ShapeDict:

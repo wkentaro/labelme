@@ -717,7 +717,7 @@ def test_text_result_waits_for_a_drag(
         shape_type="rectangle",
         points=np.array([(400.0, 20.0), (460.0, 80.0)]),
     )
-    win._load_shapes(shapes=[box], replace=True)
+    win._commit_shapes(shapes=[box])
     deliver = _hold_text_results(
         win=win, monkeypatch=monkeypatch, create_mode="rectangle"
     )
@@ -762,7 +762,7 @@ def test_text_result_waits_for_a_held_vertex(
         shape_type="rectangle",
         points=np.array([(400.0, 20.0), (460.0, 80.0)]),
     )
-    win._load_shapes(shapes=[box], replace=True)
+    win._commit_shapes(shapes=[box])
     deliver = _hold_text_results(
         win=win, monkeypatch=monkeypatch, create_mode="rectangle"
     )
@@ -800,7 +800,7 @@ def test_text_result_keeps_the_selection_editable(
         shape_type="rectangle",
         points=np.array([(400.0, 20.0), (460.0, 80.0)]),
     )
-    win._load_shapes(shapes=[box], replace=True)
+    win._commit_shapes(shapes=[box])
     deliver = _hold_text_results(
         win=win, monkeypatch=monkeypatch, create_mode="rectangle"
     )
@@ -1024,7 +1024,7 @@ def test_batch_skips_what_shapes_with_its_label_cover(
         shape_type="rectangle",
         points=np.array([(50.0, 30.0), (200.0, 300.0)]),
     )
-    win._load_shapes(shapes=[dog], replace=True)
+    win._commit_shapes(shapes=[dog])
     _install_mock_session(
         monkeypatch=monkeypatch,
         response_fn=lambda *, texts: _make_response(
@@ -1178,7 +1178,7 @@ def test_example_box_batch_skips_and_reports_like_a_query(
         Shape(label="dog", shape_type="rectangle", points=np.array(box, dtype=float))
         for box in ([(50, 30), (200, 300)], [(220, 40), (350, 290)])
     ]
-    win._load_shapes(shapes=dogs[:existing], replace=True)
+    win._commit_shapes(shapes=dogs[:existing])
     monkeypatch.setattr(
         win._label_dialog,
         "popup",

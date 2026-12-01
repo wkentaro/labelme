@@ -407,7 +407,7 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     label_list = win._docks.label_list
     label_dialog = win._label_dialog
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
-    save_revision = win._save_revision
+    revision = open_document(win).revision
 
     schedule_on_dialog(
         label_dialog=label_dialog,
@@ -416,7 +416,7 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     label_list.item_double_clicked.emit(label_list[0])
     qtbot.waitUntil(lambda: not label_dialog.isVisible(), timeout=3000)
 
-    assert win._save_revision == save_revision
+    assert open_document(win).revision == revision
     assert not win._actions.undo.isEnabled()
 
 

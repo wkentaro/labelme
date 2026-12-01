@@ -64,6 +64,15 @@ class ShapeDict(TypedDict):
     other_data: dict
 
 
+def shape_dicts_equal(*, a: ShapeDict, b: ShapeDict) -> bool:
+    mask_a, mask_b = a["mask"], b["mask"]
+    if {**a, "mask": None} != {**b, "mask": None}:
+        return False
+    if mask_a is None or mask_b is None:
+        return mask_a is mask_b
+    return np.array_equal(mask_a, mask_b)
+
+
 @dataclasses.dataclass(eq=False)
 class Shape:
     label: str | None = None

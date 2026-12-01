@@ -30,7 +30,6 @@ from .conftest import has_unsaved_changes
 
 def _set_flag_checked(*, win: MainWindow, name: str) -> None:
     flag_list = win._docks.flag_list
-    # blockSignals avoids mark_dirty; we test only the flag refresh.
     flag_list.blockSignals(True)  # noqa: FBT003 -- Qt setter takes the flag positionally
     try:
         for i in range(flag_list.count()):
@@ -442,9 +441,7 @@ def test_flags_setting_refreshes_flag_dock_live(
     # The flag dock reflects the edit immediately, without navigating images.
     assert win._config["flags"] == ["occluded", "truncated"]
     assert win._read_flag_dock_states() == {"occluded": False, "truncated": False}
-    assert not has_unsaved_changes(
-        win
-    )  # a settings-driven refresh must not dirty the image
+    assert not has_unsaved_changes(win)
 
     _set_flag_checked(win=win, name="occluded")
     flags_editor.setPlainText("occluded\ntruncated\nblurry")

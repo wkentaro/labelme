@@ -23,6 +23,7 @@ from ._model import Shape
 from ._model import ShapeDict
 from ._model import ShapeId
 from ._model import ShapeType
+from ._model import shape_dicts_equal
 from ._oriented_rectangle import get_rotation_handle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
 from ._oriented_rectangle import oriented_rectangle_center
@@ -58,4 +59,5 @@ __all__ = [
     "oriented_rectangle_arrow_points",
     "oriented_rectangle_center",
     "rotate",
+    "shape_dicts_equal",
 ]

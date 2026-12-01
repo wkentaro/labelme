@@ -9,6 +9,7 @@ from pytestqt.qtbot import QtBot
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import has_unsaved_changes
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -46,5 +47,7 @@ def test_save_labels_reports_filesystem_failure_without_crashing(
 
     assert saved is False
     assert errors_shown
+    assert has_unsaved_changes(win)
 
+    monkeypatch.setattr(win, "_can_continue", lambda: True)
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)

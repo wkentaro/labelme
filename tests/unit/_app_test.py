@@ -498,7 +498,7 @@ def test_default_window_geometry(
     )
 
 
-def test_saved_shapes_equal_ignores_visibility_but_not_saved_fields() -> None:
+def test_restore_shapes_hides_each_shape_matching_one_hidden_now() -> None:
     def make(
         *, mask: np.ndarray | None, visible: bool = True, locked: bool = False
     ) -> Shape:
@@ -512,14 +512,18 @@ def test_saved_shapes_equal_ignores_visibility_but_not_saved_fields() -> None:
         )
 
     mask = np.array([[True, False]])
-    assert _app._saved_shapes_equal(
-        a=[make(mask=mask)], b=[make(mask=mask.copy(), visible=False)]
+    restored = _app._restore_shapes(
+        shape_dicts=[
+            _app._shape_to_dict(shape=shape)
+            for shape in (
+                make(mask=mask),
+                make(mask=mask),
+                make(mask=mask, locked=True),
+                make(mask=np.array([[False, False]])),
+                make(mask=None),
+            )
+        ],
+        shown=[make(mask=mask.copy(), visible=False), make(mask=mask)],
     )
-    assert not _app._saved_shapes_equal(
-        a=[make(mask=mask)], b=[make(mask=np.array([[False, False]]))]
-    )
-    assert not _app._saved_shapes_equal(a=[make(mask=mask)], b=[make(mask=None)])
-    assert not _app._saved_shapes_equal(
-        a=[make(mask=mask)], b=[make(mask=mask, locked=True)]
-    )
-    assert not _app._saved_shapes_equal(a=[make(mask=mask)], b=[])
+
+    assert [shape.visible for shape in restored] == [False, True, True, True, True]

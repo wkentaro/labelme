@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import collections
 import json
 import statistics
 import tempfile
@@ -52,7 +51,10 @@ def main() -> None:
         with patch.object(QtCore, "QSettings", return_value=settings):
             win = MainWindow(
                 config_file=config,
-                config_overrides={"auto_save": False},
+                config_overrides={
+                    "auto_save": False,
+                    "canvas": {"num_backups": args.samples + 2},
+                },
                 file_or_dir=str(root / "image.png"),
                 output_dir=str(root),
             )
@@ -60,7 +62,7 @@ def main() -> None:
         canvas._render_cache = ShapeRenderCache(max_bytes=args.cache_bytes)
         theta = np.linspace(0, 2 * np.pi, args.vertices, endpoint=False)
         points = np.column_stack((50 + 40 * np.cos(theta), 50 + 40 * np.sin(theta)))
-        win._load_shapes(
+        win._commit_shapes(
             shapes=[
                 Shape(
                     label=f"object-{i % args.labels}",
@@ -69,18 +71,15 @@ def main() -> None:
                 )
                 for i in range(args.shapes)
             ],
-            replace=True,
         )
         canvas.setParent(None)
         canvas.setFixedSize(1000, 1000)
         canvas.scale = 1
         canvas.show()
         app.processEvents()
-        win._history = collections.deque(maxlen=args.samples + 2)
-        win._record_shapes(shapes=canvas.shapes)
         for _ in range(args.samples):
             canvas.shapes[0].points[0, 0] += 1
-            win._record_shapes(shapes=canvas.shapes)
+            win._apply_shapes(shapes=canvas.shapes)
         canvas.update()
         app.processEvents()
         timings = []

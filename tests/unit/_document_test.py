@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+import dataclasses
+
+import numpy as np
 import pytest
 
+from labelme._core._annotation_file import Annotation
+from labelme._core._document import Document
 from labelme._core._document import History
+from labelme._core._shape import ShapeDict
 
 
 def test_history_starts_at_its_value_with_nothing_to_undo() -> None:
@@ -64,3 +70,119 @@ def test_history_restart_drops_the_undo_steps_under_a_new_revision() -> None:
 def test_history_undo_without_a_step_raises() -> None:
     with pytest.raises(ValueError, match="nothing to undo"):
         History.start(value="loaded", depth=10).undo()
+
+
+def _shape_dict(*, x: float = 0.0, mask: np.ndarray | None = None) -> ShapeDict:
+    return ShapeDict(
+        label="cat",
+        points=[[x, 0.0], [x + 1.0, 1.0]],
+        shape_type="rectangle" if mask is None else "mask",
+        flags={},
+        description="",
+        group_id=None,
+        mask=mask,
+        locked=False,
+        other_data={},
+    )
+
+
+def _loaded(*shapes: ShapeDict) -> Document:
+    history = History.start(
+        value=Annotation(
+            image_path="a.jpg",
+            image_data=b"",
+            shapes=list(shapes),
+            flags={"blurry": False},
+            other_data={},
+        ),
+        depth=10,
+    )
+    return Document(
+        image_path="a.jpg",
+        annotation_file_path="a.json",
+        history=history,
+        clean_revision=history.revision,
+    )
+
+
+def _edited(*, document: Document, x: float) -> Document:
+    return document.apply(
+        annotation=dataclasses.replace(document.annotation, shapes=[_shape_dict(x=x)])
+    )
+
+
+def test_document_opens_clean() -> None:
+    assert not _loaded(_shape_dict()).has_unsaved_changes()
+
+
+def test_document_undo_to_the_clean_revision_is_clean() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    assert edited.has_unsaved_changes()
+    assert not edited.undo().has_unsaved_changes()
+
+
+def test_document_edited_back_to_the_saved_content_stays_unsaved() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    document = _edited(document=edited, x=0.0)
+
+    assert document.has_unsaved_changes()
+
+
+def test_document_writing_is_unsaved_until_the_write_succeeds() -> None:
+    loaded = _loaded(_shape_dict())
+
+    writing = loaded.mark_writing()
+
+    assert writing.has_unsaved_changes()
+    assert not writing.mark_written(revision=loaded.revision).has_unsaved_changes()
+
+
+def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
+    writing = _edited(document=_loaded(_shape_dict()), x=5.0).mark_writing()
+    written_revision = writing.revision
+
+    document = _edited(document=writing, x=9.0).mark_written(revision=written_revision)
+
+    assert document.has_unsaved_changes()
+    assert not document.undo().has_unsaved_changes()
+
+
+def test_document_discard_is_clean_and_undo_past_it_is_unsaved() -> None:
+    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).mark_clean()
+
+    assert not discarded.has_unsaved_changes()
+    assert discarded.undo().has_unsaved_changes()
+
+
+def test_document_restart_is_clean_with_nothing_to_undo() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    restarted = edited.restart(
+        annotation=dataclasses.replace(edited.annotation, shapes=[])
+    )
+
+    assert restarted.annotation.shapes == []
+    assert not restarted.has_unsaved_changes()
+    assert not restarted.can_undo()
+
+
+def test_document_skips_identical_shapes_including_masks() -> None:
+    mask = np.array([[True, False]])
+    document = _loaded(_shape_dict(), _shape_dict(mask=mask))
+
+    same = document.apply(
+        annotation=dataclasses.replace(
+            document.annotation, shapes=[_shape_dict(), _shape_dict(mask=mask.copy())]
+        )
+    )
+    edited = document.apply(
+        annotation=dataclasses.replace(
+            document.annotation, shapes=[_shape_dict(), _shape_dict(mask=~mask)]
+        )
+    )
+
+    assert not same.can_undo()
+    assert not same.has_unsaved_changes()
+    assert edited.can_undo()
+    assert edited.has_unsaved_changes()

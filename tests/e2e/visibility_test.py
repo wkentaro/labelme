@@ -7,14 +7,12 @@ import pytest
 from PySide6.QtCore import QPoint
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
-from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
 from .conftest import image_to_widget_pos
 from .conftest import move_held_mouse
@@ -71,8 +69,6 @@ def test_toggle_all_shapes_flips_a_selected_group_once(
     assert all(item.checkState() == Qt.CheckState.Unchecked for item in label_list)
     # The view repaints a checkbox only when the model reports the change.
     assert sorted(repainted_rows) == list(range(len(label_list)))
-    annotated_win.undo_shape_edit()
-    assert all(shape.visible for shape in canvas.shapes)
 
 
 def test_toggle_individual_shape(
@@ -131,7 +127,7 @@ def test_visibility_preserved_when_undoing_unrelated_edit(
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
 
-def test_undo_recovers_accidental_hide(
+def test_hiding_a_shape_is_not_an_undo_step(
     *,
     qtbot: QtBot,
     annotated_win: MainWindow,
@@ -145,71 +141,62 @@ def test_undo_recovers_accidental_hide(
 
     label_list[hidden_index].setCheckState(Qt.CheckState.Unchecked)
     assert not canvas.shapes[hidden_index].visible
-    assert annotated_win._actions.undo.isEnabled()
+    assert not annotated_win._actions.undo.isEnabled()
 
-    annotated_win._actions.undo.trigger()
+    annotated_win.undo_shape_edit()
 
     assert len(canvas.shapes) == 5
-    for i, shape in enumerate(canvas.shapes):
-        assert shape.visible
-        assert label_list[i].checkState() == Qt.CheckState.Checked
+    assert not canvas.shapes[hidden_index].visible
+    assert label_list[hidden_index].checkState() == Qt.CheckState.Unchecked
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
 
-def test_undoing_a_hide_leaves_the_file_unmodified(
+def test_hiding_a_shape_leaves_the_image_clean(
     *,
     qtbot: QtBot,
     main_win: MainWinFactory,
     data_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     win = main_win(
         file_or_dir=str(data_path / "annotated/2011_000003.json"),
         config_overrides={"auto_save": False},
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    # A failure leaves unsaved changes; skip the prompt when the window closes.
-    monkeypatch.setattr(win, "_can_continue", lambda: True)
 
     win._docks.label_list[1].setCheckState(Qt.CheckState.Unchecked)
-    win._actions.undo.trigger()
 
-    assert win._canvas_widgets.canvas.shapes[1].visible
-    # Visibility is not saved, so undoing a hide changes nothing on disk.
+    assert not win._canvas_widgets.canvas.shapes[1].visible
     assert not has_unsaved_changes(win)
 
 
-def test_undo_after_an_edit_undoes_the_later_hide(
+def test_undo_after_an_edit_and_a_hide_undoes_the_edit(
     *,
     qtbot: QtBot,
     main_win: MainWinFactory,
     data_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     win = main_win(
         file_or_dir=str(data_path / "annotated/2011_000003.json"),
         config_overrides={"auto_save": False},
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    answer_unsaved_changes_prompt(
-        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
-    )
     canvas = win._canvas_widgets.canvas
     label_list = win._docks.label_list
+    loaded_points = canvas.shapes[0].points.copy()
     nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
-    nudged_points = canvas.shapes[0].points.copy()
     label_list[1].setCheckState(Qt.CheckState.Unchecked)
     assert not canvas.shapes[1].visible
 
     win._actions.undo.trigger()
 
-    assert label_list[1].checkState() == Qt.CheckState.Checked
-    assert np.array_equal(canvas.shapes[0].points, nudged_points)
-    assert has_unsaved_changes(win)
+    assert label_list[1].checkState() == Qt.CheckState.Unchecked
+    assert not canvas.shapes[1].visible
+    assert np.array_equal(canvas.shapes[0].points, loaded_points)
+    assert not has_unsaved_changes(win)
 
 
-def test_undo_after_hiding_mid_drag_undoes_the_drag_and_the_hide(
+def test_undo_after_hiding_mid_drag_undoes_only_the_drag(
     *,
     qtbot: QtBot,
     main_win: MainWinFactory,
@@ -239,7 +226,7 @@ def test_undo_after_hiding_mid_drag_undoes_the_drag_and_the_hide(
 
     win._actions.undo.trigger()
 
-    assert all(shape.visible for shape in canvas.shapes)
+    assert not any(shape.visible for shape in canvas.shapes[1:])
     assert np.array_equal(canvas.shapes[0].points, loaded_points)
     assert not has_unsaved_changes(win)
     assert not win._actions.undo.isEnabled()
@@ -273,12 +260,6 @@ def test_multi_select_toggle_propagates(
         else:
             assert canvas.shapes[i].visible
             assert label_list[i].checkState() == Qt.CheckState.Checked
-
-    annotated_win._actions.undo.trigger()
-
-    for i in range(len(canvas.shapes)):
-        assert canvas.shapes[i].visible
-        assert label_list[i].checkState() == Qt.CheckState.Checked
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -378,7 +359,5 @@ def test_recoloring_a_mixed_selection_keeps_each_visibility(
     annotated_win._refresh_shape_colors()
 
     assert [shape.visible for shape in canvas.shapes[:2]] == [True, False]
-    annotated_win.undo_shape_edit()
-    assert canvas.shapes[1].visible
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
