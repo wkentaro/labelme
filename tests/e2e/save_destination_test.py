@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import shutil
 from pathlib import Path
 from typing import Final
@@ -11,7 +12,7 @@ from pytestqt.qtbot import QtBot
 
 import labelme._core._label_path
 from labelme._app import MainWindow
-from labelme._app import _SaveTarget
+from labelme._core._save_state import SaveTarget
 
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
@@ -125,7 +126,10 @@ def test_save_keeps_the_save_as_destination(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     _move_first_shape(qtbot=qtbot, win=win)
     # Save As records its choice here before writing; a failed write leaves it.
-    win._save_target = _SaveTarget(path=str(chosen), overwrite_confirmed=True)
+    win._save_state = dataclasses.replace(
+        win._save_state,
+        target=SaveTarget(path=str(chosen), overwrite_confirmed=True),
+    )
 
     win._save_annotation_file(save_as=False)
 

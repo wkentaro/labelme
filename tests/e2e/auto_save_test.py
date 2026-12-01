@@ -460,7 +460,7 @@ def test_auto_save_keeps_a_file_replaced_with_another_images_annotations(
     label_path.write_text(replaced)
 
     qtbot.keyClick(win._canvas_widgets.canvas, Qt.Key.Key_Right)
-    qtbot.waitUntil(lambda: win._failed_save_path is not None)
+    qtbot.waitUntil(lambda: win._status_bar.save.text() == "Save failed")
 
     assert "another Image" in win._status_bar.save.toolTip()
     assert label_path.read_text() == replaced

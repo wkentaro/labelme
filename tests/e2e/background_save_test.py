@@ -18,8 +18,8 @@ import labelme._app
 import labelme._core._save_request
 import labelme._save_writer
 from labelme._app import MainWindow
-from labelme._app import _SaveTarget
 from labelme._core._save_request import SaveRequest
+from labelme._core._save_state import SaveTarget
 from labelme._core._shape import Shape
 
 from .conftest import MainWinFactory
@@ -431,7 +431,7 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     if action == "cancel_save_as":
         assert raw_win._save_writer.is_busy
         assert has_unsaved_changes(raw_win)
-        assert raw_win._save_target == _SaveTarget(
+        assert raw_win._save_state.target == SaveTarget(
             path=str(old_path), overwrite_confirmed=False
         )
         qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
@@ -448,7 +448,7 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     assert json.loads(destination.read_text())["shapes"][0]["points"][0][0] == 3
     if action == "save_as":
         assert json.loads(old_path.read_text())["shapes"][0]["points"][0][0] == 1
-        assert raw_win._save_target == _SaveTarget(
+        assert raw_win._save_state.target == SaveTarget(
             path=str(new_path), overwrite_confirmed=True
         )
     else:
