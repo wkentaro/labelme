@@ -4492,8 +4492,6 @@ class MainWindow(QtWidgets.QMainWindow):
         return label_path is not None and Path(label_path).exists()
 
     def _own_label_file_path(self) -> str | None:
-        # Unlike current_label_file_path, never a destination that may hold
-        # another Image's Annotation File.
         document = self._document
         assert document is not None
         return document.annotation_file_path or _label_path.find_label_path(
@@ -4552,7 +4550,6 @@ class MainWindow(QtWidgets.QMainWindow):
             message = self.tr(
                 "The selected image file could not be opened: {path}"
             ).format(path=path)
-        # read_label_file wraps the error when the label refers to the image.
         too_large = exc.__cause__ if isinstance(exc, LabelFileReadError) else exc
         if isinstance(too_large, ImageTooLargeError):
             extra = _make_raster_side_message(
