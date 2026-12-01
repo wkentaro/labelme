@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Final
 
@@ -9,7 +10,9 @@ from pytestqt.qtbot import QtBot
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -51,3 +54,36 @@ def test_save_labels_reports_filesystem_failure_without_crashing(
 
     monkeypatch.setattr(win, "_can_continue", lambda: True)
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_undo_after_a_failed_save_to_the_opened_file_is_clean(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    loaded = label_file.read_bytes()
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *_a, **_k: QMessageBox.StandardButton.Ok
+    )
+    nudge_shape_right(qtbot=qtbot, win=win)
+    folder_mode = label_file.parent.stat().st_mode
+    label_file.parent.chmod(0o555)
+    try:
+        win._actions.save.trigger()
+    finally:
+        label_file.parent.chmod(folder_mode)
+    assert label_file.read_bytes() == loaded
+    assert has_unsaved_changes(win)
+
+    win._actions.undo.trigger()
+
+    assert not has_unsaved_changes(win)

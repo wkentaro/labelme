@@ -2824,7 +2824,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._document = self._document.prepare_save(path=label_path)
         try:
             request = self._capture_save_request(label_path=label_path)
-            self._document = self._document.mark_writing()
             _save_request.write_save_request(request=request)
         except (AnnotationFileError, OSError, ValueError) as e:
             self._show_save_failure(label_path=label_path, error=e)
