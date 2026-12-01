@@ -1031,6 +1031,60 @@ def test_right_click_held_through_an_arrow_key_nudge_opens_shape_context_menu(
     assert opened == ["shape"]
 
 
+def test_delete_point_after_an_arrow_key_nudge_keeps_the_nudge(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    shape = canvas.shapes[_SHAPE_INDEX]
+    points_before = shape.points.copy()
+    canvas.select_shapes(shapes=[shape])
+    hover_widget_pos(
+        qtbot=qtbot,
+        canvas=canvas,
+        pos=image_to_widget_pos(canvas=canvas, image_pos=QPointF(*points_before[1])),
+    )
+    assert canvas._hover.vertex == 1
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    nudged_points = current_shape(canvas=canvas, shape=shape).points.copy()
+    delete_point = next(
+        action
+        for action in canvas.shape_context_menu.actions()
+        if action.text() == annotated_win.tr("Delete Selected Point")
+    )
+    delete_point.trigger()
+
+    assert not np.array_equal(nudged_points, points_before)
+    np.testing.assert_array_equal(
+        current_shape(canvas=canvas, shape=shape).points,
+        np.delete(nudged_points, 1, axis=0),
+    )
+
+
+def test_an_edit_shares_unchanged_shapes_with_the_previous_history_entry(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    moved = canvas.shapes[_SHAPE_INDEX]
+    canvas.select_shapes(shapes=[moved])
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+
+    assert annotated_win._document is not None
+    (_, before), (_, after) = annotated_win._document.history.entries[-2:]
+    unchanged = [
+        (a, b)
+        for a, b in zip(before.shapes, after.shapes, strict=True)
+        if a.id != moved.id
+    ]
+    assert len(unchanged) == len(canvas.shapes) - 1
+    assert all(b is a for a, b in unchanged)
+
+
 def test_double_click_on_shape_edits_label(
     *,
     qtbot: QtBot,
