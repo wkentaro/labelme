@@ -164,6 +164,19 @@ def test_document_saving_to_its_file_keeps_undo_to_the_opened_revision_clean() -
     assert not document.undo().has_unsaved_changes()
 
 
+def test_document_added_flags_reach_every_revision_without_unsaved_changes() -> None:
+    loaded = _loaded(_shape_dict())
+    edited = _edited(document=loaded, x=5.0)
+
+    document = edited.add_flags(keys=["blurry", "occluded"])
+
+    assert document.annotation.flags == {"blurry": False, "occluded": False}
+    assert document.revision == edited.revision
+    undone = document.undo()
+    assert undone.annotation.flags == {"blurry": False, "occluded": False}
+    assert not undone.has_unsaved_changes()
+
+
 def test_document_discard_is_clean_and_undo_past_it_is_unsaved() -> None:
     discarded = _edited(document=_loaded(_shape_dict()), x=5.0).mark_clean()
 

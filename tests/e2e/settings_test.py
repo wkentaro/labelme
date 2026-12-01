@@ -26,6 +26,8 @@ from labelme._widgets._settings_dialog import _PlainTextEdit
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import has_unsaved_changes
+from .conftest import open_document
+from .conftest import show_window_and_wait_for_imagedata
 
 
 def _set_flag_checked(*, win: MainWindow, name: str) -> None:
@@ -470,6 +472,25 @@ def test_flags_setting_refreshes_flag_dock_live(
     assert not has_unsaved_changes(win)
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+def test_a_flag_added_in_settings_joins_the_open_annotation(
+    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path, tmp_path: Path
+) -> None:
+    config_file = tmp_path / "labelmerc.yaml"
+    config_file.write_text("auto_save: false\nflags: [occluded]\n")
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_file=config_file)
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    flags_editor = _open_settings_dialog(win=win)._editors[("flags",)]
+    assert isinstance(flags_editor, _PlainTextEdit)
+
+    flags_editor.setPlainText("occluded\nblurry")
+    flags_editor.commit()
+
+    assert not has_unsaved_changes(win)
+    assert open_document(win).annotation.flags == win._read_flag_dock_states()
+    assert win._read_flag_dock_states() == {"occluded": False, "blurry": False}
 
 
 def test_clearing_labels_is_rejected_when_validate_label_is_exact(

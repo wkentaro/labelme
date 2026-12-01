@@ -2227,10 +2227,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 replace=True,
             )
         if annotation.flags != before.flags:
-            self._load_flags(
-                flags=self._current_image_flags(flags=annotation.flags),
-                widget=self._docks.flag_list,
-            )
+            self._load_flags(flags=annotation.flags, widget=self._docks.flag_list)
         self._on_revision_changed()
 
     def tutorial(self) -> None:
@@ -2719,10 +2716,6 @@ class MainWindow(QtWidgets.QMainWindow):
             for key in dict.fromkeys([*(self._config["flags"] or []), *flags])
         }
 
-    def _current_image_flags(self, *, flags: dict[str, bool]) -> dict[str, bool]:
-        dock_keys = dict.fromkeys(self._read_flag_dock_states(), False)
-        return self._image_flags(flags=dock_keys | flags)
-
     def _on_image_flag_changed(self) -> None:
         if self._document is None:
             return
@@ -2767,7 +2760,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 ),
                 image_data=annotation.image_data,
                 shapes=annotation.shapes,
-                flags=self._current_image_flags(flags=annotation.flags),
+                flags=self._image_flags(flags=annotation.flags),
                 other_data=copy.deepcopy(annotation.other_data),
             ),
             image_height=self._image.height(),
@@ -4285,9 +4278,13 @@ class MainWindow(QtWidgets.QMainWindow):
             # keep every flag already in the dock with its checked state. Like the
             # label docks, a flag removed from the config lingers until the next
             # image load, so the edit never drops a flag the current image carries.
-            self._load_flags(
-                flags=self._read_flag_dock_states(), widget=self._docks.flag_list
-            )
+            flags = self._read_flag_dock_states()
+            if self._document is not None:
+                self._document = self._document.add_flags(
+                    keys=self._config["flags"] or []
+                )
+                flags = self._document.annotation.flags
+            self._load_flags(flags=flags, widget=self._docks.flag_list)
         elif key_path in (
             ("sort_labels",),
             ("show_label_text_field",),

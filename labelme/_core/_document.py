@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import NewType
 
@@ -48,6 +50,14 @@ class History[T]:
         if not self.can_undo():
             raise ValueError("nothing to undo")
         return dataclasses.replace(self, entries=self.entries[:-1])
+
+    def map(self, *, transform: Callable[[T], T]) -> History[T]:
+        return dataclasses.replace(
+            self,
+            entries=tuple(
+                (revision, transform(value)) for revision, value in self.entries
+            ),
+        )
 
     def restart(self, *, value: T) -> History[T]:
         return dataclasses.replace(
@@ -106,6 +116,17 @@ class Document:
         return dataclasses.replace(
             self, history=self.history.restart(value=annotation)
         ).mark_clean()
+
+    def add_flags(self, *, keys: Iterable[str]) -> Document:
+        added = dict.fromkeys(keys, False)
+        return dataclasses.replace(
+            self,
+            history=self.history.map(
+                transform=lambda annotation: dataclasses.replace(
+                    annotation, flags=added | annotation.flags
+                )
+            ),
+        )
 
     def prepare_save(self, *, path: str) -> Document:
         if path == self.annotation_file_path:
