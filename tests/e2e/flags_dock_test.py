@@ -2,12 +2,18 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
+from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -132,3 +138,32 @@ def test_flags_dock_preference_survives_minimizing(
     win.show()
     qtbot.waitExposed(win)
     assert win._docks.flag_dock.isVisible()
+
+
+def test_undo_skips_an_image_flag_toggle(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win: MainWindow = main_win(
+        file_or_dir=str(data_path / "annotated" / "2011_000003.json"),
+        config_overrides=dict(auto_save=False, flags=["blurry"]),
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    canvas = win._canvas_widgets.canvas
+    loaded_points = canvas.shapes[0].points.copy()
+    flag = win._docks.flag_list.item(0)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    assert not np.array_equal(canvas.shapes[0].points, loaded_points)
+    flag.setCheckState(Qt.CheckState.Checked)
+
+    win._actions.undo.trigger()
+
+    assert flag.checkState() == Qt.CheckState.Checked
+    assert np.array_equal(canvas.shapes[0].points, loaded_points)
+    assert has_unsaved_changes(win)

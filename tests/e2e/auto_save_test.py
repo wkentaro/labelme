@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Final
 
+import numpy as np
 import pytest
 from PySide6 import QtCore
 from PySide6.QtCore import QPointF
@@ -21,6 +22,8 @@ from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
+from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -463,3 +466,35 @@ def test_auto_save_keeps_a_file_replaced_with_another_images_annotations(
     assert "another Image" in win._status_bar.save.toolTip()
     assert label_path.read_text() == replaced
     win.mark_clean()
+
+
+def test_auto_save_keeps_an_edit_in_its_own_image_file_across_navigation(
+    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
+) -> None:
+    folder = data_path / "annotated"
+    edited_file = folder / "2011_000003.json"
+    next_file = folder / "2011_000006.json"
+    next_file_text = next_file.read_text()
+    win = main_win(file_or_dir=str(folder), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    assert open_document(win).image_path == str(folder / "2011_000003.jpg")
+    canvas = win._canvas_widgets.canvas
+    loaded_points = canvas.shapes[0].points.copy()
+
+    nudge_shape_right(qtbot=qtbot, win=win)
+    edited_points = canvas.shapes[0].points.copy()
+    assert not np.allclose(edited_points, loaded_points)
+    win._actions.open_next_img.trigger()
+    qtbot.waitUntil(
+        lambda: open_document(win).image_path == str(folder / "2011_000006.jpg")
+    )
+    win._actions.open_prev_img.trigger()
+    qtbot.waitUntil(
+        lambda: open_document(win).image_path == str(folder / "2011_000003.jpg")
+    )
+
+    saved_points = json.loads(edited_file.read_text())["shapes"][0]["points"]
+    assert np.allclose(saved_points, edited_points)
+    assert np.allclose(canvas.shapes[0].points, edited_points)
+    assert next_file.read_text() == next_file_text
+    assert not has_unsaved_changes(win)

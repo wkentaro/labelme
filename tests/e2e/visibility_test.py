@@ -2,15 +2,20 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QPoint
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
+from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -170,8 +175,36 @@ def test_undoing_a_hide_leaves_the_file_unmodified(
 
     assert win._canvas_widgets.canvas.shapes[1].visible
     # Visibility is not saved, so undoing a hide changes nothing on disk.
-    assert not win._is_changed
-    assert not win._actions.save.isEnabled()
+    assert not has_unsaved_changes(win)
+
+
+def test_undo_after_an_edit_undoes_the_later_hide(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={"auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    nudged_points = canvas.shapes[0].points.copy()
+    label_list[1].setCheckState(Qt.CheckState.Unchecked)
+    assert not canvas.shapes[1].visible
+
+    win._actions.undo.trigger()
+
+    assert label_list[1].checkState() == Qt.CheckState.Checked
+    assert np.array_equal(canvas.shapes[0].points, nudged_points)
+    assert has_unsaved_changes(win)
 
 
 def test_multi_select_toggle_propagates(
