@@ -259,3 +259,45 @@ def test_status_bar_after_a_retry_outrun_by_an_edit_drops_the_resolved_failure(
     assert not win._can_continue()
     assert len(prompts) == 1
 
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_save_after_a_failed_save_as_and_an_edit_writes_the_chosen_file(
+    *,
+    raw_win: MainWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw_win._actions.save_auto.setChecked(False)
+    read_only = tmp_path / "read-only"
+    read_only.mkdir()
+    destination = read_only / "chosen.json"
+    dialogs: list[str] = []
+
+    def choose(**kwargs: str) -> tuple[str, str]:
+        dialogs.append(kwargs["dir"])
+        return str(destination), ""
+
+    monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", choose)
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "critical",
+        lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Ok,
+    )
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+
+    _edit(win=raw_win, x=1)
+    read_only.chmod(0o555)
+    try:
+        raw_win._actions.save_as.trigger()
+    finally:
+        read_only.chmod(0o755)
+    assert _status(win=raw_win)[0] == "Save failed"
+
+    _edit(win=raw_win, x=2)
+    raw_win._actions.save.trigger()
+    assert _status(win=raw_win) == ("Saved", str(destination), False)
+    assert len(dialogs) == 1
+    assert destination.exists()
+    assert not (tmp_path / "2011_000003.json").exists()
