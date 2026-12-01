@@ -571,3 +571,51 @@ def test_undo_to_a_write_that_succeeded_before_a_queued_one_failed_is_clean(
 
     assert not has_unsaved_changes(win)
     assert win._status_bar.save.text() == ""
+
+
+@pytest.mark.parametrize("undo_while_writing", [True, False])
+def test_undo_after_delete_file_with_failing_writes_shows_save_failed(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    undo_while_writing: bool,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "_confirm_deletion", lambda **_kwargs: True)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+    win._actions.delete_file.trigger()
+    assert not label_file.exists()
+    release = threading.Event()
+    if not undo_while_writing:
+        release.set()
+    attempts: list[str] = []
+
+    def write(*, request: SaveRequest) -> None:
+        attempts.append(request.filename)
+        if len(attempts) == 1:
+            assert release.wait(5), "test did not release the writer"
+        raise PermissionError("read-only output")
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    _edit(win=win, x=10)
+    if undo_while_writing:
+        qtbot.waitUntil(lambda: len(attempts) == 1)
+    else:
+        qtbot.waitUntil(lambda: win._status_bar.save.text() == "Save failed")
+
+    win._actions.undo.trigger()
+    release.set()
+
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert attempts == [str(label_file), str(label_file)]
+    assert not label_file.exists()
+    assert win._status_bar.save.text() == "Save failed"
+    assert win._status_bar.retry.isVisible()
+    assert has_unsaved_changes(win)
+    assert not win._actions.delete_file.isEnabled()
