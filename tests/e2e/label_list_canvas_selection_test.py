@@ -4,12 +4,14 @@ from pathlib import Path
 from typing import Final
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core._shape import Shape
 from labelme._core._shape import ShapeId
 from labelme._widgets._canvas import Canvas
 
@@ -449,3 +451,48 @@ def test_edit_label_records_the_new_label_and_repaints(
     assert canvas.shapes[0].label == "zebra"
     assert "zebra" in label_dialog.label_history
     update.assert_called()
+
+
+@pytest.mark.parametrize("fit_selection", [False, True])
+def test_deleting_from_a_selection_keeps_the_label_list_scroll(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    fit_selection: bool,
+) -> None:
+    win = annotated_win
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    scroll_bar = label_list.verticalScrollBar()
+    win._commit_shapes(
+        shapes=[
+            *canvas.shapes,
+            *(
+                Shape(
+                    label=f"extra{i}",
+                    shape_type="rectangle",
+                    points=np.array([[i, 0], [i + 5, 5]], dtype=float),
+                )
+                for i in range(60)
+            ),
+        ]
+    )
+    deleted_id, kept_id = canvas.shapes[0].id, canvas.shapes[-1].id
+    canvas.select_shapes(shapes=[canvas.shapes[-1]])
+    win._actions.lock.trigger()
+    win.set_fit_selection_mode(fit_selection)
+    canvas.select_shapes(
+        shapes=[s for s in canvas.shapes if s.id in (kept_id, deleted_id)]
+    )
+    qtbot.waitUntil(lambda: scroll_bar.maximum() > 1)
+    scroll_bar.setValue(1)
+    monkeypatch.setattr(win, "_confirm_deletion", lambda *_args, **_kwargs: True)
+
+    win._actions.delete.trigger()
+
+    assert [s.id for s in canvas.selected_shapes] == [kept_id]
+    assert [item.text() for item in label_list.selected_items()] == ["extra59"]
+    assert win._actions.copy.isEnabled()
+    assert not win._actions.edit.isEnabled()
+    assert scroll_bar.value() == 1

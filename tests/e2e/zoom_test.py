@@ -1006,6 +1006,33 @@ def test_fit_selection_keeps_view_after_deleting_the_selection(
     assert canvas.scale == scale
 
 
+def test_fit_selection_fits_the_locked_shape_left_by_a_delete_with_right_held(
+    *, qtbot: QtBot, _win: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canvas = _win._canvas_widgets.canvas
+    monkeypatch.setattr(canvas.canvas_context_menu, "exec", lambda *_args: None)
+    monkeypatch.setattr(_win, "_confirm_deletion", lambda *_args, **_kwargs: True)
+    locked_id, deleted_id = canvas.shapes[0].id, canvas.shapes[1].id
+    canvas.select_shapes(shapes=[canvas.shapes[0]])
+    _win._actions.lock.trigger()
+    _win.set_fit_selection_mode(True)
+    canvas.select_shapes(
+        shapes=[s for s in canvas.shapes if s.id in (locked_id, deleted_id)]
+    )
+    _wait_for_fit_selection(qtbot=qtbot, win=_win)
+    scale = canvas.scale
+    blank = image_to_widget_pos(canvas=canvas, image_pos=QPointF(1, 1))
+    qtbot.mouseMove(canvas, pos=blank)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.RightButton, pos=blank)
+    _win._actions.delete.trigger()
+    qtbot.mouseRelease(canvas, Qt.MouseButton.RightButton, pos=blank)
+
+    assert [s.id for s in canvas.selected_shapes] == [locked_id]
+    _wait_for_fit_selection(qtbot=qtbot, win=_win)
+    assert canvas.scale > scale
+
+
 def test_manual_zoom_leaves_fit_selection(*, _win: MainWindow) -> None:
     canvas = _win._canvas_widgets.canvas
     _win.set_fit_selection_mode(True)
