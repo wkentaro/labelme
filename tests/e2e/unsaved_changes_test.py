@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -114,3 +115,48 @@ def test_discarding_for_an_empty_folder_keeps_the_edits_shown_without_unsaved_ch
     _close(qtbot=qtbot, win=win)
     assert len(prompts) == 1
     assert not (tmp_path / "output/2011_000003.json").exists()
+
+
+def test_undo_back_to_the_opened_annotation_with_configured_flags_is_clean(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={
+            "auto_save": False,
+            "flags": ["blurry"],
+            "label_flags": {".*": ["occluded"]},
+        },
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    nudge_shape_right(qtbot=qtbot, win=win)
+    assert has_unsaved_changes(win)
+
+    win._actions.undo.trigger()
+
+    assert not has_unsaved_changes(win)
+
+
+def test_saving_an_opened_annotation_writes_configured_label_flags(
+    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(
+        file_or_dir=str(label_file),
+        config_overrides={"auto_save": False, "label_flags": {".*": ["occluded"]}},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    nudge_shape_right(qtbot=qtbot, win=win)
+
+    win._actions.save.trigger()
+
+    saved = json.loads(label_file.read_text())
+    assert all(shape["flags"] == {"occluded": False} for shape in saved["shapes"])
+    assert not has_unsaved_changes(win)
