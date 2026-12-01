@@ -301,3 +301,43 @@ def test_close_asks_after_a_failed_retry_of_an_undone_edit(
     assert win._status_bar.retry.isVisible()
     assert not win._can_continue()
     assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_delete_file_after_a_failed_rewrite_of_a_save_as_target_removes_it(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    custom = label_file.with_name("custom.json")
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "prompt_save_file_path", lambda: str(custom))
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *_a, **_k: QMessageBox.StandardButton.Ok
+    )
+    win._actions.save_as.trigger()
+    assert custom.exists()
+    nudge_shape_right(qtbot=qtbot, win=win)
+    folder_mode = label_file.parent.stat().st_mode
+    label_file.parent.chmod(0o555)
+    try:
+        win._actions.save.trigger()
+    finally:
+        label_file.parent.chmod(folder_mode)
+    assert win._status_bar.save.text() == "Save failed"
+    messages: list[str] = []
+
+    def confirm(*, message: str) -> bool:
+        messages.append(message)
+        return True
+
+    monkeypatch.setattr(win, "_confirm_deletion", confirm)
+    win._actions.delete_file.trigger()
+
+    assert messages == ['Delete "custom.json"? You can\'t undo this.']
+    assert not custom.exists()
+    assert label_file.exists()
