@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 import threading
 from collections.abc import Iterator
@@ -710,3 +711,120 @@ def test_writes_failing_after_the_file_is_removed_elsewhere_show_save_failed(
     assert has_unsaved_changes(win)
     assert not win._can_continue()
     assert len(prompts) == 1
+
+
+def _open_copy_with_output_folder(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[MainWindow, Path, Path]:
+    source = data_path / "annotated/source-custom.json"
+    shutil.copy(data_path / "annotated/2011_000003.json", source)
+    output = tmp_path / "output"
+    output.mkdir()
+    win = main_win(
+        file_or_dir=str(source),
+        output_dir=output,
+        config_overrides={"auto_save": True},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+    return win, source, output / "2011_000003.json"
+
+
+def test_delete_file_removes_the_file_its_confirmation_names(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win, source, copy = _open_copy_with_output_folder(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.set()
+        assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    qtbot.waitUntil(entered.is_set)
+    win._actions.save_auto.setChecked(False)
+    win._actions.undo.trigger()
+    messages: list[str] = []
+
+    def confirm(*, message: str) -> bool:
+        messages.append(message)
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+        return True
+
+    monkeypatch.setattr(win, "_confirm_deletion", confirm)
+    QtCore.QTimer.singleShot(50, release.set)
+    win._actions.delete_file.trigger()
+
+    assert messages == [f'Delete "{copy.name}"? You can\'t undo this.']
+    assert not copy.exists()
+    assert source.exists()
+
+
+def test_delete_file_after_a_queued_save_fails_removes_the_file_written_before(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win, source, copy = _open_copy_with_output_folder(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+    release = threading.Event()
+    entered: list[int] = []
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.append(len(entered))
+        if entered == [0]:
+            assert release.wait(5), "test did not release the writer"
+            original(request=request)
+            return
+        raise PermissionError("read-only output")
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    qtbot.waitUntil(lambda: entered == [0])
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    release.set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert win._status_bar.save.text() == "Save failed"
+    messages: list[str] = []
+
+    def confirm(*, message: str) -> bool:
+        messages.append(message)
+        return True
+
+    monkeypatch.setattr(win, "_confirm_deletion", confirm)
+    win._actions.delete_file.trigger()
+
+    assert messages == [f'Delete "{copy.name}"? You can\'t undo this.']
+    assert not copy.exists()
+    assert source.exists()
