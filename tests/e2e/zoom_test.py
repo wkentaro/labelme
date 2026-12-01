@@ -985,6 +985,9 @@ def test_fit_selection_keeps_view_while_dragging_new_selection(
     assert not np.array_equal(moved.points, points_before)
     assert canvas.scale == scale
 
+    qtbot.wait(2 * QtGui.QGuiApplication.styleHints().mouseDoubleClickInterval())
+    assert canvas.scale == scale
+
 
 def test_manual_zoom_leaves_fit_selection(*, _win: MainWindow) -> None:
     canvas = _win._canvas_widgets.canvas
