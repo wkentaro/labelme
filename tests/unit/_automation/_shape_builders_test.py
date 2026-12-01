@@ -14,6 +14,8 @@ from labelme._core._automation import Detection
 from labelme._core._automation import assign_available_group_ids
 from labelme._core._automation import shapes_from_detections
 from labelme._core._automation._mask_logits import MaskLogits
+from labelme._core._automation._scaling import UNSCALED
+from labelme._core._automation._scaling import Scale
 from labelme._core._shape import Shape
 
 from ...mask_utils import shape_to_mask
@@ -263,6 +265,29 @@ def test_shapes_from_detections_polygon_keeps_disconnected_regions() -> None:
     assert len(shapes) == 2
     assert shapes[0].group_id == shapes[1].group_id
     assert shapes[0].group_id is not None
+
+
+@pytest.mark.parametrize("shape_type", typing.get_args(AiOutputFormat))
+@pytest.mark.parametrize("scale_to_image", [UNSCALED, (Fraction(2), Fraction(2))])
+def test_shapes_from_detections_gives_each_shape_its_own_id(
+    *, shape_type: AiOutputFormat, scale_to_image: Scale
+) -> None:
+    mask = np.zeros((20, 20), dtype=bool)
+    mask[2:8, 2:8] = True
+    mask[12:18, 12:18] = True
+    detections = [
+        Detection(bbox=(10, 10, 29, 29), mask=mask),
+        Detection(bbox=(50, 50, 69, 69), mask=mask),
+    ]
+
+    shapes = shapes_from_detections(
+        detections=detections,
+        shape_type=shape_type,
+        scale_to_image=scale_to_image,
+    )
+
+    assert len(shapes) >= len(detections)
+    assert len({s.id for s in shapes}) == len(shapes)
 
 
 def test_shapes_from_detections_polygon_drops_hole() -> None:
