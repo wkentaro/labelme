@@ -245,8 +245,39 @@ def test_document_discard_keeps_what_the_file_holds() -> None:
     discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
 
     assert not discarded.has_unsaved_changes()
-    assert _edited(document=discarded, x=9.0).undo().has_unsaved_changes()
     assert not discarded.undo().has_unsaved_changes()
+
+
+def test_document_an_edit_after_discard_is_unsaved() -> None:
+    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
+
+    assert _edited(document=discarded, x=9.0).has_unsaved_changes()
+
+
+def test_document_undo_after_discard_to_an_unsaved_revision_is_unsaved() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    discarded = _edited(document=edited, x=9.0).discard()
+
+    assert discarded.undo().has_unsaved_changes()
+
+
+def test_document_a_failed_write_after_discard_is_unsaved() -> None:
+    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
+
+    assert discarded.write_failed().has_unsaved_changes()
+
+
+def test_document_a_write_after_discard_and_restart_is_unsaved() -> None:
+    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
+    restarted = discarded.restart(
+        snapshot=_snapshot(annotation=discarded.annotation, shapes=[])
+    )
+
+    writing = restarted.start_write()
+
+    assert writing.has_unsaved_changes()
+    assert not writing.writes_settled().has_unsaved_changes()
 
 
 def test_document_added_flags_keep_the_value_an_annotation_holds() -> None:
