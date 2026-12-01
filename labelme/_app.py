@@ -3647,7 +3647,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 shape.locked = False
         if carry_prev_shapes:
             shapes = prev_shapes
-        self._hidden_shape_ids.intersection_update(shape.id for shape in shapes)
         self._load_shapes(shapes=shapes, replace=True)
         flags = self._image_flags(flags=annotation.flags)
         self._load_flags(flags=flags, widget=self._docks.flag_list)
