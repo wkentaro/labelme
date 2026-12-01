@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import collections
 import contextlib
 import copy
 import dataclasses
@@ -322,6 +323,7 @@ class MainWindow(QtWidgets.QMainWindow):
     _opened_folder_value: _OpenedFolder
     _image: QtGui.QImage
     _document: Document | None
+    _history: collections.deque[list[Shape]]
     _failed_save_path: str | None
     _file_list_image_path: str | None
     _file_search_pattern: re.Pattern[str]
@@ -361,6 +363,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._docks = self._setup_dock_widgets()
 
         self.setAcceptDrops(True)
+        self._history = collections.deque(maxlen=self._config["canvas"]["num_backups"])
         self._canvas_widgets = self._setup_canvas()
 
         self._actions = self._setup_actions()
@@ -459,6 +462,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._ai_status_timer.timeout.connect(self._on_ai_activity_changed)
         self._model_manager.changed.connect(self._refresh_model_availability)
         self._canvas_widgets.canvas.ensure_ai_model_ready = self._ensure_ai_model_ready
+        self._canvas_widgets.canvas.label_new_shapes = self._label_new_shapes
         self._ai_annotation.manage_models_requested.connect(self._open_models)
         for widget in (self._ai_annotation, self._ai_text):
             widget.download_requested.connect(
@@ -1509,7 +1513,6 @@ class MainWindow(QtWidgets.QMainWindow):
         canvas = Canvas(
             epsilon=self._config["epsilon"],
             double_click=self._config["canvas"]["double_click"],
-            num_backups=self._config["canvas"]["num_backups"],
             crosshair=self._config["canvas"]["crosshair"],
             allow_out_of_bounds_points=self._config["canvas"][
                 "allow_out_of_bounds_points"
@@ -1545,7 +1548,7 @@ class MainWindow(QtWidgets.QMainWindow):
         canvas.scroll_request.connect(self._on_scroll_request)
         canvas.pan_request.connect(self._on_pan_request)
 
-        canvas.new_shape.connect(self._on_new_shape)
+        canvas.edited.connect(self._on_canvas_edited)
         canvas.ai_find_all_draft_committed.connect(self._on_ai_find_all_draft_committed)
         canvas.inference_produced_no_shapes.connect(
             self._on_inference_produced_no_shapes
@@ -1563,9 +1566,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 message=self.tr("Shape had no area; nothing created."), delay=5000
             )
         )
-        canvas.shape_moved.connect(self.mark_dirty)
         canvas.selection_changed.connect(self._on_shape_selection_changed)
-        canvas.shape_moved.connect(self._cancel_deferred_fit_selection)
         canvas.shape_double_clicked.connect(self._edit_label)
         canvas.busy_changed.connect(self._sync_edit_actions)
 
@@ -2191,14 +2192,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self._failed_save_path = None
         self._status_bar.save.clear()
         self._status_bar.retry.hide()
+        self._history.clear()
         self._canvas_widgets.canvas.reset_state()
 
     # Callbacks
 
     def undo_shape_edit(self) -> None:
+        if not self._can_undo:
+            return
         canvas = self._canvas_widgets.canvas
         before = canvas.shapes
-        canvas.restore_last_shape()
+        self._history.pop()
+        shapes = self._history.pop()
+        canvas.selected_shapes = []
         # Back where the file the document saves to is, nothing is unsaved. A
         # write still running may hold the step undone, so Undo then saves
         # over it as any edit.
@@ -2208,14 +2214,13 @@ class MainWindow(QtWidgets.QMainWindow):
             not self._save_writer.is_busy
             and saved.path == self._known_save_destination()
             and self._read_flag_dock_states() == saved.flags
-            and _saved_shapes_equal(a=canvas.shapes, b=saved.shapes)
+            and _saved_shapes_equal(a=shapes, b=saved.shapes)
         )
         # Undoing a step that saves nothing, such as hiding a shape, leaves
         # the file as it was.
         self._commit_shapes(
-            shapes=canvas.shapes,
-            changed=not back_to_clean
-            and not _saved_shapes_equal(a=before, b=canvas.shapes),
+            shapes=shapes,
+            changed=not back_to_clean and not _saved_shapes_equal(a=before, b=shapes),
         )
         if back_to_clean:
             # Neither the pending changes nor a failed save are left.
@@ -2223,6 +2228,13 @@ class MainWindow(QtWidgets.QMainWindow):
             self._status_bar.save.clear()
             self._status_bar.retry.hide()
             self.mark_clean()
+
+    @property
+    def _can_undo(self) -> bool:
+        return len(self._history) > 1
+
+    def _record_shapes(self, *, shapes: list[Shape]) -> None:
+        self._history.append([s.copy() for s in shapes])
 
     def tutorial(self) -> None:
         url = "https://github.com/wkentaro/labelme/tree/main/examples/tutorial"  # NOQA
@@ -2236,7 +2248,7 @@ class MainWindow(QtWidgets.QMainWindow):
         selected = canvas.selected_shapes
         self._actions.edit_mode.setEnabled(not busy)
         self._actions.undo_last_point.setEnabled(canvas.is_drawing)
-        self._actions.undo.setEnabled(not busy and canvas.can_restore_shape)
+        self._actions.undo.setEnabled(not busy and self._can_undo)
         # Locked shapes stay selectable, but only unlocked ones can be deleted.
         self._actions.delete.setEnabled(
             not busy and any(not shape.locked for shape in selected)
@@ -2529,9 +2541,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 color=fill_rgb,
             )
             self._register_label(label=shape.label)
-        self._canvas_widgets.canvas.backup_shapes()
+        canvas = self._canvas_widgets.canvas
+        self._record_shapes(shapes=canvas.shapes)
+        canvas.discard_ai_find_all_draft()
         # A new label changes the Shape's color and its drawn text.
-        self._canvas_widgets.canvas.update()
+        canvas.update()
         self.mark_dirty()
 
     def _on_file_search_changed(self) -> None:
@@ -2678,11 +2692,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._label_selection_changed
         )
         self._canvas_widgets.canvas.load_shapes(shapes=shapes, replace=replace)
+        self._record_shapes(shapes=self._canvas_widgets.canvas.shapes)
 
     def _commit_shapes(self, *, shapes: list[Shape], changed: bool = True) -> None:
-        # Canvas loading pushes the one undo snapshot, so callers must not
-        # back up again. Edits the canvas makes itself (delete, point removal,
-        # drag) already snapshot there and only need the dirty mark.
         self._docks.label_list.clear()
         self._load_shapes(shapes=shapes, replace=True)
         if changed:
@@ -2979,7 +2991,8 @@ class MainWindow(QtWidgets.QMainWindow):
         finally:
             label_list.item_changed.connect(self._on_label_item_changed)
         if changed:
-            canvas.backup_shapes()
+            self._record_shapes(shapes=canvas.shapes)
+            canvas.discard_ai_find_all_draft()
             self._sync_edit_actions()
 
     def _on_label_order_changed(self) -> None:
@@ -2991,19 +3004,30 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # Callback functions:
 
-    def _on_new_shape(self) -> None:
+    def _on_canvas_edited(self, shapes: list[Shape], /) -> None:
+        if self._history and _saved_shapes_equal(a=self._history[-1], b=shapes):
+            return
+        self._record_shapes(shapes=shapes)
+        self._cancel_deferred_fit_selection()
+        kept = set(shapes)
+        self.remove_labels(
+            shapes=[
+                s
+                for item in self._docks.label_list
+                if (s := item.shape()) is not None and s not in kept
+            ]
+        )
+        self.mark_dirty()
+
+    def _label_new_shapes(self, shapes: list[Shape], /) -> bool:
         entry = self._ask_new_shape_entry(query="")
         if entry is None:
-            # Drop the snapshot first so the busy_changed handler that
-            # undo_last_line triggers sees the Undo state without it.
-            self._canvas_widgets.canvas.shape_backups.pop()
-            self._canvas_widgets.canvas.undo_last_line()
-            return
+            return False
 
         self._docks.label_list.clearSelection()
-        shapes = self._canvas_widgets.canvas.set_last_label(
-            text=entry.label, flags=entry.flags
-        )
+        for shape in shapes:
+            shape.label = entry.label
+            shape.flags = entry.flags
         _label_flags.apply_default_flags(
             shapes=shapes, label_flags=self._config["label_flags"]
         )
@@ -3012,12 +3036,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 shape.group_id = entry.group_id
             shape.description = entry.description
             self.add_label(shape=shape)
-        # The draft snapshot was taken before the dialog ran, so retake it now
-        # or undo would strip the group id and description along with the
-        # next change.
-        self._canvas_widgets.canvas.shape_backups.pop()
-        self._canvas_widgets.canvas.backup_shapes()
-        self.mark_dirty()
+        return True
 
     def _ask_new_shape_entry(self, *, query: str) -> LabelDialogEntry | None:
         # One entry labels every Shape one action made. An AI-Find All query is
@@ -3708,8 +3727,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 # that only delays the next fit by the timer interval.
                 QtCore.QTimer.singleShot(0, self._end_canvas_pointer_activity)
                 if self._is_fit_selection_deferred:
-                    # The timer fires after the canvas handles this release,
-                    # which reports a finished move through shape_moved.
                     self._fit_selection_timer.start()
         if (
             watched is self._canvas_widgets.scroll_area
@@ -4118,11 +4135,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # but keep the image on the canvas.
         self._docks.label_list.clear()
         self._load_flags(flags={}, widget=self._docks.flag_list)
-        # Drop the pre-delete backups first so undo cannot resurrect the
-        # annotations of the file we just removed; the reload below re-seeds the
-        # stack with the empty state, keeping "top mirrors current" intact.
-        self._canvas_widgets.canvas.shape_backups.clear()
-        self._canvas_widgets.canvas.load_shapes(shapes=[], replace=True)
+        self._history.clear()
+        self._load_shapes(shapes=[], replace=True)
         assert self._document is not None
         self._document = dataclasses.replace(
             self._document,
@@ -4573,8 +4587,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return str(Path(self._document.image_path).parent)
 
     def delete_selected_shapes(self) -> None:
-        self.remove_labels(shapes=self._canvas_widgets.canvas.delete_selected())
-        self.mark_dirty()
+        self._canvas_widgets.canvas.delete_selected()
 
     def _load_from_file_or_dir(self, *, file_or_dir: str) -> None:
         if not file_or_dir:

@@ -259,18 +259,29 @@ def drag_canvas(
     modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
 ) -> None:
     qtbot.mousePress(canvas, button, modifier, pos=start)
-    # qtbot.mouseMove does not carry button state, so send a raw event
-    global_pos = QPointF(canvas.mapToGlobal(end))
-    move_event = QtGui.QMouseEvent(
-        QtGui.QMouseEvent.Type.MouseMove,
-        QPointF(end),
-        global_pos,
-        Qt.MouseButton.NoButton,
-        button,
-        modifier,
-    )
-    QApplication.sendEvent(canvas, move_event)
+    move_held_mouse(canvas=canvas, button=button, pos=end, modifier=modifier)
     qtbot.mouseRelease(canvas, button, modifier, pos=end)
+
+
+def move_held_mouse(
+    *,
+    canvas: Canvas,
+    button: Qt.MouseButton,
+    pos: QPoint,
+    modifier: Qt.KeyboardModifier = Qt.KeyboardModifier.NoModifier,
+) -> None:
+    # qtbot.mouseMove does not carry button state, so send a raw event
+    QApplication.sendEvent(
+        canvas,
+        QtGui.QMouseEvent(
+            QtGui.QMouseEvent.Type.MouseMove,
+            QPointF(pos),
+            QPointF(canvas.mapToGlobal(pos)),
+            Qt.MouseButton.NoButton,
+            button,
+            modifier,
+        ),
+    )
 
 
 def schedule_on_dialog(

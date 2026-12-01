@@ -74,7 +74,7 @@ def test_last_label_memo(
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 
 
-def test_restore_last_shape_via_undo(
+def test_undo_restores_a_deleted_shape(
     *,
     qtbot: QtBot,
     raw_win: MainWindow,
@@ -129,12 +129,10 @@ def test_first_and_subsequent_shapes_can_be_undone_and_saved(
     label_list = raw_win._docks.label_list
 
     assert not canvas.shapes
-    assert not canvas.can_restore_shape
     assert not raw_win._actions.undo.isEnabled()
 
     _draw_and_commit_polygon(qtbot=qtbot, win=raw_win, label="first")
 
-    assert canvas.can_restore_shape
     assert raw_win._actions.undo.isEnabled()
     assert len(canvas.shapes) == 1
     assert len(label_list) == 1
@@ -148,7 +146,6 @@ def test_first_and_subsequent_shapes_can_be_undone_and_saved(
     raw_win._actions.undo.trigger()
     assert not canvas.shapes
     assert len(label_list) == 0
-    assert not canvas.can_restore_shape
     assert not raw_win._actions.undo.isEnabled()
 
     label_path = tmp_path / "manual-save.json"
@@ -188,7 +185,6 @@ def test_undo_not_enabled_after_opening_image_with_shapes_carried_forward(
     # nothing has been edited on this image yet: Undo must stay disabled so
     # a stray trigger cannot silently discard the carried-forward shape.
     assert [shape.label for shape in canvas.shapes] == ["carried"]
-    assert not canvas.can_restore_shape
     assert not win._actions.undo.isEnabled()
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
@@ -210,7 +206,6 @@ def test_navigation_disables_undo_for_clean_image_history(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
-    canvas = win._canvas_widgets.canvas
     _draw_and_commit_polygon(qtbot=qtbot, win=win, label="new")
     assert win._actions.undo.isEnabled()
 
@@ -221,7 +216,6 @@ def test_navigation_disables_undo_for_clean_image_history(
         lambda: open_document(win).image_path != image_path, timeout=_SHAPE_TIMEOUT_MS
     )
 
-    assert not canvas.can_restore_shape
     assert not win._actions.undo.isEnabled()
     assert not win._is_changed
 

@@ -297,7 +297,6 @@ def test_text_prompt_creates_shapes(
 
     win._actions.undo.trigger()
     assert not canvas.shapes
-    assert not canvas.can_restore_shape
     assert not win._actions.undo.isEnabled()
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
@@ -627,12 +626,10 @@ def test_text_result_waits_for_the_label_dialog(
         return LabelDialogEntry(label="manual", flags={}, group_id=None, description="")
 
     monkeypatch.setattr(win._label_dialog, "popup", popup)
-    canvas.shapes.append(
-        Shape(shape_type="rectangle", points=np.array([(0.0, 0.0), (10.0, 10.0)]))
-    )
-    canvas.backup_shapes()
+    drawn = Shape(shape_type="rectangle", points=np.array([(0.0, 0.0), (10.0, 10.0)]))
+    canvas.shapes.append(drawn)
 
-    win._on_new_shape()
+    assert win._label_new_shapes([drawn])
 
     qtbot.waitUntil(lambda: len(canvas.shapes) == 3)
     assert [s.label for s in canvas.shapes] == ["manual", "person", "person"]
@@ -1128,7 +1125,6 @@ def test_one_dialog_labels_an_example_box_batch(
 
     monkeypatch.setattr(win._label_dialog, "popup", popup)
     win._switch_canvas_mode(edit=False, create_mode="ai_find_all")
-    backups = len(canvas.shape_backups)
     draft = [
         Shape(shape_type="rectangle", points=np.array([(x, 0.0), (x + 10, 10.0)]))
         for x in (0.0, 20.0)
@@ -1138,7 +1134,7 @@ def test_one_dialog_labels_an_example_box_batch(
 
     assert texts == ["black dog"]
     assert [s.label for s in canvas.shapes] == labels
-    assert len(canvas.shape_backups) == backups + (1 if labels else 0)
+    assert win._actions.undo.isEnabled() == bool(labels)
 
 
 @pytest.mark.parametrize(

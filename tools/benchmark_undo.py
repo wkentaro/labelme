@@ -76,11 +76,11 @@ def main() -> None:
         canvas.scale = 1
         canvas.show()
         app.processEvents()
-        canvas.shape_backups = collections.deque(maxlen=args.samples + 2)
-        canvas.backup_shapes()
+        win._history = collections.deque(maxlen=args.samples + 2)
+        win._record_shapes(shapes=canvas.shapes)
         for _ in range(args.samples):
             canvas.shapes[0].points[0, 0] += 1
-            canvas.backup_shapes()
+            win._record_shapes(shapes=canvas.shapes)
         canvas.update()
         app.processEvents()
         timings = []

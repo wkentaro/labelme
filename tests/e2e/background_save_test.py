@@ -126,7 +126,7 @@ def test_background_save_coalesces_and_keeps_newer_edits_dirty(
     assert states == [True, False]
     assert [s.annotation.shapes[0]["points"][0][0] for s in writes] == [1, 3]
     assert raw_win._status_bar.save.text() == "Saved"
-    assert raw_win._canvas_widgets.canvas.can_restore_shape
+    assert raw_win._actions.undo.isEnabled()
     with open(writes[-1].filename) as f:
         assert json.load(f)["shapes"][0]["points"][0][0] == 3
 

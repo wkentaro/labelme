@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
@@ -15,7 +16,10 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
+from .conftest import image_to_widget_pos
+from .conftest import move_held_mouse
 from .conftest import nudge_shape_right
+from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -56,7 +60,6 @@ def test_toggle_all_shapes_flips_a_selected_group_once(
     label_list = annotated_win._docks.label_list
     for i in (0, 1):
         label_list.select_item(item=label_list[i])
-    n_backups = len(canvas.shape_backups)
     repainted_rows: list[int] = []
     label_list._model.dataChanged.connect(
         lambda top_left, *_: repainted_rows.append(top_left.row())
@@ -66,10 +69,10 @@ def test_toggle_all_shapes_flips_a_selected_group_once(
 
     assert not any(shape.visible for shape in canvas.shapes)
     assert all(item.checkState() == Qt.CheckState.Unchecked for item in label_list)
-    # One Undo step for the whole action, not one per Shape.
-    assert len(canvas.shape_backups) == n_backups + 1
     # The view repaints a checkbox only when the model reports the change.
     assert sorted(repainted_rows) == list(range(len(label_list)))
+    annotated_win.undo_shape_edit()
+    assert all(shape.visible for shape in canvas.shapes)
 
 
 def test_toggle_individual_shape(
@@ -112,8 +115,7 @@ def test_visibility_preserved_when_undoing_unrelated_edit(
     label_list[hidden_index].setCheckState(Qt.CheckState.Unchecked)
     assert not canvas.shapes[hidden_index].visible
 
-    canvas.shapes[0].points[0] += [5.0, 5.0]
-    canvas.backup_shapes()
+    nudge_shape_right(qtbot=qtbot, win=annotated_win, shape_index=0)
 
     annotated_win.undo_shape_edit()
 
@@ -205,6 +207,42 @@ def test_undo_after_an_edit_undoes_the_later_hide(
     assert label_list[1].checkState() == Qt.CheckState.Checked
     assert np.array_equal(canvas.shapes[0].points, nudged_points)
     assert has_unsaved_changes(win)
+
+
+def test_undo_after_hiding_mid_drag_undoes_the_drag_and_the_hide(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={"auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "_can_continue", lambda: True)
+    canvas = win._canvas_widgets.canvas
+    loaded_points = canvas.shapes[0].points.copy()
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    start = image_to_widget_pos(
+        canvas=canvas, image_pos=QPointF(*loaded_points.mean(axis=0))
+    )
+    end = start + QPoint(30, 20)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=start)
+    move_held_mouse(canvas=canvas, button=Qt.MouseButton.LeftButton, pos=end)
+    assert not np.array_equal(canvas.shapes[0].points, loaded_points)
+    qtbot.keyClick(canvas, Qt.Key.Key_T)
+    assert not canvas.shapes[0].visible
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=end)
+
+    win._actions.undo.trigger()
+
+    assert all(shape.visible for shape in canvas.shapes)
+    assert np.array_equal(canvas.shapes[0].points, loaded_points)
+    assert not has_unsaved_changes(win)
+    assert not win._actions.undo.isEnabled()
 
 
 def test_multi_select_toggle_propagates(
@@ -331,7 +369,6 @@ def test_recoloring_a_mixed_selection_keeps_each_visibility(
     label_list.clearSelection()
     label_list.select_item(item=label_list[0])
     label_list.select_item(item=label_list[1])
-    backups = len(canvas.shape_backups)
 
     # Settings calls this when the shape colors change.
     annotated_win._shape_color_preview = {
@@ -341,6 +378,7 @@ def test_recoloring_a_mixed_selection_keeps_each_visibility(
     annotated_win._refresh_shape_colors()
 
     assert [shape.visible for shape in canvas.shapes[:2]] == [True, False]
-    assert len(canvas.shape_backups) == backups
+    annotated_win.undo_shape_edit()
+    assert canvas.shapes[1].visible
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
