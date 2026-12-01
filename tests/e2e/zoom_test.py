@@ -989,6 +989,23 @@ def test_fit_selection_keeps_view_while_dragging_new_selection(
     assert canvas.scale == scale
 
 
+def test_fit_selection_keeps_view_after_deleting_the_selection(
+    *, qtbot: QtBot, _win: MainWindow
+) -> None:
+    canvas = _win._canvas_widgets.canvas
+    _win.set_fit_selection_mode(True)
+    canvas.select_shapes(shapes=canvas.shapes[:2])
+    _wait_for_fit_selection(qtbot=qtbot, win=_win)
+    scale = canvas.scale
+
+    _win._actions.delete.trigger()
+    qtbot.wait(2 * QtGui.QGuiApplication.styleHints().mouseDoubleClickInterval())
+
+    assert len(canvas.shapes) == 3
+    assert canvas.selected_shapes == []
+    assert canvas.scale == scale
+
+
 def test_manual_zoom_leaves_fit_selection(*, _win: MainWindow) -> None:
     canvas = _win._canvas_widgets.canvas
     _win.set_fit_selection_mode(True)
