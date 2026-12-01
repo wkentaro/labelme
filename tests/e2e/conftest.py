@@ -369,6 +369,10 @@ def has_unsaved_changes(win: MainWindow, /) -> bool:
     return unsaved
 
 
+def commit_canvas_shapes(win: MainWindow, /) -> None:
+    win._commit_shapes(shapes=win._canvas_widgets.canvas.shapes)
+
+
 def answer_unsaved_changes_prompt(
     *, monkeypatch: pytest.MonkeyPatch, response: QtWidgets.QMessageBox.StandardButton
 ) -> list[str]:

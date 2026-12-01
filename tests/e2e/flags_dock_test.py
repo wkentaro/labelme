@@ -34,7 +34,7 @@ def test_flag_click_without_image_leaves_window_clean(
 
     flag_list.item(0).setCheckState(Qt.CheckState.Checked)
 
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
     assert not win._actions.save.isEnabled()
     assert not win.windowTitle().endswith("*")
 

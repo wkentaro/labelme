@@ -98,7 +98,7 @@ def test_background_save_delivers_completion_on_gui_thread(
     qtbot.waitUntil(lambda: not writer.is_busy)
     assert worker_on_gui_thread == [False]
     assert completions == [(True, failure)]
-    assert raw_win._is_changed == (failure is not None)
+    assert has_unsaved_changes(raw_win) == (failure is not None)
     assert raw_win._status_bar.save.text() == (
         "Saved" if failure is None else "Save failed"
     )
@@ -113,13 +113,13 @@ def test_background_save_coalesces_and_keeps_newer_edits_dirty(
     entered, release, writes = blocked_writer
     _edit(win=raw_win, x=1)
     qtbot.waitUntil(entered.is_set)
-    assert raw_win._is_changed
+    assert has_unsaved_changes(raw_win)
     assert raw_win._status_bar.save.text() == "Saving…"
     _edit(win=raw_win, x=2)
     _edit(win=raw_win, x=3)
     states: list[bool] = []
     raw_win._save_writer.finished.connect(
-        lambda *_args: states.append(raw_win._is_changed)
+        lambda *_args: states.append(has_unsaved_changes(raw_win))
     )
     release.set()
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
@@ -202,7 +202,7 @@ def test_failed_background_save_retries_only_on_request_or_edit(
     raw_win._actions.save_auto.setChecked(True)
     _edit(win=raw_win, x=1)
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
-    assert raw_win._is_changed
+    assert has_unsaved_changes(raw_win)
     assert raw_win._status_bar.save.text() == "Save failed"
     qtbot.wait(50)
     assert len(attempts) == 1
@@ -277,12 +277,12 @@ def test_edit_during_manual_retry_does_not_leave_saving_status(
     _edit(win=raw_win, x=2)
     release.set()
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
-    assert raw_win._is_changed
+    assert has_unsaved_changes(raw_win)
     assert raw_win._status_bar.save.text() == "Unsaved changes"
     assert raw_win._status_bar.retry.isVisible()
     raw_win._status_bar.retry.click()
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
 
 
 def test_output_directory_replaces_save_as_target_for_open_json(
@@ -334,7 +334,7 @@ def test_manual_save_supersedes_pending_edits_and_marks_clean(
     QtCore.QTimer.singleShot(50, release.set)
     assert raw_win.save_labels(label_path=path)
     assert json.loads(Path(path).read_text())["shapes"][0]["points"][0][0] == 2
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
     assert not raw_win._save_writer.is_busy
 
 
@@ -370,7 +370,7 @@ def test_save_barrier_defers_completion_until_dialog_events_are_processed(
 
     monkeypatch.setattr(QtWidgets, "QProgressDialog", CompletingDialog)
     raw_win._wait_for_save()
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
 
 
 def test_manual_save_uses_first_auto_save_destination(
@@ -395,7 +395,7 @@ def test_manual_save_uses_first_auto_save_destination(
         json.loads(Path(writes[0].filename).read_text())["shapes"][0]["points"][0][0]
         == 1
     )
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
     assert not raw_win._save_writer.is_busy
 
 
@@ -427,7 +427,7 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     raw_win._save_annotation_file(save_as=action != "save")
     if action == "cancel_save_as":
         assert raw_win._save_writer.is_busy
-        assert raw_win._is_changed
+        assert has_unsaved_changes(raw_win)
         assert raw_win._save_target == _SaveTarget(
             path=str(old_path), overwrite_confirmed=False
         )
@@ -451,7 +451,7 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     else:
         assert not new_path.exists()
     assert open_document(raw_win).annotation_file_path == str(destination)
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
     assert not raw_win._save_writer.is_busy
     assert raw_win._status_bar.save.text() == "Saved"
 

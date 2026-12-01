@@ -26,6 +26,8 @@ from labelme._core._annotation_file import read_annotation_file
 from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import commit_canvas_shapes
+from .conftest import has_unsaved_changes
 from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -551,7 +553,7 @@ def test_auto_save_uses_source_image_when_embedded_path_differs(
     assert item is not None
     item.setCheckState(Qt.CheckState.Unchecked)
     win._canvas_widgets.canvas.shapes[0].label = "updated"
-    win.mark_dirty()
+    commit_canvas_shapes(win)
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
 
     assert json.loads(label_path.read_text())["shapes"][0]["label"] == "updated"
@@ -648,7 +650,7 @@ def test_failed_navigation_refreshes_title_after_saving(
         config_overrides={"auto_save": False},
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    win.mark_dirty()
+    commit_canvas_shapes(win)
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
         "question",
@@ -702,7 +704,7 @@ def test_prompt_output_dir_rejects_corrupt_annotation(
     assert win.windowTitle() == title_before
     assert candidate_annotation.read_text() == "{"
 
-    win.mark_dirty()
+    commit_canvas_shapes(win)
     assert candidate_annotation.read_text() == "{"
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
@@ -873,26 +875,26 @@ def test_image_flags_survive_save_and_navigation(
         else [("file_only", True), ("shared", True), ("unchecked", False)]
     )
     assert list(win._read_flag_dock_states().items()) == expected
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
     item = win._docks.flag_list.item(0)
     assert item is not None
     item.setCheckState(Qt.CheckState.Checked if configured else Qt.CheckState.Unchecked)
     expected[0] = (expected[0][0], bool(configured))
-    assert win._is_changed
+    assert has_unsaved_changes(win)
     win._save_annotation_file(save_as=False)
     assert list(json.loads(label_path.read_text())["flags"].items()) == expected
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
     win._open_next_image()
     assert open_document(win).image_path == str(next_image)
     assert list(win._read_flag_dock_states().items()) == (
         [("new", False), ("shared", False)] if configured else []
     )
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
     win._open_prev_image()
     assert list(win._read_flag_dock_states().items()) == expected
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
 
 def test_opening_one_image_prefetches_its_folder_neighbors(
@@ -942,7 +944,7 @@ def test_image_opens_with_annotation_recording_a_stale_image_path(
 
     assert open_document(win).annotation_file_path == str(annotation)
     assert len(win._canvas_widgets.canvas.shapes) == len(annotation_data["shapes"])
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
     assert annotation.read_bytes() == original_bytes
 
     win._save_annotation_file(save_as=False)
@@ -1111,8 +1113,8 @@ def test_auto_save_keeps_embedded_image_without_an_image_file(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
-    win.mark_dirty()
-    qtbot.waitUntil(lambda: not win._is_changed)
+    commit_canvas_shapes(win)
+    qtbot.waitUntil(lambda: not has_unsaved_changes(win))
 
     # The Annotation File holds the only copy of its Image.
     assert json.loads(label_path.read_text())["imageData"] == image_data

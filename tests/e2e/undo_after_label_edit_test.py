@@ -113,7 +113,7 @@ def test_undo_on_carried_shapes_keeps_them_unsaved(
     # Back to the carried Shapes, which this Image's file does not hold.
     win.undo_shape_edit()
 
-    is_changed = win._is_changed
+    is_changed = has_unsaved_changes(win)
     # A dirty window would block teardown on the Unsaved Changes dialog.
     win.mark_clean()
     assert is_changed
@@ -137,11 +137,11 @@ def test_undo_to_what_a_late_save_wrote_is_clean(
 
     # The write of the first nudge lands after the second one.
     win._on_save_finished(request, written_revision, None)
-    states = [win._is_changed]
+    states = [has_unsaved_changes(win)]
     win.undo_shape_edit()
-    states.append(win._is_changed)
+    states.append(has_unsaved_changes(win))
     win.undo_shape_edit()
-    states.append(win._is_changed)
+    states.append(has_unsaved_changes(win))
     # A dirty window would block teardown on the Unsaved Changes dialog.
     win.mark_clean()
     # Back to the late write is clean; past it, to the loaded file, is not.
@@ -202,7 +202,7 @@ def test_undo_to_discarded_shapes_keeps_the_unsaved_mark(
     # Back to the discarded Shapes, which the file does not hold.
     win.undo_shape_edit()
 
-    is_changed = win._is_changed
+    is_changed = has_unsaved_changes(win)
     win.mark_clean()
     assert is_changed
 
@@ -223,7 +223,7 @@ def test_undo_past_a_manual_save_keeps_the_unsaved_mark(
     # Back to the loaded Shapes, which the save replaced in the file.
     win.undo_shape_edit()
 
-    is_changed = win._is_changed
+    is_changed = has_unsaved_changes(win)
     # A dirty window would block teardown on the Unsaved Changes dialog.
     win.mark_clean()
     assert is_changed
@@ -253,6 +253,6 @@ def test_undo_after_deleting_the_file_keeps_the_unsaved_mark(
     # Back to the Shapes of the deleted file, which no file holds.
     win.undo_shape_edit()
 
-    is_changed = win._is_changed
+    is_changed = has_unsaved_changes(win)
     win.mark_clean()
     assert is_changed

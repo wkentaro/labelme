@@ -15,6 +15,7 @@ from pytestqt.qtbot import QtBot
 from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
+from .conftest import has_unsaved_changes
 from .conftest import open_document
 
 
@@ -89,7 +90,7 @@ def test_locating_image_repairs_reference_and_opens_clean(
     )
     assert raw_win._load_file(image_or_label_path=str(annotation))
 
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
     assert open_document(raw_win).annotation_file_path == str(annotation)
     assert Path(open_document(raw_win).image_path).samefile(located_image)
     assert [s.label for s in raw_win._canvas_widgets.canvas.shapes] == ["box"]

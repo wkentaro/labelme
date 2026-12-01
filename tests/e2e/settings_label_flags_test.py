@@ -14,6 +14,7 @@ from labelme._widgets._settings_dialog import _LabelFlagsEditor
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
 from .conftest import draw_triangle
+from .conftest import has_unsaved_changes
 from .conftest import schedule_on_dialog
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -92,7 +93,7 @@ def test_shape_flag_settings_apply_without_changing_existing_annotation(
     expected_rules = {"^car$": ["occluded", "damaged, minor"]}
     assert safe_load(stream=config_file.read_text())["label_flags"] == expected_rules
     assert "# Keep this comment" in config_file.read_text()
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
     canvas = win._canvas_widgets.canvas
     assert canvas.shapes == []
 
@@ -119,7 +120,7 @@ def test_shape_flag_settings_apply_without_changing_existing_annotation(
     pattern, flags, remove = editor._rows[0]
     flags.setPlainText("truncated")
     settings.accept()
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
     assert shape.flags == {"occluded": True, "damaged, minor": False}
     label_dialog = win._label_dialog
 

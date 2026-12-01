@@ -11,6 +11,7 @@ from labelme._app import MainWindow
 from labelme._app import _SaveTarget
 
 from .conftest import MainWinFactory
+from .conftest import has_unsaved_changes
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -44,7 +45,9 @@ def test_auto_save_writes_the_opened_file_not_the_image_named_one(
 
     # Read only after the save: opening the file while the worker replaces
     # it is a sharing violation on Windows.
-    qtbot.waitUntil(lambda: not win._is_changed and not win._save_writer.is_busy)
+    qtbot.waitUntil(
+        lambda: not has_unsaved_changes(win) and not win._save_writer.is_busy
+    )
     assert opened.read_bytes() != opened_before
     assert image_named.read_bytes() == image_named_before
 
@@ -65,7 +68,9 @@ def test_auto_save_writes_the_opened_file_when_its_image_is_elsewhere(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     _move_first_shape(qtbot=qtbot, win=win)
 
-    qtbot.waitUntil(lambda: not win._is_changed and not win._save_writer.is_busy)
+    qtbot.waitUntil(
+        lambda: not has_unsaved_changes(win) and not win._save_writer.is_busy
+    )
     assert opened.read_bytes() != opened_before
     assert not beside_image.exists()
 
@@ -93,7 +98,9 @@ def test_auto_save_keeps_an_existing_annotation_folder_file(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     _move_first_shape(qtbot=qtbot, win=win)
 
-    qtbot.waitUntil(lambda: not win._is_changed and not win._save_writer.is_busy)
+    qtbot.waitUntil(
+        lambda: not has_unsaved_changes(win) and not win._save_writer.is_busy
+    )
     assert opened.read_bytes() != opened_before
     assert in_folder.read_bytes() == in_folder_before
 
@@ -150,14 +157,16 @@ def test_auto_save_keeps_its_folder_copy_after_a_stale_completion(
     qtbot.keyRelease(canvas, Qt.Key.Key_Right)
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     assert in_folder.exists()
-    assert win._is_changed
+    assert has_unsaved_changes(win)
     first_copy = in_folder.read_bytes()
 
     win._actions.save_auto.setChecked(True)
     qtbot.keyPress(canvas, Qt.Key.Key_Right)
     qtbot.keyRelease(canvas, Qt.Key.Key_Right)
 
-    qtbot.waitUntil(lambda: not win._is_changed and not win._save_writer.is_busy)
+    qtbot.waitUntil(
+        lambda: not has_unsaved_changes(win) and not win._save_writer.is_busy
+    )
     assert in_folder.read_bytes() != first_copy
     assert opened.read_bytes() == opened_before
 
@@ -187,4 +196,4 @@ def test_save_makes_the_first_copy_in_the_annotation_folder(
 
     assert in_folder.exists()
     assert opened.read_bytes() == opened_before
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)

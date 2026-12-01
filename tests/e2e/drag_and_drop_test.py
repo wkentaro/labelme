@@ -18,6 +18,8 @@ from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import commit_canvas_shapes
+from .conftest import has_unsaved_changes
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -163,7 +165,7 @@ def test_drag_enter_rejects_non_image_and_keeps_state(
 def _open_dirty(*, main_win: MainWinFactory, qtbot: QtBot, image: Path) -> MainWindow:
     win = main_win(file_or_dir=image, config_overrides={"auto_save": False})
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    win.mark_dirty()
+    commit_canvas_shapes(win)
     return win
 
 
@@ -225,7 +227,7 @@ def test_drop_with_unsaved_changes_adds_nothing_on_cancel(
 
     assert len(asked) == 1
     assert win.image_list == image_list
-    assert win._is_changed
+    assert has_unsaved_changes(win)
     win.mark_clean()
 
 
@@ -247,5 +249,5 @@ def test_drop_of_an_already_listed_image_does_not_ask(
     _send_drop(win=win, mime=mime)
 
     assert asked == []
-    assert win._is_changed
+    assert has_unsaved_changes(win)
     win.mark_clean()

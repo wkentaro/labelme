@@ -28,6 +28,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
 from .conftest import drag_canvas
+from .conftest import has_unsaved_changes
 from .conftest import hover_widget_pos
 from .conftest import image_to_widget_pos
 from .conftest import schedule_on_dialog
@@ -500,7 +501,7 @@ def test_cancel_drawing_with_escape(
 
     assert canvas._current is None
     assert not raw_win._actions.undo.isEnabled()
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 
@@ -1026,7 +1027,7 @@ def test_double_click_on_shape_edits_label(
     item = annotated_win._docks.label_list.find_item_by_shape(shape=shape)
     assert item is not None
     assert item.text() == new_label
-    assert annotated_win._is_changed
+    assert has_unsaved_changes(annotated_win)
 
     annotated_win.mark_clean()
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)

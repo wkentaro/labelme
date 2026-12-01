@@ -15,6 +15,7 @@ from labelme._core._annotation_file import read_annotation_file
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import commit_canvas_shapes
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
 from .conftest import open_document
@@ -190,7 +191,7 @@ def test_delete_annotation_file_drops_its_flags_and_extra_keys(
     assert win._docks.flag_list.count() == 0
     assert open_document(win).annotation.flags == {}
     assert open_document(win).annotation.other_data == {}
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
 
 def test_delete_annotation_file_keeps_image(
@@ -234,7 +235,7 @@ def test_failed_delete_preserves_annotation_and_reports_error(
     original_bytes = label_path.read_bytes()
     annotated_win._actions.save_auto.setChecked(False)
     annotated_win._canvas_widgets.canvas.shapes[0].label = "unsaved edit"
-    annotated_win.mark_dirty()
+    commit_canvas_shapes(annotated_win)
     shapes = annotated_win._canvas_widgets.canvas.shapes[:]
     original_unlink = Path.unlink
 
@@ -249,7 +250,7 @@ def test_failed_delete_preserves_annotation_and_reports_error(
 
     assert label_path.read_bytes() == original_bytes
     assert annotated_win._canvas_widgets.canvas.shapes == shapes
-    assert annotated_win._is_changed
+    assert has_unsaved_changes(annotated_win)
     assert annotated_win._actions.delete_file.isEnabled()
     assert len(critical_messages) == 1
     assert "read-only directory" in critical_messages[0]

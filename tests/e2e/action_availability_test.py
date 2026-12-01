@@ -15,6 +15,7 @@ from labelme._widgets import LabelDialogEntry
 
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
+from .conftest import has_unsaved_changes
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -74,7 +75,7 @@ def test_canceling_a_point_label_restores_select_and_undo(
     assert not win._canvas_widgets.canvas.shapes
     assert win._actions.edit_mode.isEnabled()
     assert not win._actions.undo.isEnabled()
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
 
 def _open_annotated(

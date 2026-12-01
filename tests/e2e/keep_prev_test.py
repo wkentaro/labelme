@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from .conftest import MainWinFactory
+from .conftest import has_unsaved_changes
 
 
 def test_keep_prev_leaves_an_empty_annotation_file_empty(
@@ -25,7 +26,7 @@ def test_keep_prev_leaves_an_empty_annotation_file_empty(
     )
 
     shapes = list(win._canvas_widgets.canvas.shapes)
-    is_changed = win._is_changed
+    is_changed = has_unsaved_changes(win)
     # A dirty window would block teardown on the Unsaved Changes dialog.
     win.mark_clean()
 
@@ -46,7 +47,7 @@ def test_keep_prev_carries_shapes_onto_an_image_without_a_file(
     assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000003.jpg"))
 
     assert len(win._canvas_widgets.canvas.shapes) == carried
-    assert win._is_changed
+    assert has_unsaved_changes(win)
     win.mark_clean()
 
 
@@ -65,7 +66,7 @@ def test_keep_prev_does_not_carry_shapes_onto_the_reloaded_image(
     assert win._switch_output_dir(output_dir=empty_folder)
 
     shapes = list(win._canvas_widgets.canvas.shapes)
-    is_changed = win._is_changed
+    is_changed = has_unsaved_changes(win)
     win.mark_clean()
 
     assert shapes == []
