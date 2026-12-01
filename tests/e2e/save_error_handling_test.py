@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
 from typing import Final
 
@@ -8,6 +9,8 @@ import pytest
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
+
+import labelme._save_writer
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
@@ -225,4 +228,51 @@ def test_failed_save_as_without_edits_leaves_unsaved_changes(
 
     assert has_unsaved_changes(win)
     win.close()
+    assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_close_asks_after_a_failed_retry_of_an_undone_edit(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *_a, **_k: QMessageBox.StandardButton.Ok
+    )
+    draw_and_commit_polygon(
+        qtbot=qtbot, win=win, label="cat", vertices=((0.2, 0.2), (0.6, 0.2), (0.6, 0.6))
+    )
+    folder_mode = label_file.parent.stat().st_mode
+    label_file.parent.chmod(0o555)
+    try:
+        win._actions.save.trigger()
+    finally:
+        label_file.parent.chmod(folder_mode)
+    assert win._status_bar.save.text() == "Save failed"
+    release = threading.Event()
+
+    def write(**_kwargs: object) -> None:
+        assert release.wait(5), "test did not release the writer"
+        raise PermissionError("read-only output")
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    win._status_bar.retry.click()
+    win._actions.undo.trigger()
+    release.set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    label_file.unlink()
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Cancel
+    )
+
+    assert has_unsaved_changes(win)
+    assert win._status_bar.save.text() == "Unsaved changes"
+    assert win._status_bar.retry.isVisible()
+    assert not win._can_continue()
     assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
