@@ -874,3 +874,62 @@ def test_an_older_write_that_succeeds_keeps_a_newer_capture_failure(
     assert win._status_bar.save.text() == "Save failed"
     assert win._status_bar.retry.isVisible()
     assert has_unsaved_changes(win)
+
+
+def _canvas_points(*, win: MainWindow) -> list[list[list[float]]]:
+    return [shape.points.tolist() for shape in win._canvas_widgets.canvas.shapes]
+
+
+def test_an_older_write_that_succeeds_after_undo_to_its_content_is_saved(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output = tmp_path / "output"
+    output.mkdir()
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        output_dir=output,
+        config_overrides={"auto_save": True},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Cancel
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.set()
+        assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    qtbot.waitUntil(entered.is_set)
+    shown_after_a = _canvas_points(win=win)
+
+    def capture(*, label_path: str) -> SaveRequest:
+        raise OSError(f"cannot read the Image for {label_path}")
+
+    monkeypatch.setattr(win, "_capture_save_request", capture)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    win._actions.undo.trigger()
+    assert win._status_bar.save.text() == "Save failed"
+    monkeypatch.delattr(win, "_capture_save_request")
+    release.set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+
+    assert _canvas_points(win=win) == shown_after_a
+    written = json.loads((output / "2011_000003.json").read_text())
+    assert [shape["points"] for shape in written["shapes"]] == shown_after_a
+    assert win._status_bar.save.text() == "Saved"
+    assert not win._status_bar.retry.isVisible()
+    assert not has_unsaved_changes(win)
+    assert win._can_continue()
+    assert prompts == []
+
