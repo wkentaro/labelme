@@ -282,9 +282,8 @@ def test_edit_during_manual_retry_does_not_leave_saving_status(
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
     assert has_unsaved_changes(raw_win)
     assert raw_win._status_bar.save.text() == "Unsaved changes"
-    assert raw_win._status_bar.retry.isVisible()
-    raw_win._status_bar.retry.click()
-    qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
+    assert not raw_win._status_bar.retry.isVisible()
+    raw_win._actions.save.trigger()
     assert not has_unsaved_changes(raw_win)
 
 

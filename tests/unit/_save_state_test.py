@@ -68,3 +68,13 @@ def test_retry_writes_where_the_save_failed_not_the_default_target() -> None:
 
     assert state.retry_path == "b.json"
     assert state.edited().retry_path == "b.json"
+
+
+def test_a_stale_write_resolves_only_the_failure_at_its_path() -> None:
+    target = SaveTarget(path="a.json", overwrite_confirmed=True)
+    state = SaveState(target=target).failed(path="a.json", error="denied").edited()
+
+    assert state.wrote(path="b.json") == state
+    assert state.wrote(path="a.json") == SaveState(
+        target=target, status=Unsaved(failure=None)
+    )

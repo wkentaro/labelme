@@ -17,6 +17,7 @@ from labelme._core._shape import Shape
 
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
+from .conftest import has_unsaved_changes
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -197,4 +198,64 @@ def test_status_bar_after_a_failed_save_as_shows_the_error_and_retries_there(
     assert _status(win=raw_win) == ("Saved", str(destination), False)
     assert destination.exists()
     assert not (tmp_path / "2011_000003.json").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_status_bar_after_a_retry_outrun_by_an_edit_drops_the_resolved_failure(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "critical",
+        lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Ok,
+    )
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Cancel
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.set()
+        assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    loaded = label_file.read_bytes()
+
+    _edit(win=win, x=1)
+    folder_mode = label_file.parent.stat().st_mode
+    label_file.parent.chmod(0o555)
+    try:
+        win._actions.save.trigger()
+    finally:
+        label_file.parent.chmod(folder_mode)
+    assert label_file.read_bytes() == loaded
+    text, failure, retry_visible = _status(win=win)
+    assert (text, retry_visible) == ("Save failed", True)
+    assert failure.startswith(f"{label_file}\n")
+    assert "Permission denied" in failure
+
+    win._status_bar.retry.click()
+    qtbot.waitUntil(entered.is_set)
+    assert _status(win=win) == ("Saving…", str(label_file), False)
+
+    _edit(win=win, x=2)
+    assert _status(win=win) == ("Unsaved changes", failure, True)
+
+    release.set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert label_file.read_bytes() != loaded
+    assert _status(win=win) == ("Unsaved changes", "", False)
+    assert has_unsaved_changes(win)
+    assert not win._can_continue()
+    assert len(prompts) == 1
 

@@ -1881,6 +1881,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._document = self._document.writes_settled()
         if revision != self._document.revision:
+            if error is None:
+                self._save_state = self._save_state.wrote(path=request.filename)
             self._sync_unsaved_changes()
             return
         if error is not None:

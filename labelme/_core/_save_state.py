@@ -75,5 +75,12 @@ class SaveState:
     def saved(self, *, path: str) -> SaveState:
         return dataclasses.replace(self, status=Saved(path=path))
 
+    def wrote(self, *, path: str) -> SaveState:
+        match self.status:
+            case Unsaved(failure=Failed(path=failed_path)) if failed_path == path:
+                return dataclasses.replace(self, status=Unsaved(failure=None))
+            case _:
+                return self
+
     def failed(self, *, path: str, error: str) -> SaveState:
         return dataclasses.replace(self, status=Failed(path=path, error=error))
