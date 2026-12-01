@@ -84,6 +84,9 @@ def test_status_bar_after_delete_file_drops_a_failed_save(
         lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Ok,
     )
     monkeypatch.setattr(win, "_confirm_deletion", lambda **_kwargs: True)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
     original = labelme._core._save_request.write_annotation_file
 
     def fail(*_args: object, **_kwargs: object) -> None:
@@ -91,20 +94,29 @@ def test_status_bar_after_delete_file_drops_a_failed_save(
 
     monkeypatch.setattr(labelme._core._save_request, "write_annotation_file", fail)
     _edit(win=win, x=1)
-    assert _status(win=win)[::2] == ("Unsaved changes", False)
+    assert _status(win=win) == ("Unsaved changes", "", False)
     win._actions.save.trigger()
     assert _status(win=win) == ("Save failed", f"{label_file}\nread-only output", True)
+    _edit(win=win, x=2)
+    assert _status(win=win) == (
+        "Unsaved changes",
+        f"{label_file}\nread-only output",
+        True,
+    )
 
     monkeypatch.setattr(labelme._core._save_request, "write_annotation_file", original)
     win._actions.delete_file.trigger()
     assert not label_file.exists()
-    assert _status(win=win)[::2] == ("", False)
+    assert _status(win=win) == ("", "", False)
 
-    _edit(win=win, x=2)
-    assert _status(win=win)[::2] == ("Unsaved changes", False)
+    _edit(win=win, x=3)
+    assert _status(win=win) == ("Unsaved changes", "", False)
     win._actions.save.trigger()
     assert _status(win=win) == ("Saved", str(label_file), False)
     assert label_file.exists()
+
+    _edit(win=win, x=4)
+    assert _status(win=win) == ("Unsaved changes", "", False)
 
 
 def test_status_bar_after_opening_another_image_drops_a_failed_save(
@@ -123,21 +135,23 @@ def test_status_bar_after_opening_another_image_drops_a_failed_save(
         "critical",
         lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Ok,
     )
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
 
     def fail(*_args: object, **_kwargs: object) -> None:
         raise PermissionError("read-only output")
 
     monkeypatch.setattr(labelme._core._save_request, "write_annotation_file", fail)
     _edit(win=win, x=1)
+    path = win.current_annotation_file_path()
     win._actions.save.trigger()
-    assert _status(win=win)[::2] == ("Save failed", True)
+    assert _status(win=win) == ("Save failed", f"{path}\nread-only output", True)
 
-    answer_unsaved_changes_prompt(
-        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
-    )
     win._open_next_image()
     qtbot.waitUntil(lambda: win._document is not None and not win._image.isNull())
-    assert _status(win=win)[::2] == ("", False)
+    assert _status(win=win) == ("", "", False)
 
     _edit(win=win, x=2)
-    assert _status(win=win)[::2] == ("Unsaved changes", False)
+    assert _status(win=win) == ("Unsaved changes", "", False)
+

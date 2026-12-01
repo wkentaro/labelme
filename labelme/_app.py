@@ -4023,21 +4023,21 @@ class MainWindow(QtWidgets.QMainWindow):
     @_save_state.setter
     def _save_state(self, value: SaveState, /) -> None:
         self._save_state_value = value
-        label = self._status_bar.save
         match value.status:
             case Idle():
-                label.clear()
-            case Unsaved():
-                label.setText(self.tr("Unsaved changes"))
+                text, tooltip = "", ""
+            case Unsaved(failure=None):
+                text, tooltip = self.tr("Unsaved changes"), ""
+            case Unsaved(failure=Failed(path=path, error=error)):
+                text, tooltip = self.tr("Unsaved changes"), f"{path}\n{error}"
             case Saving(path=path):
-                label.setText(self.tr("Saving…"))
-                label.setToolTip(path)
+                text, tooltip = self.tr("Saving…"), path
             case Saved(path=path):
-                label.setText(self.tr("Saved"))
-                label.setToolTip(path)
+                text, tooltip = self.tr("Saved"), path
             case Failed(path=path, error=error):
-                label.setText(self.tr("Save failed"))
-                label.setToolTip(f"{path}\n{error}")
+                text, tooltip = self.tr("Save failed"), f"{path}\n{error}"
+        self._status_bar.save.setText(text)
+        self._status_bar.save.setToolTip(tooltip)
         self._status_bar.retry.setVisible(value.retry_path is not None)
 
     @property
