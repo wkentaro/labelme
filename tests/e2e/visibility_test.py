@@ -710,3 +710,16 @@ def test_converting_a_hidden_mask_keeps_each_polygon_hidden(
     assert [item.checkState() for item in label_list][-2:] == [
         Qt.CheckState.Unchecked
     ] * 2
+
+
+def test_duplicating_a_shape_shown_again_keeps_it_shown(
+    *, annotated_win: MainWindow
+) -> None:
+    _select_hidden_shape(win=annotated_win, index=1)
+    annotated_win._docks.label_list[1].setCheckState(Qt.CheckState.Checked)
+
+    annotated_win._actions.duplicate.trigger()
+
+    visibility = _visibility(win=annotated_win)
+    assert (visibility[1], visibility[-1]) == (True, True)
+    assert annotated_win._docks.label_list[1].checkState() == Qt.CheckState.Checked
