@@ -55,6 +55,7 @@ from ._core._annotation_file import ImageTooLargeError
 from ._core._document import Document
 from ._core._document import History
 from ._core._document import Revision
+from ._core._document import Snapshot
 from ._core._save_request import SaveRequest
 from ._core._shape import ConvertBlocker
 from ._core._shape import ConvertTarget
@@ -62,7 +63,6 @@ from ._core._shape import MergeBlocker
 from ._core._shape import Shape
 from ._core._shape import ShapeDict
 from ._core._shape import ShapeType
-from ._core._shape import shape_dicts_equal
 from ._image_prefetcher import ImagePrefetcher
 from ._model_manager import ModelManager
 from ._osam_worker import InferenceRequest
@@ -1828,9 +1828,9 @@ class MainWindow(QtWidgets.QMainWindow):
             return resolved
         return document.annotation_file_path
 
-    def _apply_annotation(self, *, annotation: Annotation) -> None:
+    def _apply_snapshot(self, *, snapshot: Snapshot) -> None:
         assert self._document is not None
-        edited = self._document.apply(annotation=annotation)
+        edited = self._document.apply(snapshot=snapshot)
         if edited is self._document:
             return
         self._document = edited
@@ -1838,11 +1838,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _apply_shapes(self, *, shapes: list[Shape]) -> None:
         assert self._document is not None
-        self._apply_annotation(
-            annotation=dataclasses.replace(
-                self._document.annotation,
-                shapes=[_shape_to_dict(shape=shape) for shape in shapes],
-            )
+        self._apply_snapshot(
+            snapshot=_snapshot(annotation=self._document.annotation, shapes=shapes)
         )
 
     def _on_revision_changed(self) -> None:
@@ -2222,12 +2219,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self._document = self._document.undo()
         annotation = self._document.annotation
         if annotation.shapes is not before.shapes:
+            hidden = {shape.id for shape in canvas.shapes if not shape.visible}
             canvas.selected_shapes = []
             self._docks.label_list.clear()
             self._load_shapes(
-                shapes=_restore_shapes(
-                    shape_dicts=annotation.shapes, shown=canvas.shapes
-                ),
+                shapes=[
+                    dataclasses.replace(
+                        _shape_from_dict(shape_dict=shape_dict),
+                        id=shape_id,
+                        visible=shape_id not in hidden,
+                    )
+                    for shape_dict, shape_id in zip(
+                        annotation.shapes, self._document.shape_ids, strict=True
+                    )
+                ],
                 replace=True,
             )
         if annotation.flags != before.flags:
@@ -2723,9 +2728,12 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_image_flag_changed(self) -> None:
         if self._document is None:
             return
-        self._apply_annotation(
-            annotation=dataclasses.replace(
-                self._document.annotation, flags=self._read_flag_dock_states()
+        self._apply_snapshot(
+            snapshot=Snapshot(
+                annotation=dataclasses.replace(
+                    self._document.annotation, flags=self._read_flag_dock_states()
+                ),
+                shape_ids=self._document.shape_ids,
             )
         )
 
@@ -2994,10 +3002,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_canvas_edited(self, shapes: list[Shape], /) -> None:
         assert self._document is not None
         edited = self._document.apply(
-            annotation=dataclasses.replace(
-                self._document.annotation,
-                shapes=[_shape_to_dict(shape=shape) for shape in shapes],
-            )
+            snapshot=_snapshot(annotation=self._document.annotation, shapes=shapes)
         )
         if edited is self._document:
             return
@@ -3640,10 +3645,8 @@ class MainWindow(QtWidgets.QMainWindow):
         flags = self._image_flags(flags=annotation.flags)
         self._load_flags(flags=flags, widget=self._docks.flag_list)
         history = History.start(
-            value=dataclasses.replace(
-                annotation,
-                shapes=[_shape_to_dict(shape=shape) for shape in shapes],
-                flags=flags,
+            value=_snapshot(
+                annotation=dataclasses.replace(annotation, flags=flags), shapes=shapes
             ),
             depth=self._config["canvas"]["num_backups"],
         )
@@ -4130,11 +4133,13 @@ class MainWindow(QtWidgets.QMainWindow):
         # but keep the image on the canvas.
         assert self._document is not None
         self._document = self._document.restart(
-            annotation=dataclasses.replace(
-                self._document.annotation,
+            snapshot=_snapshot(
+                annotation=dataclasses.replace(
+                    self._document.annotation,
+                    flags=self._image_flags(flags={}),
+                    other_data={},
+                ),
                 shapes=[],
-                flags=self._image_flags(flags={}),
-                other_data={},
             )
         )
         self._docks.label_list.clear()
@@ -4897,34 +4902,13 @@ def _shape_from_dict(*, shape_dict: ShapeDict) -> Shape:
     )
 
 
-def _restore_shapes(*, shape_dicts: list[ShapeDict], shown: list[Shape]) -> list[Shape]:
-    shapes = [_shape_from_dict(shape_dict=shape_dict) for shape_dict in shape_dicts]
-    for restored, kept in _matching_positions(
-        restored=shape_dicts, shown=[_shape_to_dict(shape=shape) for shape in shown]
-    ):
-        shapes[restored].visible = shown[kept].visible
-    return shapes
-
-
-def _matching_positions(
-    *, restored: list[ShapeDict], shown: list[ShapeDict]
-) -> list[tuple[int, int]]:
-    if len(restored) == len(shown):
-        return [(i, i) for i in range(len(restored))]
-    if len(restored) < len(shown):
-        return _subsequence_positions(fewer=restored, more=shown)
-    return [(j, i) for i, j in _subsequence_positions(fewer=shown, more=restored)]
-
-
-def _subsequence_positions(
-    *, fewer: list[ShapeDict], more: list[ShapeDict]
-) -> list[tuple[int, int]]:
-    pairs: list[tuple[int, int]] = []
-    for j, shape_dict in enumerate(more):
-        i = len(pairs)
-        if i < len(fewer) and shape_dicts_equal(a=fewer[i], b=shape_dict):
-            pairs.append((i, j))
-    return pairs
+def _snapshot(*, annotation: Annotation, shapes: list[Shape]) -> Snapshot:
+    return Snapshot(
+        annotation=dataclasses.replace(
+            annotation, shapes=[_shape_to_dict(shape=shape) for shape in shapes]
+        ),
+        shape_ids=tuple(shape.id for shape in shapes),
+    )
 
 
 def _text_models_unable_to_create(

@@ -8,7 +8,9 @@ import pytest
 from labelme._core._annotation_file import Annotation
 from labelme._core._document import Document
 from labelme._core._document import History
+from labelme._core._document import Snapshot
 from labelme._core._shape import ShapeDict
+from labelme._core._shape import ShapeId
 
 
 def test_history_starts_at_its_value_with_nothing_to_undo() -> None:
@@ -86,14 +88,24 @@ def _shape_dict(*, x: float = 0.0, mask: np.ndarray | None = None) -> ShapeDict:
     )
 
 
+def _snapshot(*, annotation: Annotation, shapes: list[ShapeDict]) -> Snapshot:
+    return Snapshot(
+        annotation=dataclasses.replace(annotation, shapes=shapes),
+        shape_ids=tuple(ShapeId(i) for i in range(len(shapes))),
+    )
+
+
 def _loaded(*shapes: ShapeDict) -> Document:
     history = History.start(
-        value=Annotation(
-            image_path="a.jpg",
-            image_data=b"",
+        value=_snapshot(
+            annotation=Annotation(
+                image_path="a.jpg",
+                image_data=b"",
+                shapes=[],
+                flags={"blurry": False},
+                other_data={},
+            ),
             shapes=list(shapes),
-            flags={"blurry": False},
-            other_data={},
         ),
         depth=10,
     )
@@ -107,7 +119,7 @@ def _loaded(*shapes: ShapeDict) -> Document:
 
 def _edited(*, document: Document, x: float) -> Document:
     return document.apply(
-        annotation=dataclasses.replace(document.annotation, shapes=[_shape_dict(x=x)])
+        snapshot=_snapshot(annotation=document.annotation, shapes=[_shape_dict(x=x)])
     )
 
 
@@ -222,7 +234,9 @@ def test_document_discard_keeps_what_the_file_holds() -> None:
 def test_document_added_flags_keep_the_value_an_annotation_holds() -> None:
     loaded = _loaded(_shape_dict())
     flagged = dataclasses.replace(loaded.annotation, flags={"blurry": True})
-    document = loaded.apply(annotation=flagged)
+    document = loaded.apply(
+        snapshot=Snapshot(annotation=flagged, shape_ids=loaded.shape_ids)
+    )
 
     document = document.add_flags(keys=["blurry"])
 
@@ -233,7 +247,7 @@ def test_document_restart_is_clean_with_nothing_to_undo() -> None:
     edited = _edited(document=_loaded(_shape_dict()), x=5.0)
 
     restarted = edited.restart(
-        annotation=dataclasses.replace(edited.annotation, shapes=[])
+        snapshot=_snapshot(annotation=edited.annotation, shapes=[])
     )
 
     assert restarted.annotation.shapes == []
@@ -246,13 +260,15 @@ def test_document_skips_identical_shapes_including_masks() -> None:
     document = _loaded(_shape_dict(), _shape_dict(mask=mask))
 
     same = document.apply(
-        annotation=dataclasses.replace(
-            document.annotation, shapes=[_shape_dict(), _shape_dict(mask=mask.copy())]
+        snapshot=_snapshot(
+            annotation=document.annotation,
+            shapes=[_shape_dict(), _shape_dict(mask=mask.copy())],
         )
     )
     edited = document.apply(
-        annotation=dataclasses.replace(
-            document.annotation, shapes=[_shape_dict(), _shape_dict(mask=~mask)]
+        snapshot=_snapshot(
+            annotation=document.annotation,
+            shapes=[_shape_dict(), _shape_dict(mask=~mask)],
         )
     )
 
