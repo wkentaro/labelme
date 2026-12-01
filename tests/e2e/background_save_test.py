@@ -933,3 +933,50 @@ def test_an_older_write_that_succeeds_after_undo_to_its_content_is_saved(
     assert win._can_continue()
     assert prompts == []
 
+
+def test_cancelled_delete_file_keeps_the_queued_write(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win, _source, copy = _open_copy_with_output_folder(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+    release = threading.Event()
+    entered: list[int] = []
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.append(len(entered))
+        if entered == [0]:
+            assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    qtbot.waitUntil(lambda: entered == [0])
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    messages: list[str] = []
+
+    def confirm(*, message: str) -> bool:
+        messages.append(message)
+        return False
+
+    monkeypatch.setattr(win, "_confirm_deletion", confirm)
+    QtCore.QTimer.singleShot(50, release.set)
+    win._actions.delete_file.trigger()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+
+    assert messages == [f'Delete "{copy.name}"? You can\'t undo this.']
+    assert entered == [0, 1]
+    written = json.loads(copy.read_text())
+    assert [shape["points"] for shape in written["shapes"]] == _canvas_points(win=win)
+    assert win._status_bar.save.text() == "Saved"
+    assert not has_unsaved_changes(win)
