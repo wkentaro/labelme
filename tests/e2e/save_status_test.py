@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import threading
 from pathlib import Path
 
@@ -156,6 +157,7 @@ def test_status_bar_after_opening_another_image_drops_a_failed_save(
     assert _status(win=win) == ("Unsaved changes", "", False)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
 def test_status_bar_after_a_failed_save_as_shows_the_error_and_retries_there(
     *,
     raw_win: MainWindow,
@@ -195,3 +197,4 @@ def test_status_bar_after_a_failed_save_as_shows_the_error_and_retries_there(
     assert _status(win=raw_win) == ("Saved", str(destination), False)
     assert destination.exists()
     assert not (tmp_path / "2011_000003.json").exists()
+
