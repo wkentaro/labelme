@@ -59,3 +59,12 @@ def test_an_edit_without_a_failure_offers_no_retry() -> None:
     assert state.status == Unsaved(failure=None)
     assert state.retry_path is None
     assert state.saving(path="a.json").status == Saving(path="a.json", failure=None)
+
+
+def test_retry_writes_where_the_save_failed_not_the_default_target() -> None:
+    target = SaveTarget(path="a.json", overwrite_confirmed=False)
+
+    state = SaveState(target=target).failed(path="b.json", error="denied")
+
+    assert state.retry_path == "b.json"
+    assert state.edited().retry_path == "b.json"

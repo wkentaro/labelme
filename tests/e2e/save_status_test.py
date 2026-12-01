@@ -155,3 +155,43 @@ def test_status_bar_after_opening_another_image_drops_a_failed_save(
     _edit(win=win, x=2)
     assert _status(win=win) == ("Unsaved changes", "", False)
 
+
+def test_status_bar_after_a_failed_save_as_shows_the_error_and_retries_there(
+    *,
+    raw_win: MainWindow,
+    qtbot: QtBot,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw_win._actions.save_auto.setChecked(False)
+    read_only = tmp_path / "read-only"
+    read_only.mkdir()
+    read_only.chmod(0o555)
+    destination = read_only / "chosen.json"
+    monkeypatch.setattr(
+        QtWidgets.QFileDialog,
+        "getSaveFileName",
+        lambda **_kwargs: (str(destination), ""),
+    )
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "critical",
+        lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Ok,
+    )
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+
+    _edit(win=raw_win, x=1)
+    raw_win._actions.save_as.trigger()
+    text, tooltip, retry_visible = _status(win=raw_win)
+    assert (text, retry_visible) == ("Save failed", True)
+    assert tooltip.startswith(f"{destination}\n")
+    assert "Permission denied" in tooltip
+
+    read_only.chmod(0o755)
+    raw_win._status_bar.retry.click()
+    qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
+    assert _status(win=raw_win) == ("Saved", str(destination), False)
+    assert destination.exists()
+    assert not (tmp_path / "2011_000003.json").exists()
