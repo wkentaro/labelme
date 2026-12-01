@@ -408,7 +408,6 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     label_dialog = win._label_dialog
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
     save_revision = win._save_revision
-    n_backups = len(canvas.shape_backups)
 
     schedule_on_dialog(
         label_dialog=label_dialog,
@@ -418,7 +417,7 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     qtbot.waitUntil(lambda: not label_dialog.isVisible(), timeout=3000)
 
     assert win._save_revision == save_revision
-    assert len(canvas.shape_backups) == n_backups
+    assert not win._actions.undo.isEnabled()
 
 
 def test_edit_label_records_the_new_label_and_repaints(

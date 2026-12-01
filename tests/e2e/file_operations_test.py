@@ -338,14 +338,12 @@ def test_undo_after_delete_file_does_not_restore_shapes(
     win._switch_canvas_mode(edit=True, create_mode=None)
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
     win.delete_selected_shapes()
-    assert canvas.can_restore_shape
     assert win._actions.undo.isEnabled()
 
     win.delete_file()
     assert canvas.shapes == []
 
     # Undo must not resurrect the annotations of the file removed from disk.
-    assert not canvas.can_restore_shape
     assert not win._actions.undo.isEnabled()
     win.undo_shape_edit()
     assert canvas.shapes == []

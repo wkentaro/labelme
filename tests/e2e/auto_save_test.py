@@ -218,7 +218,6 @@ def test_auto_save_on_undo_of_first_shape(
 
     assert not canvas.shapes
     assert len(_raw_auto_save_win._docks.label_list) == 0
-    assert not canvas.can_restore_shape
     assert not _raw_auto_save_win._actions.undo.isEnabled()
     qtbot.waitUntil(lambda: not _raw_auto_save_win._save_writer.is_busy)
     with annotation_file.open() as f:

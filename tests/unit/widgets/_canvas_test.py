@@ -807,9 +807,7 @@ def test_set_shape_visible_toggles_visibility(*, canvas: Canvas) -> None:
     assert canvas.shapes[0].visible is True
 
 
-def test_shape_visibility_survives_backup_and_restore(*, canvas: Canvas) -> None:
-    # `visible` is the one ephemeral view flag kept on the Qt-free Shape so it
-    # rides along the deepcopy-based undo/backup stack.
+def test_shape_visibility_survives_a_reload_of_its_copy(*, canvas: Canvas) -> None:
     shape = Shape(
         label="a",
         shape_type="rectangle",
@@ -819,11 +817,8 @@ def test_shape_visibility_survives_backup_and_restore(*, canvas: Canvas) -> None
     canvas.load_shapes(shapes=[shape])
 
     canvas.set_shape_visible(shape=canvas.shapes[0], value=False)
-    canvas.backup_shapes()
     canvas.load_shapes(shapes=[shape.copy()])
-    assert canvas.shapes[0].visible is False
 
-    canvas.restore_last_shape()
     assert canvas.shapes[0].visible is False
 
 
@@ -4774,7 +4769,8 @@ def test_ai_find_all_enter_commits_the_draft_as_one_step(
     *, canvas: Canvas, qtbot: QtBot
 ) -> None:
     _ai_find_all_canvas(canvas=canvas)
-    backups = len(canvas.shape_backups)
+    edits: list[list[Shape]] = []
+    canvas.edited.connect(edits.append)
     queries: list[str] = []
 
     def add(
@@ -4790,7 +4786,7 @@ def test_ai_find_all_enter_commits_the_draft_as_one_step(
     qtbot.keyClick(canvas, Qt.Key.Key_Return)
 
     assert len(canvas.shapes) == 2
-    assert len(canvas.shape_backups) == backups + 1
+    assert edits == []
     assert queries == [""]
     assert not canvas.has_ai_find_all_draft
 
@@ -4927,15 +4923,14 @@ def test_ai_find_all_escape_discards_the_draft_during_a_rerun(
 
 def test_ai_find_all_draft_is_discarded_when_shapes_change(*, canvas: Canvas) -> None:
     _ai_find_all_canvas(canvas=canvas)
-    canvas.shapes.append(
-        Shape(shape_type="rectangle", points=np.array([(0.0, 0.0), (1.0, 1.0)]))
-    )
-    canvas.backup_shapes()
-    canvas.backup_shapes()
     _draw_box(canvas=canvas, corners=((5, 5), (15, 20)))
     assert canvas.has_ai_find_all_draft
 
-    canvas.restore_last_shape()
+    canvas.load_shapes(
+        shapes=[
+            Shape(shape_type="rectangle", points=np.array([(0.0, 0.0), (1.0, 1.0)]))
+        ]
+    )
 
     assert not canvas.has_ai_find_all_draft
 
@@ -4946,7 +4941,7 @@ def test_ai_find_all_clearing_the_draft_drops_a_pending_box(*, canvas: Canvas) -
     _worker(canvas=canvas).paused = True
     _draw_box(canvas=canvas, corners=((40, 5), (50, 20)))
 
-    canvas.backup_shapes()  # Any Shape change, such as toggling visibility.
+    canvas.discard_ai_find_all_draft()
     _worker(canvas=canvas).resume()
 
     assert not canvas.has_ai_find_all_draft
@@ -5228,11 +5223,9 @@ def test_mask_render_cache_survives_undo_reload_and_clears_on_reset(
     assert contours.call_count == 1
     assert shape.mask is not None
     shape.mask[0, 0] = False
-    canvas.backup_shapes()
     paint()
     assert contours.call_count == 2
-    canvas.restore_last_shape()
-    canvas.load_shapes(shapes=canvas.shapes)
+    canvas.load_shapes(shapes=[s.copy() for s in canvas.shapes])
     paint()
     assert contours.call_count == 2
     canvas.reset_state()

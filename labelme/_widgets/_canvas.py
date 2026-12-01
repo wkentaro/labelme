@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import collections
 import copy
 import dataclasses
 import enum
@@ -307,7 +306,6 @@ class _CanvasMode(enum.Enum):
 class Canvas(QtWidgets.QWidget):
     _epsilon: float
     _double_click: Literal["close"] | None
-    _num_backups: int
     _allow_out_of_bounds_points: bool
     _crosshair: dict[str, bool]
     _ai_preview_timer: QtCore.QTimer
@@ -345,7 +343,7 @@ class Canvas(QtWidgets.QWidget):
     canvas_context_menu: QtWidgets.QMenu
     context_menu_origin: QtCore.QPoint | None
     _right_click_shape: Shape | None
-    shape_backups: collections.deque[list[Shape]]
+    _committed_points: list[np.ndarray]
     _is_moving_shape: bool
     _is_pointer_held: bool
     selected_shapes: list[Shape]
@@ -435,7 +433,6 @@ class Canvas(QtWidgets.QWidget):
             raise ValueError(
                 f"Unexpected value for double_click event: {self._double_click}"
             )
-        self._num_backups = kwargs.pop("num_backups", 10)
         self._allow_out_of_bounds_points = kwargs.pop(
             "allow_out_of_bounds_points", False
         )
@@ -759,7 +756,7 @@ class Canvas(QtWidgets.QWidget):
     def _commit_ai_find_all_draft(self) -> None:
         draft = self._ai_find_all_draft
         if draft is None or not draft.shapes:
-            self._discard_ai_find_all_draft()
+            self.discard_ai_find_all_draft()
             return
         # The draft stays on screen under the label dialog.
         self.ai_find_all_draft_committed.emit(
@@ -769,7 +766,7 @@ class Canvas(QtWidgets.QWidget):
             ),
             draft.query,
         )
-        self._discard_ai_find_all_draft()  # Adding Shapes already dropped it.
+        self.discard_ai_find_all_draft()  # Adding Shapes already dropped it.
 
     def _propose_ai_find_all_batch(
         self,
@@ -800,7 +797,7 @@ class Canvas(QtWidgets.QWidget):
         self._ai_find_all_pending = shapes
         self.update()
 
-    def _discard_ai_find_all_draft(self) -> None:
+    def discard_ai_find_all_draft(self) -> None:
         if not self.has_ai_find_all_draft:
             return
         self._clear_ai_find_all_draft()
@@ -1095,30 +1092,12 @@ class Canvas(QtWidgets.QWidget):
         self._ai_inference_failed = True
         self.inference_failed.emit(error)
 
-    def backup_shapes(self) -> None:
-        self.shape_backups.append([s.copy() for s in self.shapes])
-        # The draft was suppressed against the Shapes before this change.
-        self._discard_ai_find_all_draft()
-
-    @property
-    def can_restore_shape(self) -> bool:
-        MIN_SHAPE_BACKUPS_FOR_UNDO: Final = 2
-
-        return len(self.shape_backups) >= MIN_SHAPE_BACKUPS_FOR_UNDO
-
-    def restore_last_shape(self) -> None:
-        if not self.can_restore_shape:
-            return
-        # Label rebuilding completes [..., A, B] -> [...] -> [..., A].
-        self.shape_backups.pop()  # discard current state
-        self.shapes = self.shape_backups.pop()
-        self._discard_ai_find_all_draft()
-        self.selected_shapes.clear()
-        self._drag_anchor = None
-        self.update()
+    def _mark_shapes_committed(self) -> None:
+        self._committed_points = [s.points.copy() for s in self.shapes]
+        self.discard_ai_find_all_draft()
 
     def _commit_edit(self) -> None:
-        self.backup_shapes()
+        self._mark_shapes_committed()
         self.edited.emit(self.shapes)
 
     @override
@@ -2167,10 +2146,9 @@ class Canvas(QtWidgets.QWidget):
         self._is_moving_shape = False
         # Compare every shape: the hovered shape can differ from the dragged
         # one, e.g. a point shape inside a box leaves the box hovered (#2844).
-        backup = self.shape_backups[-1]
-        if len(backup) != len(self.shapes) or any(
-            not np.array_equal(before.points, after.points)
-            for before, after in zip(backup, self.shapes)
+        if len(self._committed_points) != len(self.shapes) or any(
+            not np.array_equal(before, after.points)
+            for before, after in zip(self._committed_points, self.shapes)
         ):
             self._commit_edit()
 
@@ -3222,7 +3200,7 @@ class Canvas(QtWidgets.QWidget):
             ):
                 self._cancel_current_shape()
             elif key == Qt.Key.Key_Escape and self.has_ai_find_all_draft:
-                self._discard_ai_find_all_draft()  # Also drops a pending re-run.
+                self.discard_ai_find_all_draft()  # Also drops a pending re-run.
             elif self.is_ai_finalizing:
                 pass
             elif (
@@ -3377,7 +3355,7 @@ class Canvas(QtWidgets.QWidget):
 
     def load_shapes(self, *, shapes: list[Shape], replace: bool = True) -> None:
         self.shapes = list(shapes) if replace else self.shapes + list(shapes)
-        self.backup_shapes()
+        self._mark_shapes_committed()
         self._reset_interaction_state()
         self.update()
 
@@ -3423,7 +3401,7 @@ class Canvas(QtWidgets.QWidget):
         self._drag_anchor = None
         self._stroke_press = None
         self.shapes = []
-        self.shape_backups = collections.deque(maxlen=self._num_backups)
+        self._committed_points = []
         self._is_moving_shape = False
         self._is_pointer_held = False
         self.selected_shapes = []

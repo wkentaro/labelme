@@ -56,7 +56,6 @@ def test_toggle_all_shapes_flips_a_selected_group_once(
     label_list = annotated_win._docks.label_list
     for i in (0, 1):
         label_list.select_item(item=label_list[i])
-    n_backups = len(canvas.shape_backups)
     repainted_rows: list[int] = []
     label_list._model.dataChanged.connect(
         lambda top_left, *_: repainted_rows.append(top_left.row())
@@ -66,10 +65,10 @@ def test_toggle_all_shapes_flips_a_selected_group_once(
 
     assert not any(shape.visible for shape in canvas.shapes)
     assert all(item.checkState() == Qt.CheckState.Unchecked for item in label_list)
-    # One Undo step for the whole action, not one per Shape.
-    assert len(canvas.shape_backups) == n_backups + 1
     # The view repaints a checkbox only when the model reports the change.
     assert sorted(repainted_rows) == list(range(len(label_list)))
+    annotated_win.undo_shape_edit()
+    assert all(shape.visible for shape in canvas.shapes)
 
 
 def test_toggle_individual_shape(
@@ -112,8 +111,7 @@ def test_visibility_preserved_when_undoing_unrelated_edit(
     label_list[hidden_index].setCheckState(Qt.CheckState.Unchecked)
     assert not canvas.shapes[hidden_index].visible
 
-    canvas.shapes[0].points[0] += [5.0, 5.0]
-    canvas.backup_shapes()
+    nudge_shape_right(qtbot=qtbot, win=annotated_win, shape_index=0)
 
     annotated_win.undo_shape_edit()
 
@@ -331,7 +329,6 @@ def test_recoloring_a_mixed_selection_keeps_each_visibility(
     label_list.clearSelection()
     label_list.select_item(item=label_list[0])
     label_list.select_item(item=label_list[1])
-    backups = len(canvas.shape_backups)
 
     # Settings calls this when the shape colors change.
     annotated_win._shape_color_preview = {
@@ -341,6 +338,7 @@ def test_recoloring_a_mixed_selection_keeps_each_visibility(
     annotated_win._refresh_shape_colors()
 
     assert [shape.visible for shape in canvas.shapes[:2]] == [True, False]
-    assert len(canvas.shape_backups) == backups
+    annotated_win.undo_shape_edit()
+    assert canvas.shapes[1].visible
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
