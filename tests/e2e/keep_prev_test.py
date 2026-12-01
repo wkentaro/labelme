@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from PySide6.QtCore import Qt
+
 from .conftest import MainWinFactory
 from .conftest import has_unsaved_changes
 
@@ -49,6 +51,25 @@ def test_keep_prev_carries_shapes_onto_an_image_without_a_file(
     assert len(win._canvas_widgets.canvas.shapes) == carried
     assert has_unsaved_changes(win)
     win.mark_clean()
+
+
+def test_keep_prev_carries_a_hidden_shape_hidden(
+    *, main_win: MainWinFactory, data_path: Path
+) -> None:
+    win = main_win(
+        file_or_dir=data_path / "annotated/2011_000003.jpg",
+        config_overrides={"keep_prev": True, "auto_save": False},
+    )
+    win._docks.label_list[0].setCheckState(Qt.CheckState.Unchecked)
+
+    assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000003.jpg"))
+
+    visibility = [shape.visible for shape in win._canvas_widgets.canvas.shapes]
+    check_state = win._docks.label_list[0].checkState()
+    win.mark_clean()
+
+    assert visibility[:2] == [False, True]
+    assert check_state == Qt.CheckState.Unchecked
 
 
 def test_keep_prev_does_not_carry_shapes_onto_the_reloaded_image(

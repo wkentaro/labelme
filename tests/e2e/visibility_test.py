@@ -303,14 +303,14 @@ def _mask_shape(*, xmin: int, ymin: int, size: int) -> dict[str, object]:
     }
 
 
-def test_undo_after_a_merge_keeps_an_unrelated_shape_hidden(
+def _open_masks(
     *,
     qtbot: QtBot,
     main_win: MainWinFactory,
     data_path: Path,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+) -> MainWindow:
     raw_image_path = data_path / "raw/2011_000003.jpg"
     annotation_path = tmp_path / "masks.json"
     annotation_path.write_text(
@@ -337,6 +337,24 @@ def test_undo_after_a_merge_keeps_an_unrelated_shape_hidden(
     answer_unsaved_changes_prompt(
         monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
     )
+    return win
+
+
+def test_undo_after_a_merge_keeps_an_unrelated_shape_hidden(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = _open_masks(
+        qtbot=qtbot,
+        main_win=main_win,
+        data_path=data_path,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
     canvas = win._canvas_widgets.canvas
     win._docks.label_list[2].setCheckState(Qt.CheckState.Unchecked)
     canvas.select_shapes(shapes=canvas.shapes[:2])
@@ -347,6 +365,41 @@ def test_undo_after_a_merge_keeps_an_unrelated_shape_hidden(
 
     assert _visibility(win=win) == [True, True, False]
     assert win._docks.label_list[2].checkState() == Qt.CheckState.Unchecked
+
+
+def test_undo_after_merging_hidden_shapes_keeps_them_hidden(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = _open_masks(
+        qtbot=qtbot,
+        main_win=main_win,
+        data_path=data_path,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    for i in (0, 1):
+        label_list.select_item(item=label_list[i])
+    label_list[0].setCheckState(Qt.CheckState.Unchecked)
+    assert _visibility(win=win) == [False, False, True]
+    canvas.select_shapes(shapes=canvas.shapes[:2])
+    win._actions.merge.trigger()
+    assert len(canvas.shapes) == 2
+
+    win._actions.undo.trigger()
+
+    assert _visibility(win=win) == [False, False, True]
+    assert [item.checkState() for item in label_list] == [
+        Qt.CheckState.Unchecked,
+        Qt.CheckState.Unchecked,
+        Qt.CheckState.Checked,
+    ]
 
 
 def test_undo_after_deleting_one_of_two_identical_shapes_keeps_the_other_hidden(
@@ -380,6 +433,49 @@ def test_undo_after_deleting_one_of_two_identical_shapes_keeps_the_other_hidden(
 
     assert _visibility(win=win) == hidden
     assert win._docks.label_list[copy_index].checkState() == Qt.CheckState.Unchecked
+
+
+def test_undo_after_swapping_two_identical_shapes_undoes_the_swap(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={"auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    last = len(canvas.shapes) - 1
+    canvas.select_shapes(shapes=[canvas.shapes[last]])
+    win._actions.duplicate.trigger()
+    copy_index = last + 1
+    label_list[copy_index].setCheckState(Qt.CheckState.Unchecked)
+    hidden = _visibility(win=win)
+    label_list.clearSelection()
+    label_list.select_item(item=label_list[last])
+    label_list.dropEvent(
+        QDropEvent(
+            QPointF(5, label_list.viewport().height() + 50),
+            Qt.DropAction.MoveAction,
+            QMimeData(),
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+    )
+    assert _visibility(win=win)[last:] == [False, True]
+
+    win._actions.undo.trigger()
+
+    assert len(canvas.shapes) == copy_index + 1
+    assert _visibility(win=win) == hidden
+    assert label_list[copy_index].checkState() == Qt.CheckState.Unchecked
 
 
 def test_undo_after_hiding_mid_drag_undoes_only_the_drag(
