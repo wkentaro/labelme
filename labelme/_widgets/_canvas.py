@@ -343,7 +343,6 @@ class Canvas(QtWidgets.QWidget):
     canvas_context_menu: QtWidgets.QMenu
     context_menu_origin: QtCore.QPoint | None
     _right_click_shape: Shape | None
-    _committed_points: list[np.ndarray]
     _is_moving_shape: bool
     _is_pointer_held: bool
     selected_shapes: list[Shape]
@@ -1092,12 +1091,8 @@ class Canvas(QtWidgets.QWidget):
         self._ai_inference_failed = True
         self.inference_failed.emit(error)
 
-    def _mark_shapes_committed(self) -> None:
-        self._committed_points = [s.points.copy() for s in self.shapes]
-        self.discard_ai_find_all_draft()
-
     def _commit_edit(self) -> None:
-        self._mark_shapes_committed()
+        self.discard_ai_find_all_draft()
         self.edited.emit(self.shapes)
 
     @override
@@ -2144,13 +2139,7 @@ class Canvas(QtWidgets.QWidget):
         if not self._is_moving_shape:
             return
         self._is_moving_shape = False
-        # Compare every shape: the hovered shape can differ from the dragged
-        # one, e.g. a point shape inside a box leaves the box hovered (#2844).
-        if len(self._committed_points) != len(self.shapes) or any(
-            not np.array_equal(before, after.points)
-            for before, after in zip(self._committed_points, self.shapes)
-        ):
-            self._commit_edit()
+        self._commit_edit()
 
     def _can_close_shape(self) -> bool:
         if self.mode != _CanvasMode.CREATE:
@@ -3355,7 +3344,7 @@ class Canvas(QtWidgets.QWidget):
 
     def load_shapes(self, *, shapes: list[Shape], replace: bool = True) -> None:
         self.shapes = list(shapes) if replace else self.shapes + list(shapes)
-        self._mark_shapes_committed()
+        self.discard_ai_find_all_draft()
         self._reset_interaction_state()
         self.update()
 
@@ -3401,7 +3390,6 @@ class Canvas(QtWidgets.QWidget):
         self._drag_anchor = None
         self._stroke_press = None
         self.shapes = []
-        self._committed_points = []
         self._is_moving_shape = False
         self._is_pointer_held = False
         self.selected_shapes = []

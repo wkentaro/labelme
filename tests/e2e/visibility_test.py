@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
@@ -15,7 +16,10 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
+from .conftest import image_to_widget_pos
+from .conftest import move_held_mouse
 from .conftest import nudge_shape_right
+from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -203,6 +207,42 @@ def test_undo_after_an_edit_undoes_the_later_hide(
     assert label_list[1].checkState() == Qt.CheckState.Checked
     assert np.array_equal(canvas.shapes[0].points, nudged_points)
     assert has_unsaved_changes(win)
+
+
+def test_undo_after_hiding_mid_drag_undoes_the_drag_and_the_hide(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={"auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "_can_continue", lambda: True)
+    canvas = win._canvas_widgets.canvas
+    loaded_points = canvas.shapes[0].points.copy()
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    start = image_to_widget_pos(
+        canvas=canvas, image_pos=QPointF(*loaded_points.mean(axis=0))
+    )
+    end = start + QPoint(30, 20)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=start)
+    move_held_mouse(canvas=canvas, button=Qt.MouseButton.LeftButton, pos=end)
+    assert not np.array_equal(canvas.shapes[0].points, loaded_points)
+    qtbot.keyClick(canvas, Qt.Key.Key_T)
+    assert not canvas.shapes[0].visible
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=end)
+
+    win._actions.undo.trigger()
+
+    assert all(shape.visible for shape in canvas.shapes)
+    assert np.array_equal(canvas.shapes[0].points, loaded_points)
+    assert not has_unsaved_changes(win)
+    assert not win._actions.undo.isEnabled()
 
 
 def test_multi_select_toggle_propagates(

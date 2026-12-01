@@ -3005,6 +3005,8 @@ class MainWindow(QtWidgets.QMainWindow):
     # Callback functions:
 
     def _on_canvas_edited(self, shapes: list[Shape], /) -> None:
+        if self._history and _saved_shapes_equal(a=self._history[-1], b=shapes):
+            return
         self._record_shapes(shapes=shapes)
         self._cancel_deferred_fit_selection()
         kept = set(shapes)
