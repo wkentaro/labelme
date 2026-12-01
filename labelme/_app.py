@@ -2699,6 +2699,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._canvas_widgets.canvas.load_shapes(shapes=shapes, replace=replace)
 
     def _commit_shapes(self, *, shapes: list[Shape]) -> None:
+        self._hidden_shape_ids.update(shape.id for shape in shapes if not shape.visible)
         self._docks.label_list.clear()
         self._load_shapes(shapes=shapes, replace=True)
         self._apply_shapes(shapes=shapes)
@@ -2851,7 +2852,6 @@ class MainWindow(QtWidgets.QMainWindow):
         # A pasted or duplicated copy of a locked shape starts out editable.
         for shape in shapes:
             shape.locked = False
-        self._hidden_shape_ids.update(shape.id for shape in shapes if not shape.visible)
         self._commit_shapes(shapes=[*self._canvas_widgets.canvas.shapes, *shapes])
         self._canvas_widgets.canvas.select_shapes(shapes=shapes)
 
