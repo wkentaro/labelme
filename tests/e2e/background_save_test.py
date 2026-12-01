@@ -21,6 +21,7 @@ from labelme._core._save_request import SaveRequest
 from labelme._core._shape import Shape
 
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
 from .conftest import nudge_shape_right
 from .conftest import open_document
@@ -532,3 +533,41 @@ def test_undo_to_a_revision_still_writing_waits_for_its_second_write(
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     assert not has_unsaved_changes(win)
     assert win._status_bar.save.text() == "Saved"
+
+
+def test_undo_to_a_write_that_succeeded_before_a_queued_one_failed_is_clean(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+    release = threading.Event()
+    entered: list[int] = []
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.append(len(entered))
+        if entered == [0]:
+            assert release.wait(5), "test did not release the writer"
+            original(request=request)
+            return
+        raise PermissionError("read-only output")
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    qtbot.waitUntil(lambda: entered == [0])
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    release.set()
+    qtbot.waitUntil(lambda: win._status_bar.save.text() == "Save failed")
+
+    win._actions.undo.trigger()
+
+    assert not has_unsaved_changes(win)
+    assert win._status_bar.save.text() == ""

@@ -1865,7 +1865,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except (AnnotationFileError, OSError, ValueError) as error:
             self._show_save_failure(label_path=label_path, error=error)
             return
-        self._document = self._document.mark_writing()
+        self._document = self._document.start_write()
         self._status_bar.save.setText(self.tr("Saving…"))
         self._status_bar.save.setToolTip(label_path)
         self._status_bar.retry.hide()
@@ -1875,13 +1875,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self, request: SaveRequest, revision: Revision, error: BaseException | None, /
     ) -> None:
         assert self._document is not None
+        if error is None:
+            self._document = self._document.write_succeeded(
+                path=request.filename, revision=revision
+            )
         if self._save_writer.is_busy:
             return
-        if error is None:
-            self._document = self._document.mark_written(revision=revision)
+        self._document = self._document.writes_settled()
         if revision != self._document.revision:
+            self._sync_unsaved_changes()
             return
-        if error is not None:
+        if error is not None and self._document.has_unsaved_changes():
             self._show_save_failure(label_path=request.filename, error=error)
             return
         self._record_saved_annotation(label_path=request.filename)
@@ -1907,7 +1911,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def mark_clean(self) -> None:
         if self._document is not None:
-            self._document = self._document.mark_clean()
+            self._document = self._document.discard()
         self._sync_unsaved_changes()
 
     def _sync_unsaved_changes(self) -> None:
@@ -2777,10 +2781,6 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _record_saved_annotation(self, *, label_path: str) -> None:
-        assert self._document is not None
-        self._document = dataclasses.replace(
-            self._document, annotation_file_path=label_path
-        )
         self._refresh_image_list_checkmarks(label_path=label_path)
         self._failed_save_path = None
         self._status_bar.save.setText(self.tr("Saved"))
@@ -2826,7 +2826,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 message=self.tr("<b>%s</b>") % self._save_error_text(error=e),
             )
             return False
-        self._document = self._document.mark_written(revision=revision)
+        self._document = self._document.write_succeeded(
+            path=request.filename, revision=revision
+        )
         self._record_saved_annotation(label_path=request.filename)
         return True
 
@@ -3649,7 +3651,7 @@ class MainWindow(QtWidgets.QMainWindow):
             image_path=image_path,
             annotation_file_path=annotation_file_path,
             history=history,
-            clean_revision=None if carry_prev_shapes else history.revision,
+            saved_revision=None if carry_prev_shapes else history.revision,
         )
         self._on_revision_changed()
         self._actions.delete_file.setEnabled(self.has_annotation_file())

@@ -72,7 +72,9 @@ class Document:
     image_path: str
     annotation_file_path: str | None
     history: History[Annotation]
-    clean_revision: Revision | None
+    saved_revision: Revision | None
+    writing: bool = False
+    discarded: bool = False
 
     @property
     def annotation(self) -> Annotation:
@@ -83,7 +85,9 @@ class Document:
         return self.history.revision
 
     def has_unsaved_changes(self) -> bool:
-        return self.history.revision != self.clean_revision
+        if self.discarded:
+            return False
+        return self.writing or self.history.revision != self.saved_revision
 
     def can_undo(self) -> bool:
         return self.history.can_undo()
@@ -107,15 +111,18 @@ class Document:
             and self._holds_shapes(shapes=annotation.shapes)
         ):
             return self
-        return dataclasses.replace(self, history=self.history.push(value=annotation))
+        return dataclasses.replace(
+            self, history=self.history.push(value=annotation), discarded=False
+        )
 
     def undo(self) -> Document:
-        return dataclasses.replace(self, history=self.history.undo())
+        return dataclasses.replace(self, history=self.history.undo(), discarded=False)
 
     def restart(self, *, annotation: Annotation) -> Document:
+        history = self.history.restart(value=annotation)
         return dataclasses.replace(
-            self, history=self.history.restart(value=annotation)
-        ).mark_clean()
+            self, history=history, saved_revision=history.revision, discarded=False
+        )
 
     def add_flags(self, *, keys: Iterable[str]) -> Document:
         added = dict.fromkeys(keys, False)
@@ -128,16 +135,21 @@ class Document:
             ),
         )
 
+    def discard(self) -> Document:
+        return dataclasses.replace(self, discarded=True)
+
     def prepare_save(self, *, path: str) -> Document:
         if path == self.annotation_file_path:
             return self
-        return dataclasses.replace(self, clean_revision=None)
+        return dataclasses.replace(self, saved_revision=None)
 
-    def mark_clean(self) -> Document:
-        return dataclasses.replace(self, clean_revision=self.history.revision)
+    def start_write(self) -> Document:
+        return dataclasses.replace(self, writing=True)
 
-    def mark_writing(self) -> Document:
-        return dataclasses.replace(self, clean_revision=None)
+    def write_succeeded(self, *, path: str, revision: Revision) -> Document:
+        return dataclasses.replace(
+            self, annotation_file_path=path, saved_revision=revision
+        )
 
-    def mark_written(self, *, revision: Revision) -> Document:
-        return dataclasses.replace(self, clean_revision=revision)
+    def writes_settled(self) -> Document:
+        return dataclasses.replace(self, writing=False)

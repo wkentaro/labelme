@@ -184,7 +184,7 @@ def test_undo_after_a_failed_save_as_keeps_the_unsaved_mark(
     assert win._status_bar.retry.isVisible()
 
 
-def test_undo_to_discarded_shapes_is_clean(
+def test_undo_to_discarded_shapes_keeps_the_unsaved_mark(
     *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path, tmp_path: Path
 ) -> None:
     win = main_win(
@@ -196,12 +196,16 @@ def test_undo_to_discarded_shapes_is_clean(
     canvas = win._canvas_widgets.canvas
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
     qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    # Discarding to open a folder clears the mark but keeps the Shapes open.
     win.mark_clean()
     qtbot.keyClick(canvas, Qt.Key.Key_Right)
 
+    # Back to the discarded Shapes, which the file does not hold.
     win.undo_shape_edit()
 
-    assert not has_unsaved_changes(win)
+    is_changed = has_unsaved_changes(win)
+    win.mark_clean()
+    assert is_changed
 
 
 def test_undo_past_a_manual_save_keeps_the_unsaved_mark(

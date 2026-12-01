@@ -87,3 +87,25 @@ def test_undo_after_a_failed_save_to_the_opened_file_is_clean(
     win._actions.undo.trigger()
 
     assert not has_unsaved_changes(win)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_undo_after_a_failed_auto_save_to_the_opened_file_is_clean(
+    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    folder_mode = label_file.parent.stat().st_mode
+    label_file.parent.chmod(0o555)
+    try:
+        nudge_shape_right(qtbot=qtbot, win=win)
+        qtbot.waitUntil(lambda: win._status_bar.save.text() == "Save failed")
+    finally:
+        label_file.parent.chmod(folder_mode)
+
+    win._actions.undo.trigger()
+
+    assert not has_unsaved_changes(win)
+    assert win._status_bar.save.text() == ""
+    assert not win._status_bar.retry.isVisible()

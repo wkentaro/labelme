@@ -101,7 +101,7 @@ def _loaded(*shapes: ShapeDict) -> Document:
         image_path="a.jpg",
         annotation_file_path="a.json",
         history=history,
-        clean_revision=history.revision,
+        saved_revision=history.revision,
     )
 
 
@@ -115,7 +115,7 @@ def test_document_opens_clean() -> None:
     assert not _loaded(_shape_dict()).has_unsaved_changes()
 
 
-def test_document_undo_to_the_clean_revision_is_clean() -> None:
+def test_document_undo_to_the_saved_revision_is_clean() -> None:
     edited = _edited(document=_loaded(_shape_dict()), x=5.0)
 
     assert edited.has_unsaved_changes()
@@ -129,23 +129,57 @@ def test_document_edited_back_to_the_saved_content_stays_unsaved() -> None:
     assert document.has_unsaved_changes()
 
 
-def test_document_writing_is_unsaved_until_the_write_succeeds() -> None:
+def test_document_writing_is_unsaved_until_the_writes_settle() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    written = edited.start_write().write_succeeded(
+        path="a.json", revision=edited.revision
+    )
+
+    assert written.has_unsaved_changes()
+    assert not written.writes_settled().has_unsaved_changes()
+
+
+def test_document_undo_during_a_write_stays_unsaved() -> None:
     loaded = _loaded(_shape_dict())
 
-    writing = loaded.mark_writing()
+    writing = _edited(document=loaded, x=5.0).start_write().undo()
 
+    assert writing.revision == loaded.revision
     assert writing.has_unsaved_changes()
-    assert not writing.mark_written(revision=loaded.revision).has_unsaved_changes()
 
 
 def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
-    writing = _edited(document=_loaded(_shape_dict()), x=5.0).mark_writing()
+    writing = _edited(document=_loaded(_shape_dict()), x=5.0).start_write()
     written_revision = writing.revision
 
-    document = _edited(document=writing, x=9.0).mark_written(revision=written_revision)
+    document = (
+        _edited(document=writing, x=9.0)
+        .write_succeeded(path="a.json", revision=written_revision)
+        .writes_settled()
+    )
 
     assert document.has_unsaved_changes()
     assert not document.undo().has_unsaved_changes()
+
+
+def test_document_a_failed_write_keeps_what_the_file_holds() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    failed = edited.start_write().writes_settled()
+
+    assert failed.has_unsaved_changes()
+    assert not failed.undo().has_unsaved_changes()
+
+
+def test_document_a_write_elsewhere_makes_its_target_the_file() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0).prepare_save(path="b.json")
+
+    written = edited.write_succeeded(path="b.json", revision=edited.revision)
+
+    assert written.annotation_file_path == "b.json"
+    assert not written.has_unsaved_changes()
+    assert written.undo().has_unsaved_changes()
 
 
 def test_document_saving_elsewhere_makes_undo_to_the_opened_revision_unsaved() -> None:
@@ -177,11 +211,12 @@ def test_document_added_flags_reach_every_revision_without_unsaved_changes() -> 
     assert not undone.has_unsaved_changes()
 
 
-def test_document_discard_is_clean_and_undo_past_it_is_unsaved() -> None:
-    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).mark_clean()
+def test_document_discard_keeps_what_the_file_holds() -> None:
+    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
 
     assert not discarded.has_unsaved_changes()
-    assert discarded.undo().has_unsaved_changes()
+    assert _edited(document=discarded, x=9.0).undo().has_unsaved_changes()
+    assert not discarded.undo().has_unsaved_changes()
 
 
 def test_document_restart_is_clean_with_nothing_to_undo() -> None:
