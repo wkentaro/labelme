@@ -2440,16 +2440,17 @@ class Canvas(QtWidgets.QWidget):
         if self._last_hover.shape in shapes:
             self._last_hover = _Hover()
 
-    def delete_selected(self) -> None:
+    def delete_selected(self) -> bool:
         removed = self._movable_selected_shapes()
         if not removed:
-            return
+            return False
         self.shapes = [s for s in self.shapes if s not in removed]
         self._forget_hover(shapes=removed)
         self.selected_shapes = [s for s in self.selected_shapes if s not in removed]
         self._set_ai_existing_shape_highlights(shapes=[])
         self._commit_edit()
-        self.select_shapes(shapes=self.selected_shapes)
+        self.update()
+        return True
 
     @override
     def paintEvent(self, a0: QtGui.QPaintEvent, /) -> None:

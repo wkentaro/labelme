@@ -2582,6 +2582,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._load_selected_image(item, item)
 
     def _on_shape_selection_changed(self, selected_shapes: list[Shape], /) -> None:
+        label_list = self._docks.label_list
+        for shape in selected_shapes:
+            label_list.scroll_to_item(item=label_list.find_item(shape_id=shape.id))
+        self._show_shape_selection(selected_shapes=selected_shapes)
+
+    def _show_shape_selection(self, *, selected_shapes: list[Shape]) -> None:
         self._docks.label_list.item_selection_changed.disconnect(
             self._label_selection_changed
         )
@@ -2590,7 +2596,6 @@ class MainWindow(QtWidgets.QMainWindow):
         for shape in self._canvas_widgets.canvas.selected_shapes:
             item = self._docks.label_list.find_item(shape_id=shape.id)
             self._docks.label_list.select_item(item=item)
-            self._docks.label_list.scroll_to_item(item=item)
         self._docks.label_list.item_selection_changed.connect(
             self._label_selection_changed
         )
@@ -4623,7 +4628,9 @@ class MainWindow(QtWidgets.QMainWindow):
         return str(Path(self._document.image_path).parent)
 
     def delete_selected_shapes(self) -> None:
-        self._canvas_widgets.canvas.delete_selected()
+        canvas = self._canvas_widgets.canvas
+        if canvas.delete_selected():
+            self._show_shape_selection(selected_shapes=canvas.selected_shapes)
 
     def _load_from_file_or_dir(self, *, file_or_dir: str) -> None:
         if not file_or_dir:
