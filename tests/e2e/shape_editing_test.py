@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PySide6.QtCore import QMimeData
+from PySide6.QtCore import QPoint
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDropEvent
@@ -21,6 +22,9 @@ from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from ..mask_utils import shapes_to_label
 from .conftest import MainWinFactory
+from .conftest import has_unsaved_changes
+from .conftest import image_to_widget_pos
+from .conftest import move_held_mouse
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -315,6 +319,63 @@ def test_delete_undo_shape(
     assert_annotation_file_sanity(str(tmp_path / "2011_000003.json"))
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+def test_dragging_a_shape_back_to_where_it_was_changes_nothing(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win, canvas = _open_and_select_shape(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        config_overrides=dict(auto_save=False),
+        output_dir=None,
+    )
+    monkeypatch.setattr(win, "_can_continue", lambda: True)
+    loaded_points = canvas.shapes[0].points.copy()
+    start = image_to_widget_pos(
+        canvas=canvas, image_pos=QPointF(*loaded_points.mean(axis=0))
+    )
+    left = Qt.MouseButton.LeftButton
+
+    qtbot.mousePress(canvas, left, pos=start)
+    move_held_mouse(canvas=canvas, button=left, pos=start + QPoint(30, 20))
+    assert not np.array_equal(canvas.shapes[0].points, loaded_points)
+    move_held_mouse(canvas=canvas, button=left, pos=start)
+    qtbot.mouseRelease(canvas, left, pos=start)
+
+    assert np.array_equal(canvas.shapes[0].points, loaded_points)
+    assert not has_unsaved_changes(win)
+    assert not win._actions.undo.isEnabled()
+
+
+def test_deleting_a_hidden_selection_changes_nothing(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win, canvas = _open_and_select_shape(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        config_overrides=dict(auto_save=False),
+        output_dir=None,
+    )
+    monkeypatch.setattr(win, "_can_continue", lambda: True)
+    qtbot.keyClick(canvas, Qt.Key.Key_T)
+    assert not canvas.shapes[0].visible
+    assert win._actions.delete.isEnabled()
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Delete)
+
+    assert len(canvas.shapes) == 5
+    assert not has_unsaved_changes(win)
 
 
 def test_reorder_label_list_is_one_undo_step(
