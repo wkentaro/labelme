@@ -219,6 +219,16 @@ def test_document_discard_keeps_what_the_file_holds() -> None:
     assert not discarded.undo().has_unsaved_changes()
 
 
+def test_document_added_flags_keep_the_value_an_annotation_holds() -> None:
+    loaded = _loaded(_shape_dict())
+    flagged = dataclasses.replace(loaded.annotation, flags={"blurry": True})
+    document = loaded.apply(annotation=flagged)
+
+    document = document.add_flags(keys=["blurry"])
+
+    assert document.annotation.flags == {"blurry": True}
+
+
 def test_document_restart_is_clean_with_nothing_to_undo() -> None:
     edited = _edited(document=_loaded(_shape_dict()), x=5.0)
 
