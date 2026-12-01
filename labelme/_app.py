@@ -62,6 +62,7 @@ from ._core._shape import ConvertTarget
 from ._core._shape import MergeBlocker
 from ._core._shape import Shape
 from ._core._shape import ShapeDict
+from ._core._shape import ShapeId
 from ._core._shape import ShapeType
 from ._image_prefetcher import ImagePrefetcher
 from ._model_manager import ModelManager
@@ -322,6 +323,7 @@ class MainWindow(QtWidgets.QMainWindow):
     _opened_folder_value: _OpenedFolder
     _image: QtGui.QImage
     _document: Document | None
+    _hidden_shape_ids: set[ShapeId]
     _failed_save_path: str | None
     _file_list_image_path: str | None
     _file_search_pattern: re.Pattern[str]
@@ -1407,6 +1409,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._image = QtGui.QImage()
         self._document = None
+        self._hidden_shape_ids = set()
         self._failed_save_path = None
         self._file_list_image_path = None
         self._annotated_paths = set()
@@ -2219,15 +2222,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._document = self._document.undo()
         annotation = self._document.annotation
         if annotation.shapes is not before.shapes:
-            hidden = {shape.id for shape in canvas.shapes if not shape.visible}
             canvas.selected_shapes = []
             self._docks.label_list.clear()
             self._load_shapes(
                 shapes=[
                     dataclasses.replace(
-                        _shape_from_dict(shape_dict=shape_dict),
-                        id=shape_id,
-                        visible=shape_id not in hidden,
+                        _shape_from_dict(shape_dict=shape_dict), id=shape_id
                     )
                     for shape_dict, shape_id in zip(
                         annotation.shapes, self._document.shape_ids, strict=True
@@ -2690,6 +2690,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         shape: Shape
         for shape in shapes:
+            shape.visible = shape.id not in self._hidden_shape_ids
             self.add_label(shape=shape)
         self._docks.label_list.clearSelection()
         self._docks.label_list.item_selection_changed.connect(
@@ -2982,6 +2983,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 item.setCheckState(
                     Qt.CheckState.Checked if value else Qt.CheckState.Unchecked
                 )
+                if value:
+                    self._hidden_shape_ids.discard(shape.id)
+                else:
+                    self._hidden_shape_ids.add(shape.id)
                 canvas.set_shape_visible(shape=shape, value=value)
                 changed = True
         finally:
@@ -3641,6 +3646,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 shape.locked = False
         if carry_prev_shapes:
             shapes = prev_shapes
+        self._hidden_shape_ids.intersection_update(shape.id for shape in shapes)
         self._load_shapes(shapes=shapes, replace=True)
         flags = self._image_flags(flags=annotation.flags)
         self._load_flags(flags=flags, widget=self._docks.flag_list)
