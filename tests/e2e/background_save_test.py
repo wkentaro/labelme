@@ -493,3 +493,42 @@ def test_undo_while_an_auto_save_writes_saves_the_undone_shapes(
     assert np.allclose(written_points[1], loaded_points)
     assert np.allclose(win._canvas_widgets.canvas.shapes[0].points, loaded_points)
     assert not has_unsaved_changes(win)
+
+
+def test_undo_to_a_revision_still_writing_waits_for_its_second_write(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    releases = [threading.Event(), threading.Event()]
+    entered: list[int] = []
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        index = len(entered)
+        entered.append(index)
+        if index < len(releases):
+            assert releases[index].wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    qtbot.waitUntil(lambda: entered == [0])
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    win._actions.undo.trigger()
+
+    releases[0].set()
+    qtbot.waitUntil(lambda: entered == [0, 1])
+    qtbot.wait(50)
+
+    assert has_unsaved_changes(win)
+    assert win._status_bar.save.text() == "Saving…"
+    releases[1].set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert not has_unsaved_changes(win)
+    assert win._status_bar.save.text() == "Saved"
