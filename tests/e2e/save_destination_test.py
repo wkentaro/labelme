@@ -115,7 +115,7 @@ def test_save_keeps_the_save_as_destination(
     # Save As records its choice here before writing; a failed write leaves it.
     win._save_target = _SaveTarget(path=str(chosen), overwrite_confirmed=True)
 
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
 
     assert chosen.exists()
     assert opened.read_bytes() == opened_before
@@ -183,7 +183,7 @@ def test_save_makes_the_first_copy_in_the_annotation_folder(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     _move_first_shape(qtbot=qtbot, win=win)
 
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
 
     assert in_folder.exists()
     assert opened.read_bytes() == opened_before

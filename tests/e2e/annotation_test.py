@@ -24,7 +24,7 @@ from labelme._core._automation._types import AiOutputFormat
 from labelme._core._shape import Shape
 from labelme._widgets import LabelDialogEntry
 
-from ..conftest import assert_labelfile_sanity
+from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import show_window_and_wait_for_imagedata
@@ -421,7 +421,7 @@ def test_annotate_shape_types(
     if expected_num_points is not None:
         assert len(shapes[0].points) == expected_num_points
 
-    win._save_label_file(save_as=False)
-    assert_labelfile_sanity(out_file)
+    win._save_annotation_file(save_as=False)
+    assert_annotation_file_sanity(out_file)
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)

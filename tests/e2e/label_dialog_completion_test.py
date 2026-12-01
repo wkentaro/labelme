@@ -49,7 +49,7 @@ def test_accepting_another_shapes_label_preserves_it_in_the_saved_file(
     schedule_on_dialog(label_dialog=dialog, action=accept_displayed_label)
     win._actions.edit.trigger()
     if not auto_save:
-        win._save_label_file(save_as=False)
+        win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     win.mark_clean()
 

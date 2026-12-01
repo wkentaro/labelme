@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from labelme._app import MainWindow
-from labelme._core._label_file import read_label_file
+from labelme._core._annotation_file import read_annotation_file
 from labelme._core._save_request import write_save_request
 from labelme._core._shape import Shape
 
@@ -36,7 +36,7 @@ def test_save_request_owns_mutable_annotation_data(
     shape.other_data["custom"].append(3)
     open_document(win).annotation.other_data["custom"].append(4)
     write_save_request(request=request)
-    restored = read_label_file(filename=str(path))
+    restored = read_annotation_file(filename=str(path))
     assert restored.shapes[0]["points"] == [[0, 0], [2, 2]]
     assert np.all(restored.shapes[0]["mask"])
     assert restored.shapes[0]["flags"] == {"checked": True}

@@ -23,7 +23,7 @@ from labelme._widgets._canvas import _CanvasMode
 from labelme._widgets._label_dialog import LabelDialog
 from labelme._widgets._shape_render import bounds as _shape_bounds
 
-from ..conftest import assert_labelfile_sanity
+from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
@@ -107,7 +107,7 @@ def _save_and_check(
 
     label_path = str(tmp_path / Path(TEST_FILE_NAME).name)
     win.save_labels(label_path=label_path)
-    assert_labelfile_sanity(label_path)
+    assert_annotation_file_sanity(label_path)
 
 
 def test_move_shape_by_drag(

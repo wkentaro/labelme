@@ -18,23 +18,25 @@ import PIL.Image
 import pytest
 from numpy.typing import NDArray
 
+from labelme._core._annotation_file import Annotation
+from labelme._core._annotation_file import AnnotationFileReadError
+from labelme._core._annotation_file import AnnotationFileWriteError
+from labelme._core._annotation_file import _check_image_dimensions
+from labelme._core._annotation_file import _dump_shape_to_json_obj
+from labelme._core._annotation_file import _load_shape_json_obj
+from labelme._core._annotation_file import _normalize_to_uint8
+from labelme._core._annotation_file import is_annotation_file_path
+from labelme._core._annotation_file import read_annotation_file
+from labelme._core._annotation_file import read_annotation_file_image_path
+from labelme._core._annotation_file import relink_annotation_file
+from labelme._core._annotation_file import write_annotation_file
 from labelme._core._image_codec import img_arr_to_b64
-from labelme._core._label_file import Annotation
-from labelme._core._label_file import LabelFileReadError
-from labelme._core._label_file import LabelFileWriteError
-from labelme._core._label_file import _check_image_dimensions
-from labelme._core._label_file import _dump_shape_to_json_obj
-from labelme._core._label_file import _load_shape_json_obj
-from labelme._core._label_file import _normalize_to_uint8
-from labelme._core._label_file import is_label_file_path
-from labelme._core._label_file import read_label_file
-from labelme._core._label_file import read_label_file_image_path
-from labelme._core._label_file import relink_label_file
-from labelme._core._label_file import write_label_file
 from labelme._core._shape import ShapeDict
 
 
-def test_read_label_file_load_windows_path(*, data_path: Path, tmp_path: Path) -> None:
+def test_read_annotation_file_load_windows_path(
+    *, data_path: Path, tmp_path: Path
+) -> None:
     # Regression test for https://github.com/wkentaro/labelme/issues/1725
     (tmp_path / "images").mkdir()
     shutil.copy(
@@ -50,7 +52,7 @@ def test_read_label_file_load_windows_path(*, data_path: Path, tmp_path: Path) -
     with open(json_file, "w") as f:
         json.dump(json_data, f)
 
-    annotation = read_label_file(filename=str(json_file))
+    annotation = read_annotation_file(filename=str(json_file))
     assert annotation.image_path == "../images/2011_000003.jpg"
     assert annotation.image_data is not None
 
@@ -76,8 +78,8 @@ def _dump_json(*, path: Path, raw: dict[str, Any]) -> None:
         json.dump(raw, f)
 
 
-def test_read_label_file_returns_label_data(*, data_path: Path) -> None:
-    label_data = read_label_file(
+def test_read_annotation_file_returns_label_data(*, data_path: Path) -> None:
+    label_data = read_annotation_file(
         filename=str(data_path / "annotated" / "2011_000003.json")
     )
 
@@ -86,7 +88,7 @@ def test_read_label_file_returns_label_data(*, data_path: Path) -> None:
     assert label_data.shapes
 
 
-def test_read_label_file_extracts_other_data(
+def test_read_annotation_file_extracts_other_data(
     *,
     annotated_raw: dict[str, Any],
     annotated_dst: Path,
@@ -94,7 +96,7 @@ def test_read_label_file_extracts_other_data(
     annotated_raw["customField"] = {"reviewer": "alice"}
     _dump_json(path=annotated_dst, raw=annotated_raw)
 
-    label_data = read_label_file(filename=str(annotated_dst))
+    label_data = read_annotation_file(filename=str(annotated_dst))
 
     assert label_data.other_data == {"customField": {"reviewer": "alice"}}
 
@@ -133,7 +135,7 @@ def test_read_label_file_extracts_other_data(
         "flags_value_not_bool",
     ],
 )
-def test_read_label_file_raises_read_error_on_malformed(
+def test_read_annotation_file_raises_read_error_on_malformed(
     *,
     annotated_raw: dict[str, Any],
     annotated_dst: Path,
@@ -143,8 +145,8 @@ def test_read_label_file_raises_read_error_on_malformed(
     mutator(annotated_raw)
     _dump_json(path=annotated_dst, raw=annotated_raw)
 
-    with pytest.raises(LabelFileReadError, match=error_match):
-        read_label_file(filename=str(annotated_dst))
+    with pytest.raises(AnnotationFileReadError, match=error_match):
+        read_annotation_file(filename=str(annotated_dst))
 
 
 @pytest.mark.parametrize(
@@ -190,7 +192,7 @@ def test_read_label_file_raises_read_error_on_malformed(
         "mask_not_str",
     ],
 )
-def test_read_label_file_raises_on_malformed_shape_field(
+def test_read_annotation_file_raises_on_malformed_shape_field(
     *,
     annotated_raw: dict[str, Any],
     annotated_dst: Path,
@@ -206,8 +208,8 @@ def test_read_label_file_raises_on_malformed_shape_field(
     annotated_raw["shapes"].append(shape)
     _dump_json(path=annotated_dst, raw=annotated_raw)
 
-    with pytest.raises(LabelFileReadError, match=error_match):
-        read_label_file(filename=str(annotated_dst))
+    with pytest.raises(AnnotationFileReadError, match=error_match):
+        read_annotation_file(filename=str(annotated_dst))
 
 
 @pytest.fixture()
@@ -305,7 +307,9 @@ def test_load_shape_json_obj_rejects_oversized_mask_before_decoding(
     def _fail(**_: object) -> None:
         raise AssertionError("decoded")
 
-    monkeypatch.setattr("labelme._core._label_file._image_codec.img_b64_to_arr", _fail)
+    monkeypatch.setattr(
+        "labelme._core._annotation_file._image_codec.img_b64_to_arr", _fail
+    )
     shape_json_obj = {
         "label": "mask",
         "points": [[0, 0], [4096, 4095]],
@@ -317,7 +321,9 @@ def test_load_shape_json_obj_rejects_oversized_mask_before_decoding(
         _load_shape_json_obj(shape_json_obj=shape_json_obj, image_size=(10, 10))
 
 
-def test_read_label_file_loads_mask_grown_past_small_image(*, tmp_path: Path) -> None:
+def test_read_annotation_file_loads_mask_grown_past_small_image(
+    *, tmp_path: Path
+) -> None:
     # Merging 2x2 masks at 0 and 50 on a 10x10 Image saves a 52x52 mask.
     image_buffer = io.BytesIO()
     PIL.Image.new("RGB", (10, 10)).save(image_buffer, format="PNG")
@@ -336,7 +342,7 @@ def test_read_label_file_loads_mask_grown_past_small_image(*, tmp_path: Path) ->
         other_data={},
     )
     filename = tmp_path / "grown.json"
-    write_label_file(
+    write_annotation_file(
         filename=str(filename),
         annotation=Annotation(
             image_path="grown.png",
@@ -350,7 +356,7 @@ def test_read_label_file_loads_mask_grown_past_small_image(*, tmp_path: Path) ->
         save_image_data=True,
     )
 
-    [reloaded_shape] = read_label_file(filename=str(filename)).shapes
+    [reloaded_shape] = read_annotation_file(filename=str(filename)).shapes
 
     assert reloaded_shape["mask"] is not None
     assert reloaded_shape["mask"].shape == (52, 52)
@@ -483,7 +489,7 @@ def test_load_shape_json_obj_accepts_mask_extent_mismatch(
     assert np.array_equal(loaded["mask"], sample_mask)
 
 
-def test_read_label_file_reports_shape_index_field_and_filename(
+def test_read_annotation_file_reports_shape_index_field_and_filename(
     *,
     annotated_raw: dict[str, Any],
     annotated_dst: Path,
@@ -494,8 +500,8 @@ def test_read_label_file_reports_shape_index_field_and_filename(
     ]
     _dump_json(path=annotated_dst, raw=annotated_raw)
 
-    with pytest.raises(LabelFileReadError) as exc_info:
-        read_label_file(filename=str(annotated_dst))
+    with pytest.raises(AnnotationFileReadError) as exc_info:
+        read_annotation_file(filename=str(annotated_dst))
 
     # The message quotes the filename with !r, which doubles the backslashes of
     # a Windows path.
@@ -503,7 +509,7 @@ def test_read_label_file_reports_shape_index_field_and_filename(
     assert "shapes[1]: shape_type" in str(exc_info.value)
 
 
-def test_read_label_file_wraps_coordinate_overflow(
+def test_read_annotation_file_wraps_coordinate_overflow(
     *,
     annotated_raw: dict[str, Any],
     annotated_dst: Path,
@@ -517,8 +523,8 @@ def test_read_label_file_wraps_coordinate_overflow(
     ]
     _dump_json(path=annotated_dst, raw=annotated_raw)
 
-    with pytest.raises(LabelFileReadError) as exc_info:
-        read_label_file(filename=str(annotated_dst))
+    with pytest.raises(AnnotationFileReadError) as exc_info:
+        read_annotation_file(filename=str(annotated_dst))
 
     assert repr(str(annotated_dst)) in str(exc_info.value)
     assert "shapes[0]: points" in str(exc_info.value)
@@ -669,8 +675,10 @@ def test_shape_codec_round_trips_mask(*, sample_mask: NDArray[np.bool_]) -> None
     assert np.array_equal(reloaded["mask"], sample_mask)
 
 
-def test_write_label_file_round_trips(*, data_path: Path, tmp_path: Path) -> None:
-    src = read_label_file(filename=str(data_path / "annotated" / "2011_000003.json"))
+def test_write_annotation_file_round_trips(*, data_path: Path, tmp_path: Path) -> None:
+    src = read_annotation_file(
+        filename=str(data_path / "annotated" / "2011_000003.json")
+    )
     dst = tmp_path / "out.json"
 
     annotation = Annotation(
@@ -680,7 +688,7 @@ def test_write_label_file_round_trips(*, data_path: Path, tmp_path: Path) -> Non
         flags={"ok": True},
         other_data={"customField": 42},
     )
-    write_label_file(
+    write_annotation_file(
         filename=str(dst),
         annotation=annotation,
         image_height=None,
@@ -688,7 +696,7 @@ def test_write_label_file_round_trips(*, data_path: Path, tmp_path: Path) -> Non
         save_image_data=True,
     )
 
-    reloaded = read_label_file(filename=str(dst))
+    reloaded = read_annotation_file(filename=str(dst))
     assert reloaded.image_path == src.image_path
     assert reloaded.flags == {"ok": True}
     assert reloaded.other_data == {"customField": 42}
@@ -697,10 +705,12 @@ def test_write_label_file_round_trips(*, data_path: Path, tmp_path: Path) -> Non
     ]
 
 
-def test_write_label_file_round_trips_mask_shape(
+def test_write_annotation_file_round_trips_mask_shape(
     *, data_path: Path, annotated_dst: Path
 ) -> None:
-    src = read_label_file(filename=str(data_path / "annotated" / "2011_000003.json"))
+    src = read_annotation_file(
+        filename=str(data_path / "annotated" / "2011_000003.json")
+    )
     mask = np.zeros((4, 5), dtype=bool)
     mask[1:3, 2:4] = True
     shape = ShapeDict(
@@ -721,7 +731,7 @@ def test_write_label_file_round_trips_mask_shape(
         flags={},
         other_data={},
     )
-    write_label_file(
+    write_annotation_file(
         filename=str(annotated_dst),
         annotation=annotation,
         image_height=None,
@@ -729,7 +739,7 @@ def test_write_label_file_round_trips_mask_shape(
         save_image_data=True,
     )
 
-    [reloaded_shape] = read_label_file(filename=str(annotated_dst)).shapes
+    [reloaded_shape] = read_annotation_file(filename=str(annotated_dst)).shapes
     assert reloaded_shape["label"] == "thing"
     assert reloaded_shape["shape_type"] == "mask"
     assert reloaded_shape["group_id"] == 7
@@ -752,16 +762,16 @@ def annotation_to_write() -> Annotation:
 
 
 @pytest.fixture()
-def existing_label_file(*, tmp_path: Path) -> Path:
+def existing_annotation_file(*, tmp_path: Path) -> Path:
     filename = tmp_path / "annotation.json"
     filename.write_text("last good", encoding="utf-8")
     return filename
 
 
-def test_write_label_file_atomically_replaces_existing_file(
+def test_write_annotation_file_atomically_replaces_existing_file(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     real_replace = os.replace
@@ -769,17 +779,17 @@ def test_write_label_file_atomically_replaces_existing_file(
 
     def _replace(src: str, dst: str) -> None:
         source = Path(src)
-        assert source.parent == existing_label_file.parent
-        assert Path(dst) == existing_label_file
-        assert existing_label_file.read_text(encoding="utf-8") == "last good"
+        assert source.parent == existing_annotation_file.parent
+        assert Path(dst) == existing_annotation_file
+        assert existing_annotation_file.read_text(encoding="utf-8") == "last good"
         assert json.loads(source.read_text(encoding="utf-8"))["imagePath"] == "new.jpg"
         replacement_sources.append(source)
         real_replace(src, dst)
 
-    monkeypatch.setattr("labelme._core._label_file.os.replace", _replace)
+    monkeypatch.setattr("labelme._core._annotation_file.os.replace", _replace)
 
-    write_label_file(
-        filename=str(existing_label_file),
+    write_annotation_file(
+        filename=str(existing_annotation_file),
         annotation=annotation_to_write,
         image_height=None,
         image_width=None,
@@ -787,22 +797,24 @@ def test_write_label_file_atomically_replaces_existing_file(
     )
 
     assert replacement_sources
-    assert json.loads(existing_label_file.read_text(encoding="utf-8"))["imagePath"] == (
-        "new.jpg"
-    )
-    assert list(existing_label_file.parent.iterdir()) == [existing_label_file]
+    assert json.loads(existing_annotation_file.read_text(encoding="utf-8"))[
+        "imagePath"
+    ] == ("new.jpg")
+    assert list(existing_annotation_file.parent.iterdir()) == [existing_annotation_file]
 
 
-def test_write_label_file_leaves_another_writers_temporary_file(
+def test_write_annotation_file_leaves_another_writers_temporary_file(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
 ) -> None:
-    others_temporary = existing_label_file.with_name(f"{existing_label_file.name}.tmp")
+    others_temporary = existing_annotation_file.with_name(
+        f"{existing_annotation_file.name}.tmp"
+    )
     others_temporary.write_text("half written by another process", encoding="utf-8")
 
-    write_label_file(
-        filename=str(existing_label_file),
+    write_annotation_file(
+        filename=str(existing_annotation_file),
         annotation=annotation_to_write,
         image_height=None,
         image_width=None,
@@ -812,9 +824,9 @@ def test_write_label_file_leaves_another_writers_temporary_file(
     assert others_temporary.read_text(encoding="utf-8") == (
         "half written by another process"
     )
-    assert json.loads(existing_label_file.read_text(encoding="utf-8"))["imagePath"] == (
-        "new.jpg"
-    )
+    assert json.loads(existing_annotation_file.read_text(encoding="utf-8"))[
+        "imagePath"
+    ] == ("new.jpg")
 
 
 _ORPHAN_NAME: Final = ".0123456789abcdef0123456789abcdef.tmp"
@@ -826,9 +838,9 @@ def _make_old(*, path: Path) -> None:
     os.utime(path, (old, old))
 
 
-def _save(*, label_file: Path, annotation: Annotation) -> None:
-    write_label_file(
-        filename=str(label_file),
+def _save(*, annotation_file: Path, annotation: Annotation) -> None:
+    write_annotation_file(
+        filename=str(annotation_file),
         annotation=annotation,
         image_height=None,
         image_width=None,
@@ -838,27 +850,27 @@ def _save(*, label_file: Path, annotation: Annotation) -> None:
 
 @pytest.fixture
 def fresh_sweep_memory(*, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("labelme._core._label_file._SWEPT_DIRECTORIES", set())
+    monkeypatch.setattr("labelme._core._annotation_file._SWEPT_DIRECTORIES", set())
 
 
 @pytest.mark.usefixtures("fresh_sweep_memory")
-def test_write_label_file_removes_a_stale_orphaned_temporary_file(
-    *, annotation_to_write: Annotation, existing_label_file: Path
+def test_write_annotation_file_removes_a_stale_orphaned_temporary_file(
+    *, annotation_to_write: Annotation, existing_annotation_file: Path
 ) -> None:
-    orphan = existing_label_file.with_name(_ORPHAN_NAME)
+    orphan = existing_annotation_file.with_name(_ORPHAN_NAME)
     orphan.write_text("half written", encoding="utf-8")
     _make_old(path=orphan)
 
-    _save(label_file=existing_label_file, annotation=annotation_to_write)
+    _save(annotation_file=existing_annotation_file, annotation=annotation_to_write)
 
     assert not orphan.exists()
 
 
 @pytest.mark.usefixtures("fresh_sweep_memory")
-def test_write_label_file_keeps_files_the_sweep_must_not_touch(
-    *, annotation_to_write: Annotation, existing_label_file: Path
+def test_write_annotation_file_keeps_files_the_sweep_must_not_touch(
+    *, annotation_to_write: Annotation, existing_annotation_file: Path
 ) -> None:
-    folder = existing_label_file.parent
+    folder = existing_annotation_file.parent
     recent = folder / ".fedcba9876543210fedcba9876543210.tmp"
     recent.write_text("being written", encoding="utf-8")
     kept = [
@@ -876,7 +888,7 @@ def test_write_label_file_keeps_files_the_sweep_must_not_touch(
     old_directory.mkdir()
     _make_old(path=old_directory)
 
-    _save(label_file=existing_label_file, annotation=annotation_to_write)
+    _save(annotation_file=existing_annotation_file, annotation=annotation_to_write)
 
     assert recent.exists()
     assert all(path.exists() for path in kept)
@@ -884,145 +896,145 @@ def test_write_label_file_keeps_files_the_sweep_must_not_touch(
 
 
 @pytest.mark.usefixtures("fresh_sweep_memory")
-def test_write_label_file_sweeps_a_directory_once(
-    *, annotation_to_write: Annotation, existing_label_file: Path
+def test_write_annotation_file_sweeps_a_directory_once(
+    *, annotation_to_write: Annotation, existing_annotation_file: Path
 ) -> None:
-    _save(label_file=existing_label_file, annotation=annotation_to_write)
-    orphan = existing_label_file.with_name(_ORPHAN_NAME)
+    _save(annotation_file=existing_annotation_file, annotation=annotation_to_write)
+    orphan = existing_annotation_file.with_name(_ORPHAN_NAME)
     orphan.write_text("half written", encoding="utf-8")
     _make_old(path=orphan)
 
-    _save(label_file=existing_label_file, annotation=annotation_to_write)
+    _save(annotation_file=existing_annotation_file, annotation=annotation_to_write)
 
     assert orphan.exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="symlink creation needs privileges")
 @pytest.mark.usefixtures("fresh_sweep_memory")
-def test_write_label_file_sweeps_the_directory_of_a_symlinked_file(
-    *, annotation_to_write: Annotation, existing_label_file: Path, tmp_path: Path
+def test_write_annotation_file_sweeps_the_directory_of_a_symlinked_file(
+    *, annotation_to_write: Annotation, existing_annotation_file: Path, tmp_path: Path
 ) -> None:
     link_directory = tmp_path / "links"
     link_directory.mkdir()
     link = link_directory / "annotation.json"
-    link.symlink_to(existing_label_file)
+    link.symlink_to(existing_annotation_file)
     orphan = link_directory / _ORPHAN_NAME
     orphan.write_text("half written", encoding="utf-8")
     _make_old(path=orphan)
 
-    _save(label_file=link, annotation=annotation_to_write)
+    _save(annotation_file=link, annotation=annotation_to_write)
 
     assert not orphan.exists()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="requires POSIX file modes")
-def test_write_label_file_preserves_existing_file_mode(
+def test_write_annotation_file_preserves_existing_file_mode(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
 ) -> None:
-    existing_label_file.chmod(0o640)
+    existing_annotation_file.chmod(0o640)
 
-    write_label_file(
-        filename=str(existing_label_file),
+    write_annotation_file(
+        filename=str(existing_annotation_file),
         annotation=annotation_to_write,
         image_height=None,
         image_width=None,
         save_image_data=False,
     )
 
-    assert stat.S_IMODE(existing_label_file.stat().st_mode) == 0o640
+    assert stat.S_IMODE(existing_annotation_file.stat().st_mode) == 0o640
 
 
 @pytest.mark.skipif(os.name == "nt", reason="requires POSIX file modes")
-def test_write_label_file_uses_default_mode_for_new_file(
+def test_write_annotation_file_uses_default_mode_for_new_file(
     *,
     annotation_to_write: Annotation,
     tmp_path: Path,
 ) -> None:
     reference_file = tmp_path / "reference.json"
     reference_file.write_text("", encoding="utf-8")
-    label_file = tmp_path / "annotation.json"
+    annotation_file = tmp_path / "annotation.json"
 
-    write_label_file(
-        filename=str(label_file),
+    write_annotation_file(
+        filename=str(annotation_file),
         annotation=annotation_to_write,
         image_height=None,
         image_width=None,
         save_image_data=False,
     )
 
-    assert stat.S_IMODE(label_file.stat().st_mode) == stat.S_IMODE(
+    assert stat.S_IMODE(annotation_file.stat().st_mode) == stat.S_IMODE(
         reference_file.stat().st_mode
     )
 
 
 @pytest.mark.skipif(os.name == "nt", reason="requires POSIX filename limits")
-def test_write_label_file_supports_long_filename(
+def test_write_annotation_file_supports_long_filename(
     *,
     annotation_to_write: Annotation,
     tmp_path: Path,
 ) -> None:
-    label_file = tmp_path / f"{'a' * 245}.json"
+    annotation_file = tmp_path / f"{'a' * 245}.json"
 
-    write_label_file(
-        filename=str(label_file),
+    write_annotation_file(
+        filename=str(annotation_file),
         annotation=annotation_to_write,
         image_height=None,
         image_width=None,
         save_image_data=False,
     )
 
-    assert label_file.exists()
-    assert list(tmp_path.iterdir()) == [label_file]
+    assert annotation_file.exists()
+    assert list(tmp_path.iterdir()) == [annotation_file]
 
 
 @pytest.mark.skipif(os.name == "nt", reason="requires POSIX directory permissions")
-def test_write_label_file_requires_writable_directory(
-    *, annotation_to_write: Annotation, existing_label_file: Path
+def test_write_annotation_file_requires_writable_directory(
+    *, annotation_to_write: Annotation, existing_annotation_file: Path
 ) -> None:
-    directory = existing_label_file.parent
+    directory = existing_annotation_file.parent
     original_mode = stat.S_IMODE(directory.stat().st_mode)
-    original_bytes = existing_label_file.read_bytes()
+    original_bytes = existing_annotation_file.read_bytes()
     try:
         directory.chmod(0o555)
         if os.access(directory, os.W_OK):
             pytest.skip("directory write restrictions are bypassed by this process")
         # The file itself is still writable: the previous in-place save could
         # open it without needing to create a sibling temporary file.
-        with existing_label_file.open("r+", encoding="utf-8") as file:
+        with existing_annotation_file.open("r+", encoding="utf-8") as file:
             assert file.read() == original_bytes.decode("utf-8")
 
-        with pytest.raises(LabelFileWriteError) as caught:
-            write_label_file(
-                filename=str(existing_label_file),
+        with pytest.raises(AnnotationFileWriteError) as caught:
+            write_annotation_file(
+                filename=str(existing_annotation_file),
                 annotation=annotation_to_write,
                 image_height=None,
                 image_width=None,
                 save_image_data=False,
             )
         assert isinstance(caught.value.__cause__, PermissionError)
-        assert existing_label_file.read_bytes() == original_bytes
-        assert list(directory.iterdir()) == [existing_label_file]
+        assert existing_annotation_file.read_bytes() == original_bytes
+        assert list(directory.iterdir()) == [existing_annotation_file]
     finally:
         directory.chmod(original_mode)
 
 
 @pytest.mark.parametrize("error_number", [errno.EACCES, errno.EPERM])
-def test_write_label_file_denied_temporary_creation_preserves_existing_file(
+def test_write_annotation_file_denied_temporary_creation_preserves_existing_file(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
     monkeypatch: pytest.MonkeyPatch,
     error_number: int,
 ) -> None:
-    original_bytes = existing_label_file.read_bytes()
+    original_bytes = existing_annotation_file.read_bytes()
     attempted: list[Path] = []
 
     def _deny_temporary_file(path: Path, mode: str, **_kwargs: object) -> TextIO:
         # Each write gets its own sibling temporary file, created exclusively.
-        assert path.parent == existing_label_file.parent
-        assert path != existing_label_file
+        assert path.parent == existing_annotation_file.parent
+        assert path != existing_annotation_file
         assert path.suffix == ".tmp"
         assert mode == "x"
         attempted.append(path)
@@ -1031,11 +1043,11 @@ def test_write_label_file_denied_temporary_creation_preserves_existing_file(
     # Portable fault injection complements the real POSIX permission test on
     # Windows and when an elevated process bypasses directory mode bits.
     monkeypatch.setattr(
-        "labelme._core._label_file.open", _deny_temporary_file, raising=False
+        "labelme._core._annotation_file.open", _deny_temporary_file, raising=False
     )
-    with pytest.raises(LabelFileWriteError) as caught:
-        write_label_file(
-            filename=str(existing_label_file),
+    with pytest.raises(AnnotationFileWriteError) as caught:
+        write_annotation_file(
+            filename=str(existing_annotation_file),
             annotation=annotation_to_write,
             image_height=None,
             image_width=None,
@@ -1044,14 +1056,14 @@ def test_write_label_file_denied_temporary_creation_preserves_existing_file(
     assert isinstance(caught.value.__cause__, PermissionError)
     assert caught.value.__cause__.errno == error_number
     assert len(attempted) == 1
-    assert existing_label_file.read_bytes() == original_bytes
-    assert list(existing_label_file.parent.iterdir()) == [existing_label_file]
+    assert existing_annotation_file.read_bytes() == original_bytes
+    assert list(existing_annotation_file.parent.iterdir()) == [existing_annotation_file]
 
 
-def test_write_label_file_serialization_failure_preserves_existing_file(
+def test_write_annotation_file_serialization_failure_preserves_existing_file(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
 ) -> None:
     annotation = Annotation(
         image_path=annotation_to_write.image_path,
@@ -1061,48 +1073,48 @@ def test_write_label_file_serialization_failure_preserves_existing_file(
         other_data={"not_serializable": object()},
     )
 
-    with pytest.raises(LabelFileWriteError, match="not JSON serializable"):
-        write_label_file(
-            filename=str(existing_label_file),
+    with pytest.raises(AnnotationFileWriteError, match="not JSON serializable"):
+        write_annotation_file(
+            filename=str(existing_annotation_file),
             annotation=annotation,
             image_height=None,
             image_width=None,
             save_image_data=False,
         )
 
-    assert existing_label_file.read_text(encoding="utf-8") == "last good"
-    assert list(existing_label_file.parent.iterdir()) == [existing_label_file]
+    assert existing_annotation_file.read_text(encoding="utf-8") == "last good"
+    assert list(existing_annotation_file.parent.iterdir()) == [existing_annotation_file]
 
 
-def test_write_label_file_write_failure_preserves_existing_file(
+def test_write_annotation_file_write_failure_preserves_existing_file(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _fail_during_write(_obj: object, file: TextIO, **_kwargs: object) -> None:
         file.write("{")
         raise OSError("disk full")
 
-    monkeypatch.setattr("labelme._core._label_file.json.dump", _fail_during_write)
+    monkeypatch.setattr("labelme._core._annotation_file.json.dump", _fail_during_write)
 
-    with pytest.raises(LabelFileWriteError, match="disk full"):
-        write_label_file(
-            filename=str(existing_label_file),
+    with pytest.raises(AnnotationFileWriteError, match="disk full"):
+        write_annotation_file(
+            filename=str(existing_annotation_file),
             annotation=annotation_to_write,
             image_height=None,
             image_width=None,
             save_image_data=False,
         )
 
-    assert existing_label_file.read_text(encoding="utf-8") == "last good"
-    assert list(existing_label_file.parent.iterdir()) == [existing_label_file]
+    assert existing_annotation_file.read_text(encoding="utf-8") == "last good"
+    assert list(existing_annotation_file.parent.iterdir()) == [existing_annotation_file]
 
 
-def test_write_label_file_close_failure_preserves_existing_file(
+def test_write_annotation_file_close_failure_preserves_existing_file(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _fail_during_close(_obj: object, file: TextIO, **_kwargs: object) -> None:
@@ -1111,43 +1123,43 @@ def test_write_label_file_close_failure_preserves_existing_file(
         # i.e. an error surfacing only when the temporary file is closed.
         os.close(file.fileno())
 
-    monkeypatch.setattr("labelme._core._label_file.json.dump", _fail_during_close)
+    monkeypatch.setattr("labelme._core._annotation_file.json.dump", _fail_during_close)
 
-    with pytest.raises(LabelFileWriteError, match="failed to write"):
-        write_label_file(
-            filename=str(existing_label_file),
+    with pytest.raises(AnnotationFileWriteError, match="failed to write"):
+        write_annotation_file(
+            filename=str(existing_annotation_file),
             annotation=annotation_to_write,
             image_height=None,
             image_width=None,
             save_image_data=False,
         )
 
-    assert existing_label_file.read_text(encoding="utf-8") == "last good"
-    assert list(existing_label_file.parent.iterdir()) == [existing_label_file]
+    assert existing_annotation_file.read_text(encoding="utf-8") == "last good"
+    assert list(existing_annotation_file.parent.iterdir()) == [existing_annotation_file]
 
 
-def test_write_label_file_replacement_failure_preserves_existing_file(
+def test_write_annotation_file_replacement_failure_preserves_existing_file(
     *,
     annotation_to_write: Annotation,
-    existing_label_file: Path,
+    existing_annotation_file: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _fail_replace(_src: str, _dst: str) -> None:
         raise OSError("replace failed")
 
-    monkeypatch.setattr("labelme._core._label_file.os.replace", _fail_replace)
+    monkeypatch.setattr("labelme._core._annotation_file.os.replace", _fail_replace)
 
-    with pytest.raises(LabelFileWriteError, match="replace failed"):
-        write_label_file(
-            filename=str(existing_label_file),
+    with pytest.raises(AnnotationFileWriteError, match="replace failed"):
+        write_annotation_file(
+            filename=str(existing_annotation_file),
             annotation=annotation_to_write,
             image_height=None,
             image_width=None,
             save_image_data=False,
         )
 
-    assert existing_label_file.read_text(encoding="utf-8") == "last good"
-    assert list(existing_label_file.parent.iterdir()) == [existing_label_file]
+    assert existing_annotation_file.read_text(encoding="utf-8") == "last good"
+    assert list(existing_annotation_file.parent.iterdir()) == [existing_annotation_file]
 
 
 @pytest.mark.parametrize(
@@ -1162,7 +1174,7 @@ def test_write_label_file_replacement_failure_preserves_existing_file(
         "imageWidth",
     ],
 )
-def test_write_label_file_rejects_reserved_other_data_key(
+def test_write_annotation_file_rejects_reserved_other_data_key(
     *, tmp_path: Path, reserved_key: str
 ) -> None:
     annotation = Annotation(
@@ -1172,8 +1184,8 @@ def test_write_label_file_rejects_reserved_other_data_key(
         flags={},
         other_data={reserved_key: "x"},
     )
-    with pytest.raises(LabelFileWriteError, match=f"reserved key.*{reserved_key}"):
-        write_label_file(
+    with pytest.raises(AnnotationFileWriteError, match=f"reserved key.*{reserved_key}"):
+        write_annotation_file(
             filename=str(tmp_path / "out.json"),
             annotation=annotation,
             image_height=None,
@@ -1182,10 +1194,12 @@ def test_write_label_file_rejects_reserved_other_data_key(
         )
 
 
-def test_write_label_file_raises_on_dimension_mismatch(
+def test_write_annotation_file_raises_on_dimension_mismatch(
     *, data_path: Path, tmp_path: Path
 ) -> None:
-    src = read_label_file(filename=str(data_path / "annotated" / "2011_000003.json"))
+    src = read_annotation_file(
+        filename=str(data_path / "annotated" / "2011_000003.json")
+    )
     annotation = Annotation(
         image_path="foo.jpg",
         image_data=src.image_data,
@@ -1194,8 +1208,8 @@ def test_write_label_file_raises_on_dimension_mismatch(
         other_data={},
     )
 
-    with pytest.raises(LabelFileWriteError, match="imageHeight mismatch"):
-        write_label_file(
+    with pytest.raises(AnnotationFileWriteError, match="imageHeight mismatch"):
+        write_annotation_file(
             filename=str(tmp_path / "out.json"),
             annotation=annotation,
             image_height=1,
@@ -1204,7 +1218,9 @@ def test_write_label_file_raises_on_dimension_mismatch(
         )
 
 
-def test_write_label_file_raises_write_error_on_io_failure(*, tmp_path: Path) -> None:
+def test_write_annotation_file_raises_write_error_on_io_failure(
+    *, tmp_path: Path
+) -> None:
     bad_path = tmp_path / "missing_dir" / "out.json"
     annotation = Annotation(
         image_path="foo.jpg",
@@ -1214,8 +1230,8 @@ def test_write_label_file_raises_write_error_on_io_failure(*, tmp_path: Path) ->
         other_data={},
     )
 
-    with pytest.raises(LabelFileWriteError, match="failed to write"):
-        write_label_file(
+    with pytest.raises(AnnotationFileWriteError, match="failed to write"):
+        write_annotation_file(
             filename=str(bad_path),
             annotation=annotation,
             image_height=None,
@@ -1261,13 +1277,13 @@ def test_normalize_to_uint8_maps_non_finite_pixels_deterministically() -> None:
         ("dir.json/foo.png", False),
     ],
 )
-def test_is_label_file_path(*, filename: str, expected: bool) -> None:
-    assert is_label_file_path(filename=filename) is expected
+def test_is_annotation_file_path(*, filename: str, expected: bool) -> None:
+    assert is_annotation_file_path(filename=filename) is expected
 
 
 @pytest.fixture()
 def sample_image_data(*, data_path: Path) -> bytes:
-    return read_label_file(
+    return read_annotation_file(
         filename=str(data_path / "annotated" / "2011_000003.json")
     ).image_data
 
@@ -1346,21 +1362,23 @@ def test_load_shape_json_obj_rejects_non_bool_locked(*, locked: object) -> None:
         )
 
 
-def test_read_label_file_image_path_reports_unreadable_files(*, tmp_path: Path) -> None:
+def test_read_annotation_file_image_path_reports_unreadable_files(
+    *, tmp_path: Path
+) -> None:
     path = tmp_path / "x.json"
     path.write_text(json.dumps({"imagePath": "x.jpg", "imageData": None}))
-    assert read_label_file_image_path(filename=str(path)) == "x.jpg"
+    assert read_annotation_file_image_path(filename=str(path)) == "x.jpg"
 
     path.write_text(json.dumps({"imagePath": "dir\\x.jpg"}))
-    assert read_label_file_image_path(filename=str(path)) == "dir/x.jpg"
+    assert read_annotation_file_image_path(filename=str(path)) == "dir/x.jpg"
 
     for text in ("{", "{}", "[" * 100_000 + "]" * 100_000):
         path.write_text(text)
-        with pytest.raises(LabelFileReadError):
-            read_label_file_image_path(filename=str(path))
+        with pytest.raises(AnnotationFileReadError):
+            read_annotation_file_image_path(filename=str(path))
 
 
-def _write_label_file_with_missing_image(*, path: Path) -> None:
+def _write_annotation_file_with_missing_image(*, path: Path) -> None:
     _dump_json(
         path=path,
         raw={
@@ -1376,36 +1394,40 @@ def _write_label_file_with_missing_image(*, path: Path) -> None:
     )
 
 
-def test_relink_label_file_changes_only_image_path(
+def test_relink_annotation_file_changes_only_image_path(
     *, data_path: Path, tmp_path: Path
 ) -> None:
     (tmp_path / "moved").mkdir()
     shutil.copy(data_path / "raw" / "2011_000003.jpg", tmp_path / "moved" / "a.jpg")
-    label_file = tmp_path / "a.json"
-    _write_label_file_with_missing_image(path=label_file)
-    expected = json.loads(label_file.read_text())
+    annotation_file = tmp_path / "a.json"
+    _write_annotation_file_with_missing_image(path=annotation_file)
+    expected = json.loads(annotation_file.read_text())
     expected["imagePath"] = "moved/a.jpg"
 
-    relink_label_file(filename=str(label_file), image_path="moved/a.jpg")
+    relink_annotation_file(filename=str(annotation_file), image_path="moved/a.jpg")
 
-    assert json.loads(label_file.read_text()) == expected
-    assert read_label_file(filename=str(label_file)).image_path == "moved/a.jpg"
+    assert json.loads(annotation_file.read_text()) == expected
+    assert (
+        read_annotation_file(filename=str(annotation_file)).image_path == "moved/a.jpg"
+    )
 
 
-def test_read_label_file_validates_located_image_without_writing(
+def test_read_annotation_file_validates_located_image_without_writing(
     *, data_path: Path, tmp_path: Path
 ) -> None:
     shutil.copy(data_path / "raw" / "2011_000003.jpg", tmp_path / "same.jpg")
     shutil.copy(data_path / "raw" / "2011_000006.jpg", tmp_path / "other.jpg")
-    label_file = tmp_path / "a.json"
-    _write_label_file_with_missing_image(path=label_file)
-    original_bytes = label_file.read_bytes()
+    annotation_file = tmp_path / "a.json"
+    _write_annotation_file_with_missing_image(path=annotation_file)
+    original_bytes = annotation_file.read_bytes()
 
-    annotation = read_label_file(
-        filename=str(label_file), image_path_override="same.jpg"
+    annotation = read_annotation_file(
+        filename=str(annotation_file), image_path_override="same.jpg"
     )
-    with pytest.raises(LabelFileReadError, match="mismatch"):
-        read_label_file(filename=str(label_file), image_path_override="other.jpg")
+    with pytest.raises(AnnotationFileReadError, match="mismatch"):
+        read_annotation_file(
+            filename=str(annotation_file), image_path_override="other.jpg"
+        )
 
     assert annotation.image_path == "same.jpg"
-    assert label_file.read_bytes() == original_bytes
+    assert annotation_file.read_bytes() == original_bytes

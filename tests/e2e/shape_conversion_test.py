@@ -9,7 +9,7 @@ from PySide6 import QtWidgets
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._core._label_file import read_label_file
+from labelme._core._annotation_file import read_annotation_file
 from labelme._core._shape import Shape
 from labelme._widgets import ConversionDetailDialog
 from labelme._widgets._canvas import Canvas
@@ -59,7 +59,7 @@ def test_convert_mixed_selection_to_rectangles_and_undo(
         kite.points.max(axis=0).tolist(),
     ]
     assert canvas.selected_shapes == converted
-    saved = read_label_file(filename=str(tmp_path / "2011_000003.json"))
+    saved = read_annotation_file(filename=str(tmp_path / "2011_000003.json"))
     assert [s["shape_type"] for s in saved.shapes] == [
         "rectangle",
         "rectangle",

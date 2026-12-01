@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._core._label_file import read_label_file
+from labelme._core._annotation_file import read_annotation_file
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
@@ -45,7 +45,7 @@ def test_save_through_directory_alias_reopens_source_image(
     label_path = alias / "labels" / "saved.json"
 
     assert win.save_labels(label_path=str(label_path))
-    saved = read_label_file(filename=str(label_path))
+    saved = read_annotation_file(filename=str(label_path))
     assert saved.image_data == image_data
     assert (label_path.parent / saved.image_path).samefile(image_path)
     if use_image_alias:
@@ -54,7 +54,7 @@ def test_save_through_directory_alias_reopens_source_image(
     assert open_document(win).annotation.image_data == image_data
     assert Path(open_document(win).image_path).samefile(image_path)
     assert win.save_labels(label_path=str(label_path))
-    assert read_label_file(filename=str(label_path)).image_data == image_data
+    assert read_annotation_file(filename=str(label_path)).image_data == image_data
 
 
 @pytest.mark.parametrize(
@@ -118,7 +118,7 @@ def test_reopen_closed_image_from_current_row(
     assert len(open_document(win).annotation.shapes) == n_shapes
 
 
-def test_delete_label_file(
+def test_delete_annotation_file(
     *,
     main_win: MainWinFactory,
     qtbot: QtBot,
@@ -131,8 +131,8 @@ def test_delete_label_file(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
-    label_file = data_path / "annotated/2011_000003.json"
-    assert label_file.exists()
+    annotation_file = data_path / "annotated/2011_000003.json"
+    assert annotation_file.exists()
 
     item = win._docks.file_list.currentItem()
     assert item is not None
@@ -148,7 +148,7 @@ def test_delete_label_file(
     win.delete_file()
 
     assert messages == ['Delete "2011_000003.json"? You can\'t undo this.']
-    assert not label_file.exists()
+    assert not annotation_file.exists()
 
     item = win._docks.file_list.currentItem()
     assert item is not None
@@ -157,19 +157,21 @@ def test_delete_label_file(
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 
-def test_delete_label_file_drops_its_flags_and_extra_keys(
+def test_delete_annotation_file_drops_its_flags_and_extra_keys(
     *,
     main_win: MainWinFactory,
     qtbot: QtBot,
     data_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    label_file = data_path / "annotated/2011_000003.json"
-    raw = json.loads(label_file.read_text(encoding="utf-8"))
+    annotation_file = data_path / "annotated/2011_000003.json"
+    raw = json.loads(annotation_file.read_text(encoding="utf-8"))
     raw["flags"] = {"blurry": True}
     raw["reviewer"] = "someone"
-    label_file.write_text(json.dumps(raw), encoding="utf-8")
-    win = main_win(file_or_dir=str(label_file), config_overrides=dict(auto_save=False))
+    annotation_file.write_text(json.dumps(raw), encoding="utf-8")
+    win = main_win(
+        file_or_dir=str(annotation_file), config_overrides=dict(auto_save=False)
+    )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     assert win._docks.flag_list.count() == 1
     assert open_document(win).annotation.other_data == {"reviewer": "someone"}
@@ -181,14 +183,14 @@ def test_delete_label_file_drops_its_flags_and_extra_keys(
     monkeypatch.setattr(win, "_confirm_deletion", _confirm)
     win.delete_file()
 
-    assert not label_file.exists()
+    assert not annotation_file.exists()
     assert win._docks.flag_list.count() == 0
     assert open_document(win).annotation.flags == {}
     assert open_document(win).annotation.other_data == {}
     assert not win._is_changed
 
 
-def test_delete_label_file_keeps_image(
+def test_delete_annotation_file_keeps_image(
     *,
     main_win: MainWinFactory,
     qtbot: QtBot,
@@ -225,7 +227,7 @@ def test_failed_delete_preserves_annotation_and_reports_error(
     monkeypatch: pytest.MonkeyPatch,
     critical_messages: list[str],
 ) -> None:
-    label_path = Path(annotated_win.current_label_file_path())
+    label_path = Path(annotated_win.current_annotation_file_path())
     original_bytes = label_path.read_bytes()
     annotated_win._actions.save_auto.setChecked(False)
     annotated_win._canvas_widgets.canvas.shapes[0].label = "unsaved edit"
@@ -273,14 +275,14 @@ def test_delete_file_respects_output_dir(
 
     # Before any save, no label file is tracked, so the prospective path must
     # still resolve under the output dir rather than next to the image.
-    assert win.current_label_file_path() == str(saved_path)
-    assert not win.has_label_file()
+    assert win.current_annotation_file_path() == str(saved_path)
+    assert not win.has_annotation_file()
 
     win.save_labels(label_path=str(saved_path))
     assert saved_path.exists()
 
-    assert win.current_label_file_path() == str(saved_path)
-    assert win.has_label_file()
+    assert win.current_annotation_file_path() == str(saved_path)
+    assert win.has_annotation_file()
 
     monkeypatch.setattr(win, "_confirm_deletion", lambda *_args, **_kwargs: True)
     win.delete_file()
@@ -291,7 +293,7 @@ def test_delete_file_respects_output_dir(
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 
-def test_current_label_file_path_prefers_opened_file(
+def test_current_annotation_file_path_prefers_opened_file(
     *,
     main_win: MainWinFactory,
     qtbot: QtBot,
@@ -306,8 +308,8 @@ def test_current_label_file_path_prefers_opened_file(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
-    assert win.current_label_file_path() == str(opened_path)
-    assert win.has_label_file()
+    assert win.current_annotation_file_path() == str(opened_path)
+    assert win.has_annotation_file()
     assert not (tmp_path / "2011_000003.json").exists()
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)

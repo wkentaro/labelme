@@ -27,7 +27,7 @@ def _save_as(
     *, win: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, path: Path
 ) -> None:
     monkeypatch.setattr(win, "prompt_save_file_path", lambda: str(path))
-    win._save_label_file(save_as=True)
+    win._save_annotation_file(save_as=True)
     qtbot.waitUntil(path.exists)
 
 
@@ -77,7 +77,7 @@ def test_first_save_onto_another_images_annotation_file_is_allowed(
 
     # Save asks for a destination, and the dialog confirms the overwrite.
     monkeypatch.setattr(win, "prompt_save_file_path", lambda: str(other))
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: "2011_000003" in json.loads(other.read_text())["imagePath"])
 
 

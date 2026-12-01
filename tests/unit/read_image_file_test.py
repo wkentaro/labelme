@@ -14,12 +14,12 @@ import PIL.Image
 import pytest
 import tifffile
 
-from labelme._core._label_file import RASTER_MAX_SIDE
-from labelme._core._label_file import ImageDecodeLimitError
-from labelme._core._label_file import ImageTooLargeError
-from labelme._core._label_file import LabelFileReadError
-from labelme._core._label_file import read_image_file
-from labelme._core._label_file import read_label_file
+from labelme._core._annotation_file import RASTER_MAX_SIDE
+from labelme._core._annotation_file import AnnotationFileReadError
+from labelme._core._annotation_file import ImageDecodeLimitError
+from labelme._core._annotation_file import ImageTooLargeError
+from labelme._core._annotation_file import read_annotation_file
+from labelme._core._annotation_file import read_image_file
 from tests.data.radar.fetch_capella_anchorage import fetch_crop
 
 
@@ -530,7 +530,9 @@ def test_read_image_file_raises_decode_limit_error_before_exif_rotation(
         read_image_file(filename=str(path), max_decode_mb=1)
 
 
-def test_read_label_file_wraps_decode_limit_error_with_cause(*, tmp_path: Path) -> None:
+def test_read_annotation_file_wraps_decode_limit_error_with_cause(
+    *, tmp_path: Path
+) -> None:
     PIL.Image.new("RGB", (600, 600)).save(tmp_path / "big.png")
     label_path = tmp_path / "big.json"
     label_path.write_text(
@@ -547,7 +549,7 @@ def test_read_label_file_wraps_decode_limit_error_with_cause(*, tmp_path: Path) 
         )
     )
 
-    with pytest.raises(LabelFileReadError) as exc_info:
-        read_label_file(filename=str(label_path), max_decode_mb=1)
+    with pytest.raises(AnnotationFileReadError) as exc_info:
+        read_annotation_file(filename=str(label_path), max_decode_mb=1)
 
     assert isinstance(exc_info.value.__cause__, ImageDecodeLimitError)

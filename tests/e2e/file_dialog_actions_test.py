@@ -76,7 +76,7 @@ def _trigger_open_dir(win: MainWindow, /) -> None:
 
 
 def _trigger_save_as(win: MainWindow, /) -> None:
-    win._save_label_file(save_as=True)
+    win._save_annotation_file(save_as=True)
 
 
 def _trigger_change_output_dir(win: MainWindow, /) -> None:

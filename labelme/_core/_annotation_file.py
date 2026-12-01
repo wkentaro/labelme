@@ -240,15 +240,15 @@ def _dump_shape_to_json_obj(*, shape: ShapeDict) -> dict[str, Any]:
     return json_obj
 
 
-class LabelFileError(Exception):
+class AnnotationFileError(Exception):
     """Base for read/write failures of labelme JSON annotation files."""
 
 
-class LabelFileReadError(LabelFileError):
+class AnnotationFileReadError(AnnotationFileError):
     """Wraps an underlying parse or image-decode failure during load."""
 
 
-class ImageNotFoundError(LabelFileReadError):
+class ImageNotFoundError(AnnotationFileReadError):
     image_path: str
 
     def __init__(self, *, image_path: str) -> None:
@@ -297,7 +297,7 @@ class ImageDecodeLimitError(OSError):
         self.required_mb = required_mb
 
 
-class LabelFileWriteError(LabelFileError):
+class AnnotationFileWriteError(AnnotationFileError):
     """Wraps an underlying I/O failure during save."""
 
 
@@ -310,7 +310,7 @@ class Annotation:
     other_data: dict[str, Any]
 
 
-LABEL_FILE_SUFFIX: Final[str] = ".json"
+ANNOTATION_FILE_SUFFIX: Final[str] = ".json"
 
 _RESERVED_TOP_LEVEL_KEYS: Final[tuple[str, ...]] = (
     "version",
@@ -323,8 +323,8 @@ _RESERVED_TOP_LEVEL_KEYS: Final[tuple[str, ...]] = (
 )
 
 
-def is_label_file_path(*, filename: str) -> bool:
-    return Path(filename).suffix.lower() == LABEL_FILE_SUFFIX
+def is_annotation_file_path(*, filename: str) -> bool:
+    return Path(filename).suffix.lower() == ANNOTATION_FILE_SUFFIX
 
 
 def read_image_file(*, filename: str, max_decode_mb: int | None = None) -> bytes:
@@ -413,14 +413,14 @@ def _check_image_dimensions(
         )
 
 
-def read_label_file_image_path(*, filename: str) -> str:
+def read_annotation_file_image_path(*, filename: str) -> str:
     # The recorded Image path is relative to the Annotation File.
     try:
         with open(filename, encoding="utf-8") as f:
             return _image_path_from_raw(raw=json.load(f))
     # RuntimeError covers RecursionError from deeply nested JSON.
     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as e:
-        raise LabelFileReadError(f"failed to load {filename!r}: {e}") from e
+        raise AnnotationFileReadError(f"failed to load {filename!r}: {e}") from e
 
 
 def _image_path_from_raw(*, raw: dict[str, Any]) -> str:
@@ -428,7 +428,7 @@ def _image_path_from_raw(*, raw: dict[str, Any]) -> str:
     return PureWindowsPath(raw["imagePath"]).as_posix()
 
 
-def read_label_file(
+def read_annotation_file(
     *,
     filename: str,
     image_path_override: str | None = None,
@@ -477,7 +477,7 @@ def read_label_file(
         ValueError,
         RuntimeError,
     ) as e:
-        raise LabelFileReadError(f"failed to load {filename!r}: {e}") from e
+        raise AnnotationFileReadError(f"failed to load {filename!r}: {e}") from e
     other_data = {k: v for k, v in raw.items() if k not in _RESERVED_TOP_LEVEL_KEYS}
     return Annotation(
         image_path=image_path,
@@ -488,7 +488,7 @@ def read_label_file(
     )
 
 
-def write_label_file(
+def write_annotation_file(
     *,
     filename: str,
     annotation: Annotation,
@@ -524,10 +524,10 @@ def write_label_file(
 
         _replace_json_file(filename=filename, payload=payload)
     except (OSError, TypeError, ValueError) as e:
-        raise LabelFileWriteError(f"failed to write {filename!r}: {e}") from e
+        raise AnnotationFileWriteError(f"failed to write {filename!r}: {e}") from e
 
 
-def relink_label_file(*, filename: str, image_path: str) -> None:
+def relink_annotation_file(*, filename: str, image_path: str) -> None:
     # Point the Annotation File at a located Image and change nothing else.
     try:
         with open(filename, encoding="utf-8") as f:
@@ -535,7 +535,7 @@ def relink_label_file(*, filename: str, image_path: str) -> None:
         raw["imagePath"] = image_path
         _replace_json_file(filename=filename, payload=raw)
     except (OSError, TypeError, ValueError) as e:
-        raise LabelFileWriteError(f"failed to write {filename!r}: {e}") from e
+        raise AnnotationFileWriteError(f"failed to write {filename!r}: {e}") from e
 
 
 def _replace_json_file(*, filename: str, payload: dict[str, Any]) -> None:

@@ -3,13 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from ._label_file import Annotation
-from ._label_file import LabelFileError
-from ._label_file import write_label_file
-from ._label_path import label_file_belongs_to_image
+from ._annotation_file import Annotation
+from ._annotation_file import AnnotationFileError
+from ._annotation_file import write_annotation_file
+from ._label_path import annotation_file_belongs_to_image
 
 
-class ForeignAnnotationFileError(LabelFileError):
+class ForeignAnnotationFileError(AnnotationFileError):
     filename: str
 
     def __init__(self, *, filename: str) -> None:
@@ -34,7 +34,7 @@ def write_save_request(*, request: SaveRequest) -> None:
     if (
         request.owner_image_path is not None
         and Path(request.filename).exists()
-        and not label_file_belongs_to_image(
+        and not annotation_file_belongs_to_image(
             label_path=Path(request.filename),
             image_path=request.owner_image_path,
             cached=False,
@@ -42,7 +42,7 @@ def write_save_request(*, request: SaveRequest) -> None:
     ):
         raise ForeignAnnotationFileError(filename=request.filename)
     Path(request.filename).parent.mkdir(parents=True, exist_ok=True)
-    write_label_file(
+    write_annotation_file(
         filename=request.filename,
         annotation=request.annotation,
         image_height=request.image_height,

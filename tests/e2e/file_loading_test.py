@@ -21,9 +21,9 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._core._label_file import read_label_file
+from labelme._core._annotation_file import read_annotation_file
 
-from ..conftest import assert_labelfile_sanity
+from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import open_document
@@ -57,7 +57,7 @@ def test_MainWindow_open_json(
     ]
     json_file: str
     for json_file in json_files:
-        assert_labelfile_sanity(json_file)
+        assert_annotation_file_sanity(json_file)
 
         win = main_win(file_or_dir=json_file)
         show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
@@ -557,8 +557,8 @@ def test_auto_save_uses_source_image_when_embedded_path_differs(
     assert json.loads(label_path.read_text())["shapes"][0]["label"] == "updated"
     assert not (output_dir / "embedded-source.json").exists()
     assert item.checkState() == Qt.CheckState.Checked
-    assert win.current_label_file_path() == str(label_path)
-    assert read_label_file(filename=str(label_path)).image_data
+    assert win.current_annotation_file_path() == str(label_path)
+    assert read_annotation_file(filename=str(label_path)).image_data
     assert win._load_file(image_or_label_path=str(image_path))
     assert critical_messages == []
 
@@ -880,7 +880,7 @@ def test_image_flags_survive_save_and_navigation(
     item.setCheckState(Qt.CheckState.Checked if configured else Qt.CheckState.Unchecked)
     expected[0] = (expected[0][0], bool(configured))
     assert win._is_changed
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     assert list(json.loads(label_path.read_text())["flags"].items()) == expected
     assert not win._is_changed
 
@@ -945,7 +945,7 @@ def test_image_opens_with_annotation_recording_a_stale_image_path(
     assert not win._is_changed
     assert annotation.read_bytes() == original_bytes
 
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: annotation.read_bytes() != original_bytes, timeout=5_000)
     assert json.loads(annotation.read_text(encoding="utf-8"))["imagePath"] == (
         "moved.jpg"

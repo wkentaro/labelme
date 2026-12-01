@@ -39,21 +39,21 @@ from . import _ai_models
 from . import _config
 from . import _utils
 from . import _widgets
+from ._core import _annotation_file
 from ._core import _automation
-from ._core import _label_file
 from ._core import _label_flags
 from ._core import _label_path
 from ._core import _save_request
 from ._core import _shape
 from ._core import _shape_color
+from ._core._annotation_file import Annotation
+from ._core._annotation_file import AnnotationFileError
+from ._core._annotation_file import AnnotationFileReadError
+from ._core._annotation_file import ImageDecodeLimitError
+from ._core._annotation_file import ImageNotFoundError
+from ._core._annotation_file import ImageTooLargeError
 from ._core._document import Document
 from ._core._document import FileContents
-from ._core._label_file import Annotation
-from ._core._label_file import ImageDecodeLimitError
-from ._core._label_file import ImageNotFoundError
-from ._core._label_file import ImageTooLargeError
-from ._core._label_file import LabelFileError
-from ._core._label_file import LabelFileReadError
 from ._core._save_request import SaveRequest
 from ._core._shape import ConvertBlocker
 from ._core._shape import ConvertTarget
@@ -560,7 +560,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         save = action(
             text=self.tr("&Save"),
-            slot=lambda: self._save_label_file(save_as=False),
+            slot=lambda: self._save_annotation_file(save_as=False),
             shortcut=shortcuts["save"],
             icon="phosphor/floppy-disk.svg",
             tip=self.tr("Save the annotation file"),
@@ -568,7 +568,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         save_as = image_action(
             text=self.tr("Save &As…"),
-            slot=lambda: self._save_label_file(save_as=True),
+            slot=lambda: self._save_annotation_file(save_as=True),
             shortcut=shortcuts["save_as"],
             icon="phosphor/floppy-disk-back.svg",
             tip=self.tr("Save the annotation file under a new name"),
@@ -1469,7 +1469,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         if (
             self._opened_folder.output_dir is not None
-            and not _label_file.is_label_file_path(filename=file_or_dir)
+            and not _annotation_file.is_annotation_file_path(filename=file_or_dir)
         ):
             # --output replaces the folder's remembered Annotation Folder, so
             # opening the folder restores it like any other choice. It must
@@ -1852,7 +1852,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _queue_auto_save(self, *, label_path: str) -> None:
         try:
             request = self._capture_save_request(label_path=label_path)
-        except (LabelFileError, OSError, ValueError) as error:
+        except (AnnotationFileError, OSError, ValueError) as error:
             self._show_save_failure(label_path=label_path, error=error)
             return
         self._status_bar.save.setText(self.tr("Saving…"))
@@ -2806,7 +2806,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             request = self._capture_save_request(label_path=label_path)
             _save_request.write_save_request(request=request)
-        except (LabelFileError, OSError, ValueError) as e:
+        except (AnnotationFileError, OSError, ValueError) as e:
             self._show_save_failure(label_path=label_path, error=e)
             self.show_error_message(
                 title=self.tr("Error Saving Annotation File"),
@@ -3283,7 +3283,7 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             try:
                 annotation = self._read_confirming_large_image(
-                    read=lambda *, max_decode_mb: _label_file.read_label_file(
+                    read=lambda *, max_decode_mb: _annotation_file.read_annotation_file(
                         filename=label_path, max_decode_mb=max_decode_mb
                     )
                 )
@@ -3303,7 +3303,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     image_path=image_path, label_dir=Path(label_path).parent
                 )
                 annotation = self._read_confirming_large_image(
-                    read=lambda *, max_decode_mb: _label_file.read_label_file(
+                    read=lambda *, max_decode_mb: _annotation_file.read_annotation_file(
                         filename=label_path,
                         image_path_override=stored_image_path,
                         max_decode_mb=max_decode_mb,
@@ -3312,7 +3312,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 if annotation is None:
                     return None
                 return annotation, stored_image_path if located else None
-        except LabelFileError as e:
+        except AnnotationFileError as e:
             self._show_file_open_error(
                 path=label_path, file_kind="label", exc=e, extra=None
             )
@@ -3367,7 +3367,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _read_image_as_annotation(self, *, image_path: str) -> Annotation | None:
         try:
             image_data = self._read_confirming_large_image(
-                read=lambda *, max_decode_mb: _label_file.read_image_file(
+                read=lambda *, max_decode_mb: _annotation_file.read_image_file(
                     filename=image_path, max_decode_mb=max_decode_mb
                 )
             )
@@ -3390,8 +3390,8 @@ class MainWindow(QtWidgets.QMainWindow):
         # None means the user declined to open an image past the decode limit.
         try:
             return read(max_decode_mb=_max_decode_mb())
-        except (OSError, LabelFileReadError) as e:
-            limit_error = e.__cause__ if isinstance(e, LabelFileReadError) else e
+        except (OSError, AnnotationFileReadError) as e:
+            limit_error = e.__cause__ if isinstance(e, AnnotationFileReadError) else e
             if not isinstance(limit_error, ImageDecodeLimitError):
                 raise
         if not self._confirm_large_image_open(
@@ -3457,7 +3457,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._large_image_confirmed = False
         file_list_image_path = (
             None
-            if _label_file.is_label_file_path(filename=image_or_label_path)
+            if _annotation_file.is_annotation_file_path(filename=image_or_label_path)
             else image_or_label_path
         )
 
@@ -3509,7 +3509,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 return False
             located_image_path = None
             image_path = image_or_label_path
-            label_file_path = None
+            annotation_file_path = None
             shapes = []
         else:
             read_result = self._read_annotation_file(
@@ -3528,7 +3528,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 image_path = os.path.join(
                     os.path.realpath(stored_image.parent), stored_image.name
                 )
-            label_file_path = label_path
+            annotation_file_path = label_path
             shapes = _shapes_from_dicts(
                 shape_dicts=annotation.shapes,
                 label_flags=self._config["label_flags"],
@@ -3553,7 +3553,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if (
                 requirement is not None
                 and max(requirement.width, requirement.height)
-                <= _label_file.RASTER_MAX_SIDE
+                <= _annotation_file.RASTER_MAX_SIDE
                 and 0 < original_limit < requirement.required_mb
             ):
                 if (
@@ -3589,10 +3589,10 @@ class MainWindow(QtWidgets.QMainWindow):
             try:
                 # Choosing the Image was the confirmation, and nothing can
                 # cancel this load any more, so the repair is written now.
-                _label_file.relink_label_file(
+                _annotation_file.relink_annotation_file(
                     filename=label_path, image_path=located_image_path
                 )
-            except LabelFileError as e:
+            except AnnotationFileError as e:
                 self._show_file_open_error(
                     path=label_path, file_kind="label", exc=e, extra=None
                 )
@@ -3614,7 +3614,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # Record one baseline state. Loading carried-forward shapes separately
         # would create a false Undo step that discards them before any edit.
         # An Annotation File with no Shapes is a deliberate empty annotation.
-        carry_prev_shapes = bool(prev_shapes) and not shapes and label_file_path is None
+        carry_prev_shapes = (
+            bool(prev_shapes) and not shapes and annotation_file_path is None
+        )
         if carry_prev_shapes:
             # A lock approves a shape on its own image, not on the next one.
             for shape in prev_shapes:
@@ -3625,11 +3627,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._load_flags(flags=annotation.flags, widget=self._docks.flag_list)
         self._document = Document(
             image_path=image_path,
-            annotation_file_path=label_file_path,
+            annotation_file_path=annotation_file_path,
             annotation=annotation,
             # The carried Shapes are not in this Image's file.
             saved=FileContents(
-                path=label_file_path,
+                path=annotation_file_path,
                 shapes=[] if carry_prev_shapes else self._shape_dicts(),
                 flags=self._read_flag_dock_states(),
             ),
@@ -3638,7 +3640,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mark_dirty()
         else:
             self.mark_clean()
-        self._actions.delete_file.setEnabled(self.has_label_file())
+        self._actions.delete_file.setEnabled(self.has_annotation_file())
         self._canvas_widgets.canvas.setEnabled(True)
         # Zoom changes the live scroll positions, so resolve the intended
         # viewport first.
@@ -3902,7 +3904,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         formats = [f"*{ext}" for ext in _list_supported_image_extensions()]
         filters = self.tr("Images and annotation files (%s)") % " ".join(
-            formats + [f"*{_label_file.LABEL_FILE_SUFFIX}"]
+            formats + [f"*{_annotation_file.ANNOTATION_FILE_SUFFIX}"]
         )
         image_or_label_path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self,
@@ -3979,7 +3981,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._opened_folder_value = value
         self._docks.annotation_folder_footer.set_folder(folder=value.output_dir)
 
-    def _save_label_file(self, *, save_as: bool) -> None:
+    def _save_annotation_file(self, *, save_as: bool) -> None:
         assert not self._image.isNull(), "cannot save empty image"
         assert self._document is not None
 
@@ -4031,7 +4033,8 @@ class MainWindow(QtWidgets.QMainWindow):
             parent=self,
             caption=self.tr("Save Annotation File"),
             dir=default_path,
-            filter=self.tr("Annotation files (*%s)") % _label_file.LABEL_FILE_SUFFIX,
+            filter=self.tr("Annotation files (*%s)")
+            % _annotation_file.ANNOTATION_FILE_SUFFIX,
         )
         return label_path
 
@@ -4041,14 +4044,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self._remember_current_viewport()
         self.reset_state()
         self.mark_clean()
-        self._actions.delete_file.setEnabled(self.has_label_file())
+        self._actions.delete_file.setEnabled(self.has_annotation_file())
         self._actions.image.setEnabled(False)
         self._canvas_widgets.canvas.setEnabled(False)
         self._canvas_widgets.surface.setCurrentWidget(self._canvas_widgets.empty_state)
         self._docks.file_list.setFocus()
         self._sync_navigation_actions()
 
-    def current_label_file_path(self) -> str:
+    def current_annotation_file_path(self) -> str:
         document = self._document
         assert document is not None
         if document.annotation_file_path is not None:
@@ -4079,7 +4082,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def delete_file(self) -> None:
         # An in-flight first save may not have created the file yet; the
         # deletion below resolves the path again after waiting for it.
-        label_path = self._own_label_file_path()
+        label_path = self._own_annotation_file_path()
         if label_path is None:
             msg = self.tr("Delete the annotation file? You can't undo this.")
         else:
@@ -4091,7 +4094,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._save_writer.discard_pending()
         self._wait_for_save()
-        label_path = self._own_label_file_path()
+        label_path = self._own_annotation_file_path()
         if label_path is None:
             return
         annotation_path = Path(label_path)
@@ -4132,7 +4135,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ),
         )
         self.mark_clean()
-        self._actions.delete_file.setEnabled(self.has_label_file())
+        self._actions.delete_file.setEnabled(self.has_annotation_file())
 
     @property
     def _is_settings_editable(self) -> bool:
@@ -4484,14 +4487,14 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             subprocess.Popen(["xdg-open", config_file])
 
-    def has_label_file(self) -> bool:
+    def has_annotation_file(self) -> bool:
         if self._document is None:
             return False
 
-        label_path = self._own_label_file_path()
+        label_path = self._own_annotation_file_path()
         return label_path is not None and Path(label_path).exists()
 
-    def _own_label_file_path(self) -> str | None:
+    def _own_annotation_file_path(self) -> str | None:
         document = self._document
         assert document is not None
         return document.annotation_file_path or _label_path.find_label_path(
@@ -4519,7 +4522,7 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.StandardButton.Save,
         )
         if user_choice == QtWidgets.QMessageBox.StandardButton.Save:
-            self._save_label_file(save_as=False)
+            self._save_annotation_file(save_as=False)
             return not self._is_changed
         return user_choice == QtWidgets.QMessageBox.StandardButton.Discard
 
@@ -4550,7 +4553,7 @@ class MainWindow(QtWidgets.QMainWindow):
             message = self.tr(
                 "The selected image file could not be opened: {path}"
             ).format(path=path)
-        too_large = exc.__cause__ if isinstance(exc, LabelFileReadError) else exc
+        too_large = exc.__cause__ if isinstance(exc, AnnotationFileReadError) else exc
         if isinstance(too_large, ImageTooLargeError):
             extra = _make_raster_side_message(
                 width=too_large.width, height=too_large.height
@@ -4577,7 +4580,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if not file_or_dir:
             raise ValueError("file_or_dir cannot be empty")
 
-        if _label_file.is_label_file_path(filename=file_or_dir):
+        if _annotation_file.is_annotation_file_path(filename=file_or_dir):
             # Load before dropping the Image List, so a failed load leaves the
             # previous session and Image List untouched.
             if not self._load_file(image_or_label_path=file_or_dir):
@@ -4771,7 +4774,7 @@ class MainWindow(QtWidgets.QMainWindow):
         shown_labels = []
         self._annotated_paths = set()
         for path, label in zip(self._opened_folder.image_paths, labels):
-            if _label_path.has_label_file(
+            if _label_path.has_annotation_file(
                 image_path=path,
                 output_dir=self._opened_folder.output_dir,
                 root_prefix=self._opened_folder.root,
@@ -4818,7 +4821,7 @@ class MainWindow(QtWidgets.QMainWindow):
         }
         for stem in stems:
             for image_path in paths_by_stem.get(stem, ()):
-                annotated = _label_path.has_label_file(
+                annotated = _label_path.has_annotation_file(
                     image_path=image_path,
                     output_dir=self._opened_folder.output_dir,
                     root_prefix=self._opened_folder.root,
@@ -4988,7 +4991,7 @@ def _make_raster_side_message(*, width: int, height: int) -> str:
     ).format(
         width=width,
         height=height,
-        max_side=_label_file.RASTER_MAX_SIDE,
+        max_side=_annotation_file.RASTER_MAX_SIDE,
     )
 
 
@@ -5002,7 +5005,7 @@ def _make_image_too_large_message(*, image_data: bytes) -> str | None:
     width = requirement.width
     height = requirement.height
 
-    if max(width, height) > _label_file.RASTER_MAX_SIDE:
+    if max(width, height) > _annotation_file.RASTER_MAX_SIDE:
         return _make_raster_side_message(width=width, height=height)
 
     limit_mb = QtGui.QImageReader.allocationLimit()

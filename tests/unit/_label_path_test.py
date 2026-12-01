@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from labelme._core._label_path import find_label_path
-from labelme._core._label_path import has_label_file
+from labelme._core._label_path import has_annotation_file
 from labelme._core._label_path import resolve_label_path
 from labelme._core._label_path import resolve_stored_image_path
 
@@ -58,11 +58,11 @@ def test_resolve_label_path_follows_the_recorded_image(*, tmp_path: Path) -> Non
     # A recorded Image that is gone still belongs here, unless its name is
     # another Image beside this one.
     record("x.json", "../moved/x.jpg")
-    assert has_label_file(
+    assert has_annotation_file(
         image_path=str(tmp_path / "x.jpg"), output_dir=None, root_prefix=None
     )
     record("y.json", "embedded-elsewhere.jpg")
-    assert has_label_file(
+    assert has_annotation_file(
         image_path=str(tmp_path / "y.jpg"), output_dir=None, root_prefix=None
     )
     (tmp_path / "x.png.json").unlink()
@@ -81,7 +81,7 @@ def test_find_label_path_reads_a_rewrite_within_one_timestamp(
     label = tmp_path / "x.png.json"
     label.write_text(json.dumps({"imagePath": "x.png"}))
     image = str(tmp_path / "x.png")
-    assert has_label_file(image_path=image, output_dir=None, root_prefix=None)
+    assert has_annotation_file(image_path=image, output_dir=None, root_prefix=None)
 
     # Same size and mtime, as a fast rewrite on a coarse clock leaves them.
     stat = label.stat()

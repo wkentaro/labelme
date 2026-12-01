@@ -14,10 +14,10 @@ from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 from labelme._core import _image_codec
-from labelme._core._label_file import read_label_file
+from labelme._core._annotation_file import read_annotation_file
 from labelme._widgets._canvas import Canvas
 
-from ..conftest import assert_labelfile_sanity
+from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from ..mask_utils import shapes_to_label
 from .conftest import MainWinFactory
@@ -101,8 +101,8 @@ def test_copy_paste_shape(
     assert len(canvas.shapes) == num_shapes_before + 1
     assert canvas.shapes[-1].label == original_label
 
-    win._save_label_file(save_as=False)
-    assert_labelfile_sanity(str(tmp_path / "2011_000003.json"))
+    win._save_annotation_file(save_as=False)
+    assert_annotation_file_sanity(str(tmp_path / "2011_000003.json"))
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -129,8 +129,8 @@ def test_duplicate_shape(
 
     assert len(canvas.shapes) == num_shapes_before + 1
 
-    win._save_label_file(save_as=False)
-    assert_labelfile_sanity(str(tmp_path / "2011_000003.json"))
+    win._save_annotation_file(save_as=False)
+    assert_annotation_file_sanity(str(tmp_path / "2011_000003.json"))
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -205,7 +205,7 @@ def test_merge_mask_shapes(
     expected[0:40, 0:40] = True
     expected[20:60, 20:60] = True
     np.testing.assert_array_equal(merged.mask, expected)
-    saved = read_label_file(
+    saved = read_annotation_file(
         filename=str(tmp_path / raw_image_path.with_suffix(".json").name)
     )
     exported, _ = shapes_to_label(
@@ -226,8 +226,8 @@ def test_merge_mask_shapes(
         [120 + coordinate_offset, 120 + coordinate_offset],
     ]
 
-    win._save_label_file(save_as=False)
-    assert_labelfile_sanity(str(tmp_path / "masks.json"))
+    win._save_annotation_file(save_as=False)
+    assert_annotation_file_sanity(str(tmp_path / "masks.json"))
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -281,8 +281,8 @@ def test_delete_shape(
 
     assert len(canvas.shapes) == 4
 
-    win._save_label_file(save_as=False)
-    assert_labelfile_sanity(str(tmp_path / "2011_000003.json"))
+    win._save_annotation_file(save_as=False)
+    assert_annotation_file_sanity(str(tmp_path / "2011_000003.json"))
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -311,8 +311,8 @@ def test_delete_undo_shape(
     assert len(canvas.shapes) == 5
     assert canvas.shapes[0].label == "amber_kite"
 
-    win._save_label_file(save_as=False)
-    assert_labelfile_sanity(str(tmp_path / "2011_000003.json"))
+    win._save_annotation_file(save_as=False)
+    assert_annotation_file_sanity(str(tmp_path / "2011_000003.json"))
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
