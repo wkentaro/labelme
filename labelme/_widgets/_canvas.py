@@ -2411,6 +2411,9 @@ class Canvas(QtWidgets.QWidget):
 
         self.shapes = [latest(shape) for shape in self.shapes]
         self.selected_shapes = [latest(shape) for shape in self.selected_shapes]
+        self._ai_existing_shape_highlights = [
+            latest(shape) for shape in self._ai_existing_shape_highlights
+        ]
         if self._hover.shape is not None:
             self._hover = dataclasses.replace(
                 self._hover, shape=latest(self._hover.shape)

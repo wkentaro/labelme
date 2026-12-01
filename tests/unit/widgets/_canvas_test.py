@@ -911,6 +911,36 @@ def test_existing_shape_suppression_is_disabled_by_default(
     assert canvas.shapes == [existing, inferred]
 
 
+def test_ai_existing_match_highlight_follows_a_rename(
+    *,
+    canvas: Canvas,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    existing = _make_rectangle(label="existing")
+    canvas.load_shapes(shapes=[existing])
+    monkeypatch.setattr(
+        canvas._ai_assist_session,
+        "propose_shapes",
+        Mock(
+            return_value=AiAssistProposal(
+                new_shapes=[], matching_existing_shapes=[existing]
+            )
+        ),
+    )
+    canvas.create_mode = "ai_segment"
+    canvas._current = _DraftShape(
+        shape_type="points",
+        points=(QPointF(0, 0), QPointF(10, 10)),
+        point_labels=(2, 3),
+    )
+    canvas._finalize()
+
+    renamed = dataclasses.replace(existing, label="renamed")
+    canvas.replace_shapes(shapes=[renamed])
+
+    assert [s.label for s in canvas._ai_existing_shape_highlights] == ["renamed"]
+
+
 @pytest.mark.parametrize(
     ("allow_out_of_bounds", "expected_image_size"),
     [(False, (_WIDTH, _HEIGHT)), (True, None)],
