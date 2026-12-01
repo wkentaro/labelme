@@ -2449,7 +2449,7 @@ class Canvas(QtWidgets.QWidget):
         self.selected_shapes = [s for s in self.selected_shapes if s not in removed]
         self._set_ai_existing_shape_highlights(shapes=[])
         self._commit_edit()
-        self.update()
+        self.select_shapes(shapes=self.selected_shapes)
 
     @override
     def paintEvent(self, a0: QtGui.QPaintEvent, /) -> None:

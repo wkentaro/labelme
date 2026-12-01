@@ -2681,15 +2681,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def remove_labels(self, *, shape_ids: list[ShapeId]) -> None:
         label_list = self._docks.label_list
-        n_selected = len(label_list.selected_items())
         label_list.item_dropped.disconnect(self._on_label_order_changed)
         label_list.item_selection_changed.disconnect(self._label_selection_changed)
         for shape_id in shape_ids:
             label_list.remove_item(item=label_list.find_item(shape_id=shape_id))
         label_list.item_selection_changed.connect(self._label_selection_changed)
         label_list.item_dropped.connect(self._on_label_order_changed)
-        if len(label_list.selected_items()) != n_selected:
-            self._label_selection_changed()
 
     def _load_shapes(self, *, shapes: list[Shape], replace: bool) -> None:
         self._docks.label_list.item_selection_changed.disconnect(

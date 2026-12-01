@@ -142,6 +142,44 @@ def test_canceling_a_draft_keeps_delete_disabled_without_selection(
     assert not win._actions.delete.isEnabled()
 
 
+@pytest.mark.parametrize("n_deleted", [1, 2])
+def test_deleting_the_selection_disables_copy_and_keeps_the_clipboard(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    n_deleted: int,
+) -> None:
+    win = _open_annotated(main_win=main_win, qtbot=qtbot, data_path=data_path)
+    monkeypatch.setattr(win, "_can_continue", lambda: True)
+    canvas = win._canvas_widgets.canvas
+    copied, *rest = canvas.shapes
+    deleted = rest[:n_deleted]
+    canvas.select_shapes(shapes=[copied])
+    win._actions.copy.trigger()
+    canvas.select_shapes(shapes=deleted)
+
+    win._actions.delete.trigger()
+
+    selection_actions = (
+        win._actions.copy,
+        win._actions.duplicate,
+        win._actions.edit,
+        win._actions.lock,
+        win._actions.delete,
+    )
+    assert [action.isEnabled() for action in selection_actions] == [False] * 5
+    assert win._docks.label_list.selected_items() == []
+
+    win._actions.copy.trigger()
+    win._actions.paste.trigger()
+
+    labels = [copied.label, *(s.label for s in rest[n_deleted:]), copied.label]
+    assert sorted(s.label for s in canvas.shapes) == sorted(labels)
+    assert len(win._docks.label_list) == len(labels)
+
+
 def test_editing_a_label_enables_undo(
     *,
     main_win: MainWinFactory,
