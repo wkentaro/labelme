@@ -1880,6 +1880,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self._document = self._document.write_succeeded(
                 path=request.filename, revision=revision
             )
+        else:
+            self._document = self._document.write_failed(revision=revision)
         if self._save_writer.is_busy:
             return
         self._document = self._document.writes_settled()
@@ -2830,6 +2832,7 @@ class MainWindow(QtWidgets.QMainWindow):
             request = self._capture_save_request(label_path=label_path)
             _save_request.write_save_request(request=request)
         except (AnnotationFileError, OSError, ValueError) as e:
+            self._document = self._document.write_failed(revision=revision)
             self._show_save_failure(label_path=label_path, error=e)
             self._sync_unsaved_changes()
             self.show_error_message(

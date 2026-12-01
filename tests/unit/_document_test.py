@@ -179,10 +179,24 @@ def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
 def test_document_a_failed_write_keeps_what_the_file_holds() -> None:
     edited = _edited(document=_loaded(_shape_dict()), x=5.0)
 
-    failed = edited.start_write().writes_settled()
+    failed = (
+        edited.start_write().write_failed(revision=edited.revision).writes_settled()
+    )
 
     assert failed.has_unsaved_changes()
     assert not failed.undo().has_unsaved_changes()
+
+
+def test_document_a_failed_write_of_the_saved_revision_leaves_it_unsaved() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    written = edited.start_write().write_succeeded(
+        path="a.json", revision=edited.revision
+    )
+
+    failed = written.write_failed(revision=edited.revision).writes_settled()
+
+    assert failed.has_unsaved_changes()
+    assert _edited(document=failed, x=9.0).undo().has_unsaved_changes()
 
 
 def test_document_a_write_elsewhere_makes_its_target_the_file() -> None:

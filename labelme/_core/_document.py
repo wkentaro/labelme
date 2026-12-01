@@ -186,5 +186,10 @@ class Document:
             saved=SavedRevision(revision=revision, in_annotation_file=True),
         )
 
+    def write_failed(self, *, revision: Revision) -> Document:
+        if self.saved is None or self.saved.revision != revision:
+            return self
+        return dataclasses.replace(self, saved=None)
+
     def writes_settled(self) -> Document:
         return dataclasses.replace(self, writing=False)
