@@ -2851,6 +2851,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # A pasted or duplicated copy of a locked shape starts out editable.
         for shape in shapes:
             shape.locked = False
+        self._hidden_shape_ids.update(shape.id for shape in shapes if not shape.visible)
         self._commit_shapes(shapes=[*self._canvas_widgets.canvas.shapes, *shapes])
         self._canvas_widgets.canvas.select_shapes(shapes=shapes)
 
