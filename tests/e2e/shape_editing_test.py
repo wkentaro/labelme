@@ -11,6 +11,7 @@ from PySide6.QtCore import QPoint
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDropEvent
+from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
@@ -22,6 +23,8 @@ from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from ..mask_utils import shapes_to_label
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
+from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
 from .conftest import image_to_widget_pos
 from .conftest import move_held_mouse
@@ -139,6 +142,83 @@ def test_duplicate_shape(
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 
+def test_shape_ids_survive_edits_and_undo_and_stay_out_of_the_file(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    pause: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    source = data_path / "annotated/2011_000003.json"
+    win, canvas = _open_and_select_shape(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        config_overrides=dict(auto_save=False),
+        output_dir=str(tmp_path),
+    )
+    loaded_ids = [s.id for s in canvas.shapes]
+    assert len(set(loaded_ids)) == len(loaded_ids)
+
+    points_before = canvas.shapes[0].points.copy()
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    assert not np.array_equal(canvas.shapes[0].points, points_before)
+    assert [s.id for s in canvas.shapes] == loaded_ids
+
+    win.undo_shape_edit()
+    assert np.array_equal(canvas.shapes[0].points, points_before)
+    assert [s.id for s in canvas.shapes] == loaded_ids
+
+    canvas.select_shapes(shapes=canvas.shapes[:1])
+    win._actions.duplicate.trigger()
+    win._actions.copy.trigger()
+    win._actions.paste.trigger()
+    *kept, duplicated, pasted = (s.id for s in canvas.shapes)
+    assert kept == loaded_ids
+    assert len({*loaded_ids, duplicated, pasted}) == len(loaded_ids) + 2
+
+    win.undo_shape_edit()
+    assert [s.id for s in canvas.shapes] == [*loaded_ids, duplicated]
+    win.undo_shape_edit()
+    assert [s.id for s in canvas.shapes] == loaded_ids
+
+    win._save_annotation_file(save_as=False)
+    saved = json.loads((tmp_path / "2011_000003.json").read_text())
+    shape_keys = set(json.loads(source.read_text())["shapes"][0])
+    assert all(set(shape) == shape_keys for shape in saved["shapes"])
+
+    close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+def test_drawn_shapes_get_distinct_ids(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    pause: bool,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    num_loaded = len(canvas.shapes)
+
+    for vertices in (
+        ((0.6, 0.6), (0.8, 0.6), (0.8, 0.8)),
+        ((0.1, 0.1), (0.3, 0.1), (0.3, 0.3)),
+    ):
+        draw_and_commit_polygon(
+            qtbot=qtbot, win=annotated_win, label="cat", vertices=vertices
+        )
+
+    ids = [s.id for s in canvas.shapes]
+    assert len(ids) == num_loaded + 2
+    assert len(set(ids)) == len(ids)
+
+    close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
+
+
 @pytest.mark.parametrize("coordinate_offset", [0, 1.5])
 def test_merge_mask_shapes(
     *,
@@ -194,6 +274,7 @@ def test_merge_mask_shapes(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     canvas = win._canvas_widgets.canvas
     assert len(canvas.shapes) == 2
+    ids_before = [s.id for s in canvas.shapes]
 
     canvas.select_shapes(shapes=list(canvas.shapes))
     assert win._actions.merge.isEnabled()
@@ -229,6 +310,7 @@ def test_merge_mask_shapes(
         [100 + coordinate_offset, 100 + coordinate_offset],
         [120 + coordinate_offset, 120 + coordinate_offset],
     ]
+    assert [s.id for s in canvas.shapes] == ids_before
 
     win._save_annotation_file(save_as=False)
     assert_annotation_file_sanity(str(tmp_path / "masks.json"))
@@ -307,12 +389,13 @@ def test_delete_undo_shape(
         config_overrides=dict(auto_save=True),
         output_dir=str(tmp_path),
     )
+    ids_before = [s.id for s in canvas.shapes]
 
     _delete_selected_shape(win=win, monkeypatch=monkeypatch)
-    assert len(canvas.shapes) == 4
+    assert [s.id for s in canvas.shapes] == ids_before[1:]
 
     win.undo_shape_edit()
-    assert len(canvas.shapes) == 5
+    assert [s.id for s in canvas.shapes] == ids_before
     assert canvas.shapes[0].label == "amber_kite"
 
     win._save_annotation_file(save_as=False)
@@ -388,6 +471,7 @@ def test_reorder_label_list_is_one_undo_step(
     label_list = annotated_win._docks.label_list
     shapes_before = list(canvas.shapes)
     labels_before = [s.label for s in canvas.shapes]
+    ids_before = [s.id for s in canvas.shapes]
     assert not annotated_win._actions.undo.isEnabled()
 
     # A synthetic drop below the last row stands in for a real drag, which
@@ -417,6 +501,7 @@ def test_reorder_label_list_is_one_undo_step(
 
     annotated_win._actions.undo.trigger()
     assert [s.label for s in canvas.shapes] == labels_before
+    assert [s.id for s in canvas.shapes] == ids_before
     assert [item.shape() for item in label_list] == canvas.shapes
     assert not annotated_win._actions.undo.isEnabled()
 

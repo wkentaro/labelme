@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import itertools
 import typing
 from typing import Any
 from typing import Final
 from typing import Literal
+from typing import NewType
 from typing import TypeAlias
 from typing import TypedDict
 
@@ -41,6 +43,14 @@ MIN_POLYGON_POINT_COUNT: Final = 3
 _RECTANGLE_CORNER_SOURCES: Final = np.array([(0, 0), (1, 0), (1, 1), (0, 1)])
 _RECTANGLE_SAVED_CORNERS_FIRST: Final = np.array([0, 2, 1, 3], dtype=np.intp)
 
+ShapeId = NewType("ShapeId", int)
+
+_SHAPE_IDS: Final = itertools.count()
+
+
+def _new_shape_id() -> ShapeId:
+    return ShapeId(next(_SHAPE_IDS))
+
 
 class ShapeDict(TypedDict):
     label: str
@@ -72,6 +82,7 @@ class Shape:
     locked: bool = False
     closed: bool = False
     visible: bool = True
+    id: ShapeId = dataclasses.field(default_factory=_new_shape_id)
 
     def __post_init__(self) -> None:
         if self.shape_type not in typing.get_args(ShapeType):
@@ -143,3 +154,6 @@ class Shape:
 
     def copy(self) -> Shape:
         return copy.deepcopy(self)
+
+    def duplicate(self) -> Shape:
+        return dataclasses.replace(self.copy(), id=_new_shape_id())

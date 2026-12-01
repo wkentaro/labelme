@@ -24,4 +24,4 @@ class ShapeClipboard(QtCore.QObject):
             self.availability_changed.emit(bool(snapshot))
 
     def paste(self) -> list[Shape]:
-        return [shape.copy() for shape in self._buffer]
+        return [shape.duplicate() for shape in self._buffer]

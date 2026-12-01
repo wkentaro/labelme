@@ -106,6 +106,7 @@ def test_merge_takes_identity_from_first_shape() -> None:
     assert merged.other_data == {"extra": 1}
     assert merged.flags is not a.flags
     assert merged is not a
+    assert merged.id not in {a.id, b.id}
 
 
 @pytest.mark.parametrize(

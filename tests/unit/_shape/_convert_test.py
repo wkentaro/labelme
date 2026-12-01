@@ -152,6 +152,7 @@ def test_convert_keeps_identity_and_leaves_source_alone() -> None:
     assert polygon.flags == {"occluded": True}
     assert polygon.other_data == {"score": 0.9}
     assert polygon.flags is not rect.flags
+    assert polygon.id == rect.id
     assert rect.shape_type == "rectangle"
     assert rect.points.tolist() == [[0, 0], [2, 2]]
 
@@ -376,6 +377,7 @@ def test_mask_becomes_one_polygon_per_land() -> None:
         ("polygon", "cells", 7)
     ] * 2
     assert all(p.mask is None for p in polygons)
+    assert len({mask.id, *(p.id for p in polygons)}) == 3  # noqa: PLR2004
     # Each land stays where it was in the image, not in the mask's frame.
     lefts = sorted(p.points[:, 0].min() for p in polygons)
     np.testing.assert_allclose(lefts, [102, 125], atol=0.5)
@@ -391,6 +393,7 @@ def test_mask_too_thin_for_the_detail_keeps_its_outline() -> None:
     (polygon,) = convert_shape(shape=mask, target="polygon", detail=0)
 
     assert len(polygon.points) >= 3  # noqa: PLR2004
+    assert polygon.id == mask.id
 
 
 def test_empty_mask_has_no_polygon() -> None:

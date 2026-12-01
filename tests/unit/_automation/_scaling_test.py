@@ -167,6 +167,28 @@ def test_scale_shape_shrinks_a_rectangle_back_to_its_detection() -> None:
     np.testing.assert_allclose(shrunk.points, [bbox[:2], bbox[2:]])
 
 
+@pytest.mark.parametrize(
+    "shape",
+    [
+        Shape(shape_type="rectangle", points=np.array([[1.0, 1.0], [4.0, 4.0]])),
+        Shape(
+            shape_type="polygon",
+            points=np.array([[1.0, 1.0], [4.0, 1.0], [4.0, 4.0]]),
+        ),
+        Shape(
+            shape_type="mask",
+            points=np.array([[1.0, 1.0], [2.0, 2.0]]),
+            mask=np.ones((2, 2), dtype=bool),
+        ),
+    ],
+    ids=["rectangle", "polygon", "mask"],
+)
+def test_scale_shape_keeps_the_shape_id(*, shape: Shape) -> None:
+    scaled = scale_shape(shape=shape, factor=(Fraction(2), Fraction(3)))
+
+    assert scaled.id == shape.id
+
+
 def test_scale_bbox_keeps_a_shrunk_box_from_inverting() -> None:
     xmin, ymin, xmax, ymax = scale_bbox(
         bbox=(100, 100, 101, 101), factor=(Fraction(1, 4), Fraction(1, 4))
