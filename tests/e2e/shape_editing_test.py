@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 from pathlib import Path
 
@@ -294,7 +295,9 @@ def test_merge_mask_shapes(
         filename=str(tmp_path / raw_image_path.with_suffix(".json").name)
     )
     exported, _ = shapes_to_label(
-        img_shape=(338, 500), shapes=saved.shapes, label_name_to_value={"cat": 1}
+        img_shape=(338, 500),
+        shapes=[dataclasses.asdict(s) for s in saved.shapes],
+        label_name_to_value={"cat": 1},
     )
     origin = round(100 + coordinate_offset)
     expected_export = np.zeros((338, 500), dtype=np.int32)
@@ -452,7 +455,7 @@ def test_deleting_a_hidden_selection_changes_nothing(
     )
     monkeypatch.setattr(win, "_can_continue", lambda: True)
     qtbot.keyClick(canvas, Qt.Key.Key_T)
-    assert not canvas.shapes[0].visible
+    assert not canvas._is_visible(shape=canvas.shapes[0])
     assert win._actions.delete.isEnabled()
 
     qtbot.keyClick(canvas, Qt.Key.Key_Delete)
@@ -489,7 +492,7 @@ def test_reorder_label_list_is_one_undo_step(
     )
 
     assert [s.label for s in canvas.shapes] == labels_before[1:] + labels_before[:1]
-    assert [item.shape() for item in label_list] == canvas.shapes
+    assert [item.shape_id() for item in label_list] == [s.id for s in canvas.shapes]
     # The reorder must keep the shape objects, not swap in copies.
     assert all(
         a is b
@@ -502,7 +505,7 @@ def test_reorder_label_list_is_one_undo_step(
     annotated_win._actions.undo.trigger()
     assert [s.label for s in canvas.shapes] == labels_before
     assert [s.id for s in canvas.shapes] == ids_before
-    assert [item.shape() for item in label_list] == canvas.shapes
+    assert [item.shape_id() for item in label_list] == [s.id for s in canvas.shapes]
     assert not annotated_win._actions.undo.isEnabled()
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)

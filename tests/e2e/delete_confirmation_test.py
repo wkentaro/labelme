@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -129,10 +130,17 @@ def test_delete_shapes_without_confirmation_and_undo(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
     canvas = win._canvas_widgets.canvas
-    canvas.shapes[0].group_id = 7
-    canvas.shapes[0].description = "Restore this annotation"
-    canvas.shapes[0].flags = {"reviewed": True}
-    win._commit_shapes(shapes=canvas.shapes)
+    win._commit_shapes(
+        shapes=[
+            dataclasses.replace(
+                canvas.shapes[0],
+                group_id=7,
+                description="Restore this annotation",
+                flags={"reviewed": True},
+            ),
+            *canvas.shapes[1:],
+        ]
+    )
     annotation_file = tmp_path / Path(ANNOTATED_FILE_NAME).name
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     with open(annotation_file) as f:

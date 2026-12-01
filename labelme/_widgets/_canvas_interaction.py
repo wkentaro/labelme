@@ -63,7 +63,7 @@ def find_hover_target(
     ]
     drawn = find_drawn_marker(
         marker_stack=marker_stack(
-            shapes=[shape for shape in shapes if shape.visible],
+            shapes=shapes,
             selected=selected,
             lifted=lifted,
         ),
@@ -147,8 +147,6 @@ def find_shape_at(
     # the first hit only a point shape can still win, so skip the rest.
     first: Shape | None = None
     for shape in reversed(shapes):
-        if not shape.visible:
-            continue
         if first is not None and shape.shape_type != "point":
             continue
         if not is_hit_by_point(
@@ -180,11 +178,9 @@ def _build_candidates(
     priority_shape: Shape | None,
 ) -> list[Shape]:
     candidates: list[Shape] = []
-    if priority_shape is not None and priority_shape.visible:
+    if priority_shape is not None:
         candidates.append(priority_shape)
     for shape in reversed(shapes):
-        if not shape.visible:
-            continue
         if shape is priority_shape:
             continue
         candidates.append(shape)

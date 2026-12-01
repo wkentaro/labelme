@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import statistics
 import tempfile
@@ -67,7 +68,6 @@ def main() -> None:
                 Shape(
                     label=f"object-{i % args.labels}",
                     points=points + [i % 10 * 90, i // 10 * 90],
-                    closed=True,
                 )
                 for i in range(args.shapes)
             ],
@@ -78,7 +78,10 @@ def main() -> None:
         canvas.show()
         app.processEvents()
         for _ in range(args.samples):
-            canvas.shapes[0].points[0, 0] += 1
+            first = canvas.shapes[0]
+            moved = first.points.copy()
+            moved[0, 0] += 1
+            canvas.replace_shapes(shapes=[dataclasses.replace(first, points=moved)])
             win._apply_shapes(shapes=canvas.shapes)
         canvas.update()
         app.processEvents()

@@ -64,7 +64,8 @@ def test_keep_prev_carries_a_hidden_shape_hidden(
 
     assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000003.jpg"))
 
-    visibility = [shape.visible for shape in win._canvas_widgets.canvas.shapes]
+    canvas = win._canvas_widgets.canvas
+    visibility = [canvas._is_visible(shape=shape) for shape in canvas.shapes]
     check_state = win._docks.label_list[0].checkState()
     win.mark_clean()
 

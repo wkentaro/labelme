@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 import dataclasses
 import itertools
 import typing
@@ -9,7 +8,6 @@ from typing import Final
 from typing import Literal
 from typing import NewType
 from typing import TypeAlias
-from typing import TypedDict
 
 import numpy as np
 import numpy.typing as npt
@@ -52,28 +50,15 @@ def _new_shape_id() -> ShapeId:
     return ShapeId(next(_SHAPE_IDS))
 
 
-class ShapeDict(TypedDict):
-    label: str
-    points: list[list[float]]
-    shape_type: str
-    flags: dict[str, bool]
-    description: str
-    group_id: int | None
-    mask: npt.NDArray[np.bool_] | None
-    locked: bool
-    other_data: dict
+def _read_only[T: np.generic](*, array: npt.NDArray[T]) -> npt.NDArray[T]:
+    if array.flags["W"]:
+        if array.base is not None:
+            array = array.copy()
+        array.setflags(write=False)
+    return array
 
 
-def shape_dicts_equal(*, a: ShapeDict, b: ShapeDict) -> bool:
-    mask_a, mask_b = a["mask"], b["mask"]
-    if {**a, "mask": None} != {**b, "mask": None}:
-        return False
-    if mask_a is None or mask_b is None:
-        return mask_a is mask_b
-    return np.array_equal(mask_a, mask_b)
-
-
-@dataclasses.dataclass(eq=False)
+@dataclasses.dataclass(frozen=True, eq=False)
 class Shape:
     label: str | None = None
     group_id: int | None = None
@@ -84,22 +69,17 @@ class Shape:
     points: npt.NDArray[np.float64] = dataclasses.field(
         default_factory=lambda: np.empty((0, 2), dtype=np.float64)
     )
-    point_labels: npt.NDArray[np.int_] = dataclasses.field(
-        default_factory=lambda: np.empty((0,), dtype=np.int_)
-    )
     other_data: dict[str, Any] = dataclasses.field(default_factory=dict)
     locked: bool = False
-    closed: bool = False
-    visible: bool = True
     id: ShapeId = dataclasses.field(default_factory=_new_shape_id)
 
     def __post_init__(self) -> None:
         if self.shape_type not in typing.get_args(ShapeType):
             raise ValueError(f"Unexpected shape_type: {self.shape_type}")
-        self.points = np.array(self.points, dtype=np.float64).reshape(-1, 2)
-        self.point_labels = np.array(self.point_labels, dtype=np.int_).reshape(-1)
-        if len(self.point_labels) == 0 and len(self.points) > 0:
-            self.point_labels = np.ones(len(self.points), dtype=np.int_)
+        points = np.asarray(self.points, dtype=np.float64).reshape(-1, 2)
+        object.__setattr__(self, "points", _read_only(array=points))
+        if self.mask is not None:
+            object.__setattr__(self, "mask", _read_only(array=self.mask))
 
     def can_add_point(self) -> bool:
         return self.shape_type in POLYLINE_SHAPE_TYPES
@@ -113,29 +93,30 @@ class Shape:
         }[self.shape_type]
         return len(self.points) > floor
 
-    def insert_point(self, *, i: int, point: npt.ArrayLike, label: int = 1) -> None:
+    def with_point_inserted(self, *, i: int, point: npt.ArrayLike) -> Shape:
         if not self.can_add_point():
             logger.warning(
                 "Cannot add point to: shape_type={!r}, len(points)={:d}",
                 self.shape_type,
                 len(self.points),
             )
-            return
-        self.points = np.insert(
-            self.points, i, np.asarray(point, dtype=np.float64).reshape(2), axis=0
+            return self
+        return dataclasses.replace(
+            self,
+            points=np.insert(
+                self.points, i, np.asarray(point, dtype=np.float64).reshape(2), axis=0
+            ),
         )
-        self.point_labels = np.insert(self.point_labels, i, label)
 
-    def remove_point(self, *, i: int) -> None:
+    def with_point_removed(self, *, i: int) -> Shape:
         if not self.can_remove_point():
             logger.warning(
                 "Cannot remove point from: shape_type={!r}, len(points)={:d}",
                 self.shape_type,
                 len(self.points),
             )
-            return
-        self.points = np.delete(self.points, i, axis=0)
-        self.point_labels = np.delete(self.point_labels, i)
+            return self
+        return dataclasses.replace(self, points=np.delete(self.points, i, axis=0))
 
     def vertices(self) -> npt.NDArray[np.float64]:
         if not self.is_full_rectangle():
@@ -153,16 +134,45 @@ class Shape:
             self.shape_type == "rectangle" and len(self.points) == RECTANGLE_POINT_COUNT
         )
 
-    def move_vertex(self, *, i: int, pos: npt.ArrayLike) -> None:
+    def with_vertex_moved(self, *, i: int, pos: npt.ArrayLike) -> Shape:
         position = np.asarray(pos, dtype=np.float64).reshape(2)
+        points = self.points.copy()
         if self.is_full_rectangle():
             x_source, y_source = _RECTANGLE_CORNER_SOURCES[i]
-            self.points[x_source, 0], self.points[y_source, 1] = position
-            return
-        self.points[i] = position
-
-    def copy(self) -> Shape:
-        return copy.deepcopy(self)
+            points[x_source, 0], points[y_source, 1] = position
+        else:
+            points[i] = position
+        return dataclasses.replace(self, points=points)
 
     def duplicate(self) -> Shape:
-        return dataclasses.replace(self.copy(), id=_new_shape_id())
+        return dataclasses.replace(self, id=_new_shape_id())
+
+
+def shapes_equal(*, a: Shape, b: Shape) -> bool:
+    if a is b:
+        return True
+    if (
+        a.id,
+        a.label,
+        a.group_id,
+        a.shape_type,
+        a.flags or {},
+        a.description or "",
+        a.locked,
+        a.other_data,
+    ) != (
+        b.id,
+        b.label,
+        b.group_id,
+        b.shape_type,
+        b.flags or {},
+        b.description or "",
+        b.locked,
+        b.other_data,
+    ):
+        return False
+    if not np.array_equal(a.points, b.points):
+        return False
+    if a.mask is None or b.mask is None:
+        return a.mask is b.mask
+    return np.array_equal(a.mask, b.mask)

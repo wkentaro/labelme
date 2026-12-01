@@ -110,7 +110,7 @@ def test_paste_mid_draw_keeps_the_unfinished_shape(
     n_shapes = len(canvas.shapes)
     _start_polygon(win=win, qtbot=qtbot)
 
-    win._insert_shapes(shapes=[canvas.shapes[0].copy()])
+    win._insert_shapes(copies=[(canvas.shapes[0].duplicate(), False)])
 
     assert canvas.is_drawing
     assert len(canvas.shapes) == n_shapes
@@ -221,7 +221,7 @@ def test_visibility_actions_follow_last_shape_and_restore(
         win._actions.toggle_all,
     )
     shape = Shape(label="point", shape_type="point", points=np.array([[20.0, 20.0]]))
-    win._insert_shapes(shapes=[shape])
+    win._insert_shapes(copies=[(shape, False)])
     win.mark_clean()
     assert all(action.isEnabled() for action in visibility_actions)
 
@@ -238,16 +238,17 @@ def test_visibility_actions_follow_last_shape_and_restore(
     if clear_by == "delete":
         win._actions.undo.trigger()
     else:
-        win._insert_shapes(shapes=[shape])
+        win._insert_shapes(copies=[(shape, False)])
     win.mark_clean()
     assert len(win._docks.label_list) == 1
     assert all(action.isEnabled() for action in visibility_actions)
+    canvas = win._canvas_widgets.canvas
     win._actions.hide_all.trigger()
-    assert not win._canvas_widgets.canvas.shapes[0].visible
+    assert not canvas._is_visible(shape=canvas.shapes[0])
     win._actions.show_all.trigger()
-    assert win._canvas_widgets.canvas.shapes[0].visible
+    assert canvas._is_visible(shape=canvas.shapes[0])
     win._actions.toggle_all.trigger()
-    assert not win._canvas_widgets.canvas.shapes[0].visible
+    assert not canvas._is_visible(shape=canvas.shapes[0])
     win.mark_clean()
 
 
@@ -332,8 +333,13 @@ def test_delete_file_enables_after_first_auto_save(
     win = main_win(file_or_dir=image_path, config_overrides={"auto_save": True})
     assert not win._actions.delete_file.isEnabled()
     win._insert_shapes(
-        shapes=[
-            Shape(label="point", shape_type="point", points=np.array([[20.0, 20.0]]))
+        copies=[
+            (
+                Shape(
+                    label="point", shape_type="point", points=np.array([[20.0, 20.0]])
+                ),
+                False,
+            )
         ]
     )
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)

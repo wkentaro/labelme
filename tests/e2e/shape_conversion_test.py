@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Callable
 from pathlib import Path
 
@@ -60,7 +61,7 @@ def test_convert_mixed_selection_to_rectangles_and_undo(
     ]
     assert canvas.selected_shapes == converted
     saved = read_annotation_file(filename=str(tmp_path / "2011_000003.json"))
-    assert [s["shape_type"] for s in saved.shapes] == [
+    assert [s.shape_type for s in saved.shapes] == [
         "rectangle",
         "rectangle",
         "rectangle",
@@ -109,7 +110,7 @@ def test_convert_menu_lists_every_kind_and_enables_valid_ones(
     )
     assert convert["circle"].toolTip() == "Converting to circles isn’t supported"
 
-    canvas.shapes[1].locked = True
+    canvas.replace_shapes(shapes=[dataclasses.replace(canvas.shapes[1], locked=True)])
     canvas.select_shapes(shapes=[canvas.shapes[1]])
     assert not convert["polygon"].isEnabled()
     assert convert["polygon"].toolTip() == "Unlock the selected shapes to convert them"

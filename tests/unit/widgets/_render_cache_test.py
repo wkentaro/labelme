@@ -91,8 +91,7 @@ def test_mask_reuses_contours_across_copy_move_zoom_and_color(
     shape = _mask()
     context = _context()
     _paint(shape=shape, context=context, cache=cache)
-    shape = shape.copy()
-    shape.points += 3.2
+    shape = dataclasses.replace(shape, points=shape.points + 3.2)
     context = dataclasses.replace(context, scale=2.5, selected=True)
     _paint(shape=shape, context=context, cache=cache)
     assert contours.call_count == 1
@@ -100,7 +99,9 @@ def test_mask_reuses_contours_across_copy_move_zoom_and_color(
         shape=shape, context=context, cache=None
     )
     assert shape.mask is not None
-    shape.mask[0, 0] = True
+    mask = shape.mask.copy()
+    mask[0, 0] = True
+    shape = dataclasses.replace(shape, mask=mask)
     actual = _paint(shape=shape, context=context, cache=cache)
     assert actual == _paint(shape=shape, context=context, cache=None)
     cache.clear()
@@ -139,7 +140,9 @@ def test_over_budget_scene_reuses_resident_subset(
     first = _mask()
     second = _mask()
     assert second.mask is not None
-    second.mask[0, 0] = True
+    mask = second.mask.copy()
+    mask[0, 0] = True
+    second = dataclasses.replace(second, mask=mask)
     context = dataclasses.replace(_context(), fill_mask=False)
     for _ in range(3):
         cache.begin_paint()
@@ -168,7 +171,6 @@ def test_oversized_masks_bypass_cache() -> None:
 def _polygon() -> Shape:
     return Shape(
         points=np.array([[25.0, 25.0], [90.0, 25.0], [90.0, 90.0], [25.0, 90.0]]),
-        closed=True,
     )
 
 
@@ -182,18 +184,18 @@ def test_polygon_paths_reuse_content_across_copies_and_undo(
     shape = _polygon()
     context = dataclasses.replace(_context(), show_vertices=False)
     _paint(shape=shape, context=context, cache=cache)
-    original = shape.copy()
-    shape = shape.copy()
+    original = shape
+    shape = dataclasses.replace(shape)
     _paint(
         shape=shape,
         context=dataclasses.replace(context, selected=True, fill=True),
         cache=cache,
     )
     assert build.call_count == 1
-    shape.move_vertex(i=0, pos=[28.0, 30.0])
+    shape = shape.with_vertex_moved(i=0, pos=[28.0, 30.0])
     _paint(shape=shape, context=context, cache=cache)
     assert build.call_count == 2
-    _paint(shape=original.copy(), context=context, cache=cache)
+    _paint(shape=dataclasses.replace(original), context=context, cache=cache)
     assert build.call_count == 2
     assert cache._size_bytes <= cache.max_bytes
 
@@ -231,7 +233,7 @@ def test_cached_polygon_matches_pixels_through_render_state_changes(
             assert _paint(shape=shape, context=state, cache=cache) == _paint(
                 shape=shape, context=state, cache=None
             )
-    shape.closed = False
+    context = dataclasses.replace(context, closed=False)
     assert _paint(shape=shape, context=context, cache=cache) == _paint(
         shape=shape, context=context, cache=None
     )
@@ -252,7 +254,6 @@ def test_cached_overlapping_translucent_polygon_handles(
 ) -> None:
     shape = Shape(
         points=np.array([[40.0, 40.0], [42.0, 40.0], [42.0, 42.0], [40.0, 42.0]]),
-        closed=True,
     )
     palette = dataclasses.replace(
         _context().palette, line=QtGui.QColor(20, 80, 150, 128)

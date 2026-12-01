@@ -243,12 +243,12 @@ def test_undo_after_deleting_the_file_keeps_the_unsaved_mark(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     canvas = win._canvas_widgets.canvas
-    loaded = [shape.copy() for shape in canvas.shapes]
+    loaded = list(canvas.shapes)
     assert win.save_labels(label_path=win._save_destination())
     monkeypatch.setattr(win, "_confirm_deletion", lambda **_kwargs: True)
     win.delete_file()
     # Pasting selects the pasted Shapes, and the nudge moves them all.
-    win._insert_shapes(shapes=loaded)
+    win._insert_shapes(copies=[(shape, False) for shape in loaded])
     qtbot.keyClick(canvas, Qt.Key.Key_Right)
 
     # Back to the Shapes of the deleted file, which no file holds.

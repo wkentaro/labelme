@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core._shape import ShapeId
 from labelme._widgets._canvas import Canvas
 
 from ..conftest import close_or_pause
@@ -64,7 +65,10 @@ def test_draw_shape_appears_in_label_list(
     _draw_polygon(qtbot=qtbot, win=win, canvas=canvas, label=label)
 
     assert len(label_list) == count_before + 1
-    shape_labels = [s.label for item in label_list if (s := item.shape()) is not None]
+    labels_by_id: dict[ShapeId | None, str | None] = {
+        s.id: s.label for s in canvas.shapes
+    }
+    shape_labels = [labels_by_id.get(item.shape_id()) for item in label_list]
     assert label in shape_labels
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
@@ -87,11 +91,11 @@ def test_click_label_list_entry_selects_canvas_shape(
     qtbot.waitUntil(lambda: not canvas.selected_shapes)
 
     first_item = label_list[0]
-    expected_shape = first_item.shape()
-    assert expected_shape is not None
+    expected_id = first_item.shape_id()
+    assert expected_id is not None
 
     label_list.select_item(item=first_item)
-    qtbot.waitUntil(lambda: expected_shape in canvas.selected_shapes)
+    qtbot.waitUntil(lambda: expected_id in [s.id for s in canvas.selected_shapes])
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -114,7 +118,7 @@ def test_click_canvas_shape_selects_label_list_entry(
     selected_list_items = label_list.selected_items()
 
     assert len(selected_list_items) == 1
-    assert selected_list_items[0].shape() is selected_canvas_shape
+    assert selected_list_items[0].shape_id() == selected_canvas_shape.id
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -134,8 +138,8 @@ def test_rename_via_label_dialog_updates_shape_and_list(
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
 
     first_item = label_list[0]
-    first_shape = first_item.shape()
-    assert first_shape is not None
+    first_shape = canvas.shapes[0]
+    assert first_item.shape_id() == first_shape.id
     assert first_shape.label is not None
     new_label = f"{first_shape.label}_renamed"
 
@@ -144,8 +148,7 @@ def test_rename_via_label_dialog_updates_shape_and_list(
 
     def _assert_renamed() -> None:
         item = label_list[0]
-        shape = item.shape()
-        assert shape is not None
+        shape = next(s for s in canvas.shapes if s.id == item.shape_id())
         assert shape.label == new_label
         assert new_label in item.text()
 

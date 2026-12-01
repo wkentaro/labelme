@@ -15,10 +15,10 @@ from labelme._core._annotation_file import read_annotation_file
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
-from .conftest import commit_canvas_shapes
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
 from .conftest import open_document
+from .conftest import relabel_first_shape
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -234,8 +234,7 @@ def test_failed_delete_preserves_annotation_and_reports_error(
     label_path = Path(annotated_win.current_annotation_file_path())
     original_bytes = label_path.read_bytes()
     annotated_win._actions.save_auto.setChecked(False)
-    annotated_win._canvas_widgets.canvas.shapes[0].label = "unsaved edit"
-    commit_canvas_shapes(annotated_win)
+    relabel_first_shape(annotated_win, label="unsaved edit")
     shapes = annotated_win._canvas_widgets.canvas.shapes[:]
     original_unlink = Path.unlink
 

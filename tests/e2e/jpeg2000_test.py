@@ -117,7 +117,7 @@ def test_jpeg2000_annotation_round_trip(
     annotation = read_annotation_file(filename=str(annotation_path))
     assert annotation.image_path == image_path.name
     assert len(annotation.shapes) == 1
-    assert annotation.shapes[0]["label"] == "object"
+    assert annotation.shapes[0].label == "object"
 
     reopened = main_win(file_or_dir=annotation_path)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=reopened)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -86,16 +88,20 @@ def test_merge_places_a_mask_at_its_first_point() -> None:
 
 
 def test_merge_takes_identity_from_first_shape() -> None:
-    a = _full_mask(xmin=0, ymin=0, size=2, label="cat")
-    a.group_id = 7
-    a.flags = {"occluded": True}
-    a.description = "first"
-    a.other_data = {"extra": 1}
-    b = _full_mask(xmin=1, ymin=1, size=2, label="cat")
-    b.group_id = 9
-    b.flags = {"occluded": False}
-    b.description = "second"
-    b.other_data = {"extra": 2}
+    a = dataclasses.replace(
+        _full_mask(xmin=0, ymin=0, size=2, label="cat"),
+        group_id=7,
+        flags={"occluded": True},
+        description="first",
+        other_data={"extra": 1},
+    )
+    b = dataclasses.replace(
+        _full_mask(xmin=1, ymin=1, size=2, label="cat"),
+        group_id=9,
+        flags={"occluded": False},
+        description="second",
+        other_data={"extra": 2},
+    )
 
     merged = merge_masks(shapes=[a, b])
 
@@ -145,9 +151,9 @@ def _locked_rectangle(*, label: str) -> Shape:
 
 
 def _locked_mask(*, label: str) -> Shape:
-    shape = _full_mask(xmin=0, ymin=0, size=2, label=label)
-    shape.locked = True
-    return shape
+    return dataclasses.replace(
+        _full_mask(xmin=0, ymin=0, size=2, label=label), locked=True
+    )
 
 
 @pytest.mark.parametrize(

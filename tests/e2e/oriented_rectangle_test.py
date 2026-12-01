@@ -95,6 +95,7 @@ def test_drag_rotation_handle_rotates_oriented_rectangle(
         end=target_widget,
     )
 
+    shape = next(s for s in canvas.shapes if s.id == shape.id)
     rotated_centroid = _centroid(points=shape.points)
     assert rotated_centroid.x() == pytest.approx(original_centroid.x(), abs=1.0)
     assert rotated_centroid.y() == pytest.approx(original_centroid.y(), abs=1.0)
@@ -154,6 +155,7 @@ def test_drag_vertex_out_of_pixmap_clips_oriented_rectangle(
         end=end_widget,
     )
 
+    shape = next(s for s in canvas.shapes if s.id == shape.id)
     moved = _vertex_displacements(actual=shape.points, original=original_points)
     assert max(moved) > 1.0, "Drag did not move any vertex"
 

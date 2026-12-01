@@ -26,10 +26,10 @@ from labelme._core._annotation_file import read_annotation_file
 from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
-from .conftest import commit_canvas_shapes
 from .conftest import has_unsaved_changes
 from .conftest import nudge_shape_right
 from .conftest import open_document
+from .conftest import relabel_first_shape
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -553,8 +553,7 @@ def test_auto_save_uses_source_image_when_embedded_path_differs(
     item = win._docks.file_list.currentItem()
     assert item is not None
     item.setCheckState(Qt.CheckState.Unchecked)
-    win._canvas_widgets.canvas.shapes[0].label = "updated"
-    commit_canvas_shapes(win)
+    relabel_first_shape(win, label="updated")
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
 
     assert json.loads(label_path.read_text())["shapes"][0]["label"] == "updated"

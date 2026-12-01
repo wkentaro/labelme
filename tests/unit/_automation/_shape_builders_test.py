@@ -414,9 +414,11 @@ def test_assign_available_group_ids_avoids_existing_ids() -> None:
         Shape(group_id=None),
     ]
 
-    assign_available_group_ids(shapes=new_shapes, existing_shapes=existing)
+    assigned = assign_available_group_ids(shapes=new_shapes, existing_shapes=existing)
 
-    assert [shape.group_id for shape in new_shapes] == [6, 6, 7, None]
+    assert [shape.group_id for shape in assigned] == [6, 6, 7, None]
+    assert [shape.id for shape in assigned] == [shape.id for shape in new_shapes]
+    assert [shape.group_id for shape in new_shapes] == [1, 1, 2, None]
 
 
 def test_shapes_from_detections_keeps_a_one_row_mask_in_a_stretched_image() -> None:

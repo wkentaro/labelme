@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import errno
 import io
 import json
@@ -31,7 +32,7 @@ from labelme._core._annotation_file import read_annotation_file_image_path
 from labelme._core._annotation_file import relink_annotation_file
 from labelme._core._annotation_file import write_annotation_file
 from labelme._core._image_codec import img_arr_to_b64
-from labelme._core._shape import ShapeDict
+from labelme._core._shape import Shape
 
 
 def test_read_annotation_file_load_windows_path(
@@ -254,8 +255,8 @@ def test_load_shape_json_obj_accepts_supported_geometry(
         image_size=None,
     )
 
-    assert loaded["shape_type"] == shape_type
-    assert loaded["points"] == points
+    assert loaded.shape_type == shape_type
+    assert loaded.points.tolist() == points
 
 
 def test_load_shape_json_obj_accepts_out_of_bounds_mask_shape(
@@ -272,8 +273,8 @@ def test_load_shape_json_obj_accepts_out_of_bounds_mask_shape(
         image_size=None,
     )
 
-    assert loaded["mask"] is not None
-    assert np.array_equal(loaded["mask"], sample_mask)
+    assert loaded.mask is not None
+    assert np.array_equal(loaded.mask, sample_mask)
 
 
 def test_load_shape_json_obj_rejects_mask_over_pixel_budget() -> None:
@@ -298,7 +299,7 @@ def test_load_shape_json_obj_accepts_mask_at_pixel_budget() -> None:
 
     loaded = _load_shape_json_obj(shape_json_obj=shape_json_obj, image_size=(10, 10))
 
-    assert loaded["mask"] is not None
+    assert loaded.mask is not None
 
 
 def test_load_shape_json_obj_rejects_oversized_mask_before_decoding(
@@ -330,9 +331,9 @@ def test_read_annotation_file_loads_mask_grown_past_small_image(
     mask = np.zeros((52, 52), dtype=bool)
     mask[0:2, 0:2] = True
     mask[50:52, 50:52] = True
-    shape = ShapeDict(
+    shape = Shape(
         label="merged",
-        points=[[0.0, 0.0], [51.0, 51.0]],
+        points=np.array([[0.0, 0.0], [51.0, 51.0]]),
         shape_type="mask",
         flags={},
         description="",
@@ -347,7 +348,7 @@ def test_read_annotation_file_loads_mask_grown_past_small_image(
         annotation=Annotation(
             image_path="grown.png",
             image_data=image_buffer.getvalue(),
-            shapes=[shape],
+            shapes=(shape,),
             flags={},
             other_data={},
         ),
@@ -358,8 +359,8 @@ def test_read_annotation_file_loads_mask_grown_past_small_image(
 
     [reloaded_shape] = read_annotation_file(filename=str(filename)).shapes
 
-    assert reloaded_shape["mask"] is not None
-    assert reloaded_shape["mask"].shape == (52, 52)
+    assert reloaded_shape.mask is not None
+    assert reloaded_shape.mask.shape == (52, 52)
 
 
 def test_load_shape_json_obj_accepts_mask_grown_past_image_by_merge() -> None:
@@ -372,7 +373,7 @@ def test_load_shape_json_obj_accepts_mask_grown_past_image_by_merge() -> None:
 
     loaded = _load_shape_json_obj(shape_json_obj=shape_json_obj, image_size=(10, 10))
 
-    assert loaded["mask"] is not None
+    assert loaded.mask is not None
 
 
 @pytest.mark.parametrize(
@@ -485,8 +486,8 @@ def test_load_shape_json_obj_accepts_mask_extent_mismatch(
         image_size=None,
     )
 
-    assert loaded["mask"] is not None
-    assert np.array_equal(loaded["mask"], sample_mask)
+    assert loaded.mask is not None
+    assert np.array_equal(loaded.mask, sample_mask)
 
 
 def test_read_annotation_file_reports_shape_index_field_and_filename(
@@ -530,6 +531,15 @@ def test_read_annotation_file_wraps_coordinate_overflow(
     assert "shapes[0]: points" in str(exc_info.value)
 
 
+def _saved_fields(*, shape: Shape) -> dict[str, Any]:
+    fields = {
+        field.name: getattr(shape, field.name)
+        for field in dataclasses.fields(shape)
+        if field.name != "id"
+    }
+    return fields | {"points": shape.points.tolist()}
+
+
 def test_load_shape_json_obj_parses_all_fields() -> None:
     loaded = _load_shape_json_obj(
         shape_json_obj={
@@ -543,7 +553,7 @@ def test_load_shape_json_obj_parses_all_fields() -> None:
         image_size=None,
     )
 
-    assert loaded == {
+    assert _saved_fields(shape=loaded) == {
         "label": "cat",
         "points": [[1.0, 2.0], [3.0, 4.0]],
         "shape_type": "rectangle",
@@ -566,7 +576,7 @@ def test_load_shape_json_obj_defaults_absent_optional_fields() -> None:
         image_size=None,
     )
 
-    assert loaded == {
+    assert _saved_fields(shape=loaded) == {
         "label": "cat",
         "points": [[0.0, 0.0]],
         "shape_type": "point",
@@ -590,7 +600,7 @@ def test_load_shape_json_obj_keeps_falsy_group_id() -> None:
         image_size=None,
     )
 
-    assert loaded["group_id"] == 0
+    assert loaded.group_id == 0
 
 
 def test_load_shape_json_obj_buckets_unknown_keys_into_other_data() -> None:
@@ -605,7 +615,7 @@ def test_load_shape_json_obj_buckets_unknown_keys_into_other_data() -> None:
         image_size=None,
     )
 
-    assert loaded["other_data"] == {"score": 0.9, "reviewer": "alice"}
+    assert loaded.other_data == {"score": 0.9, "reviewer": "alice"}
 
 
 def test_load_shape_json_obj_decodes_mask_to_bool_array(
@@ -622,15 +632,15 @@ def test_load_shape_json_obj_decodes_mask_to_bool_array(
         image_size=None,
     )
 
-    assert loaded["mask"] is not None
-    assert loaded["mask"].dtype == np.bool_
-    assert np.array_equal(loaded["mask"], sample_mask)
+    assert loaded.mask is not None
+    assert loaded.mask.dtype == np.bool_
+    assert np.array_equal(loaded.mask, sample_mask)
 
 
 def test_dump_shape_to_json_obj_without_mask() -> None:
-    shape = ShapeDict(
+    shape = Shape(
         label="cat",
-        points=[[1.0, 2.0], [3.0, 4.0]],
+        points=np.array([[1.0, 2.0], [3.0, 4.0]]),
         shape_type="rectangle",
         flags={"occluded": True},
         description="a note",
@@ -654,10 +664,74 @@ def test_dump_shape_to_json_obj_without_mask() -> None:
     }
 
 
+def test_dump_shape_to_json_obj_maps_all_fields() -> None:
+    shape = Shape(
+        label="cat",
+        group_id=3,
+        shape_type="rectangle",
+        flags={"occluded": True},
+        description="a cat",
+        points=np.array([[0.0, 1.0], [2.0, 3.0]], dtype=np.float64),
+        other_data={"source": "human"},
+        locked=True,
+    )
+
+    json_obj = _dump_shape_to_json_obj(shape=shape)
+
+    assert json_obj == {
+        "label": "cat",
+        "points": [[0.0, 1.0], [2.0, 3.0]],
+        "shape_type": "rectangle",
+        "flags": {"occluded": True},
+        "description": "a cat",
+        "group_id": 3,
+        "mask": None,
+        "locked": True,
+        "source": "human",
+    }
+    json_obj["flags"]["occluded"] = False
+    json_obj["source"] = "edited"
+    assert shape.flags == {"occluded": True}
+    assert shape.other_data == {"source": "human"}
+
+
+@pytest.mark.parametrize(
+    "flags, description, expected_flags, expected_description",
+    [
+        (None, None, {}, ""),
+        ({"occluded": True}, "note", {"occluded": True}, "note"),
+    ],
+    ids=[
+        "none-coalesced",
+        "values-preserved",
+    ],
+)
+def test_dump_shape_to_json_obj_coalesces_optional_flags_and_description(
+    *,
+    flags: dict[str, bool] | None,
+    description: str | None,
+    expected_flags: dict[str, bool],
+    expected_description: str,
+) -> None:
+    shape = Shape(label="cat", flags=flags, description=description)
+
+    json_obj = _dump_shape_to_json_obj(shape=shape)
+
+    assert json_obj["flags"] == expected_flags
+    assert json_obj["description"] == expected_description
+
+
+def test_dump_shape_to_json_obj_requires_label() -> None:
+    shape = Shape(label=None)
+
+    with pytest.raises(AssertionError):
+        _dump_shape_to_json_obj(shape=shape)
+
+
 def test_shape_codec_round_trips_mask(*, sample_mask: NDArray[np.bool_]) -> None:
-    shape = ShapeDict(
+    shape = Shape(
         label="thing",
-        points=[[0.0, 0.0], [4.0, 3.0]],
+        points=np.array([[0.0, 0.0], [4.0, 3.0]]),
         shape_type="mask",
         flags={},
         description="",
@@ -671,8 +745,8 @@ def test_shape_codec_round_trips_mask(*, sample_mask: NDArray[np.bool_]) -> None
         shape_json_obj=_dump_shape_to_json_obj(shape=shape), image_size=None
     )
 
-    assert reloaded["mask"] is not None
-    assert np.array_equal(reloaded["mask"], sample_mask)
+    assert reloaded.mask is not None
+    assert np.array_equal(reloaded.mask, sample_mask)
 
 
 def test_write_annotation_file_round_trips(*, data_path: Path, tmp_path: Path) -> None:
@@ -700,8 +774,8 @@ def test_write_annotation_file_round_trips(*, data_path: Path, tmp_path: Path) -
     assert reloaded.image_path == src.image_path
     assert reloaded.flags == {"ok": True}
     assert reloaded.other_data == {"customField": 42}
-    assert [(s["label"], s["points"], s["shape_type"]) for s in reloaded.shapes] == [
-        (s["label"], s["points"], s["shape_type"]) for s in src.shapes
+    assert [(s.label, s.points.tolist(), s.shape_type) for s in reloaded.shapes] == [
+        (s.label, s.points.tolist(), s.shape_type) for s in src.shapes
     ]
 
 
@@ -713,9 +787,9 @@ def test_write_annotation_file_round_trips_mask_shape(
     )
     mask = np.zeros((4, 5), dtype=bool)
     mask[1:3, 2:4] = True
-    shape = ShapeDict(
+    shape = Shape(
         label="thing",
-        points=[[2.0, 1.0], [3.0, 2.0]],
+        points=np.array([[2.0, 1.0], [3.0, 2.0]]),
         shape_type="mask",
         flags={"verified": True},
         description="d",
@@ -727,7 +801,7 @@ def test_write_annotation_file_round_trips_mask_shape(
     annotation = Annotation(
         image_path=src.image_path,
         image_data=src.image_data,
-        shapes=[shape],
+        shapes=(shape,),
         flags={},
         other_data={},
     )
@@ -740,14 +814,14 @@ def test_write_annotation_file_round_trips_mask_shape(
     )
 
     [reloaded_shape] = read_annotation_file(filename=str(annotated_dst)).shapes
-    assert reloaded_shape["label"] == "thing"
-    assert reloaded_shape["shape_type"] == "mask"
-    assert reloaded_shape["group_id"] == 7
-    assert reloaded_shape["description"] == "d"
-    assert reloaded_shape["flags"] == {"verified": True}
-    assert reloaded_shape["other_data"] == {"score": 0.5}
-    assert reloaded_shape["mask"] is not None
-    assert np.array_equal(reloaded_shape["mask"], mask)
+    assert reloaded_shape.label == "thing"
+    assert reloaded_shape.shape_type == "mask"
+    assert reloaded_shape.group_id == 7
+    assert reloaded_shape.description == "d"
+    assert reloaded_shape.flags == {"verified": True}
+    assert reloaded_shape.other_data == {"score": 0.5}
+    assert reloaded_shape.mask is not None
+    assert np.array_equal(reloaded_shape.mask, mask)
 
 
 @pytest.fixture()
@@ -755,7 +829,7 @@ def annotation_to_write() -> Annotation:
     return Annotation(
         image_path="new.jpg",
         image_data=b"",
-        shapes=[],
+        shapes=(),
         flags={"reviewed": True},
         other_data={},
     )
@@ -1180,7 +1254,7 @@ def test_write_annotation_file_rejects_reserved_other_data_key(
     annotation = Annotation(
         image_path="foo.jpg",
         image_data=b"",
-        shapes=[],
+        shapes=(),
         flags={},
         other_data={reserved_key: "x"},
     )
@@ -1203,7 +1277,7 @@ def test_write_annotation_file_raises_on_dimension_mismatch(
     annotation = Annotation(
         image_path="foo.jpg",
         image_data=src.image_data,
-        shapes=[],
+        shapes=(),
         flags={},
         other_data={},
     )
@@ -1225,7 +1299,7 @@ def test_write_annotation_file_raises_write_error_on_io_failure(
     annotation = Annotation(
         image_path="foo.jpg",
         image_data=b"",
-        shapes=[],
+        shapes=(),
         flags={},
         other_data={},
     )
@@ -1340,9 +1414,9 @@ def test_shape_codec_round_trips_locked() -> None:
         shape_json_obj={**json_obj, "locked": True}, image_size=None
     )
 
-    assert unlocked["locked"] is False
-    assert locked["locked"] is True
-    assert "locked" not in locked["other_data"]
+    assert unlocked.locked is False
+    assert locked.locked is True
+    assert "locked" not in locked.other_data
     # An unlocked shape is written without the key, so existing files are unchanged.
     assert "locked" not in _dump_shape_to_json_obj(shape=unlocked)
     assert _dump_shape_to_json_obj(shape=locked)["locked"] is True

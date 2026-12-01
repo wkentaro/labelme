@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import dataclasses
 import math
+from typing import Any
 
 import numpy as np
 import pytest
@@ -15,7 +17,6 @@ def _make_oriented_rectangle(*, points: list[tuple[float, float]]) -> Shape:
     return Shape(
         shape_type="oriented_rectangle",
         points=np.array(points, dtype=np.float64),
-        closed=True,
     )
 
 
@@ -32,7 +33,7 @@ def _make_axis_aligned_oriented_rectangle() -> Shape:
 def test_rotate_oriented_rectangle_around_origin() -> None:
     shape = _make_axis_aligned_oriented_rectangle()
 
-    _shape.rotate(
+    rotated = _shape.rotate(
         shape=shape,
         center=np.array([0.0, 0.0]),
         angle=math.pi / 2,
@@ -40,7 +41,11 @@ def test_rotate_oriented_rectangle_around_origin() -> None:
 
     expected = [(0.0, 0.0), (0.0, 10.0), (-4.0, 10.0), (-4.0, 0.0)]
     for i, (x, y) in enumerate(expected):
-        assert (shape.points[i][0], shape.points[i][1]) == pytest.approx((x, y))
+        assert (rotated.points[i][0], rotated.points[i][1]) == pytest.approx((x, y))
+    assert rotated.id == shape.id
+    np.testing.assert_array_equal(
+        shape.points, [(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (0.0, 4.0)]
+    )
 
 
 def test_oriented_rectangle_center_of_axis_aligned() -> None:
@@ -59,7 +64,6 @@ def test_oriented_rectangle_center_of_rotated_rectangle() -> None:
         points=np.array(
             [(5.0, 0.0), (10.0, 5.0), (5.0, 10.0), (0.0, 5.0)], dtype=np.float64
         ),
-        closed=True,
     )
 
     center = _shape.oriented_rectangle_center(shape=shape)
@@ -91,7 +95,6 @@ def test_rotate_non_oriented_rectangle_raises() -> None:
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(0.0, 0.0), (10.0, 5.0)], dtype=np.float64),
-        closed=True,
     )
 
     with pytest.raises(ValueError):
@@ -114,7 +117,7 @@ def test_rotate_uses_source_points_snapshot_not_current_points() -> None:
         points=[(1.0, 1.0), (2.0, 2.0), (3.0, 3.0), (4.0, 4.0)]
     )
 
-    _shape.rotate(
+    rotated = _shape.rotate(
         shape=shape,
         center=np.array([0.0, 0.0]),
         angle=math.pi / 2,
@@ -123,7 +126,7 @@ def test_rotate_uses_source_points_snapshot_not_current_points() -> None:
 
     expected = [(0.0, 0.0), (0.0, 10.0), (-4.0, 10.0), (-4.0, 0.0)]
     for i, (x, y) in enumerate(expected):
-        assert (shape.points[i][0], shape.points[i][1]) == pytest.approx((x, y))
+        assert (rotated.points[i][0], rotated.points[i][1]) == pytest.approx((x, y))
 
 
 def test_rotate_reports_source_points_length_in_error() -> None:
@@ -146,7 +149,6 @@ def test_nearest_vertex_index_returns_none_for_mask() -> None:
         shape_type="mask",
         mask=np.ones((4, 4), dtype=bool),
         points=np.array([(0.0, 0.0), (3.0, 3.0)], dtype=np.float64),
-        closed=True,
     )
 
     for corner in shape.points:
@@ -162,7 +164,6 @@ def test_nearest_vertex_index_returns_none_for_point() -> None:
     shape = Shape(
         shape_type="point",
         points=np.array([(5.0, 5.0)], dtype=np.float64),
-        closed=True,
     )
 
     assert (
@@ -179,7 +180,6 @@ def _make_square_polygon() -> Shape:
         points=np.array(
             [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)], dtype=np.float64
         ),
-        closed=True,
     )
 
 
@@ -215,38 +215,43 @@ def test_constructor_rejects_unknown_shape_type() -> None:
         Shape(shape_type="bogus")  # ty: ignore[invalid-argument-type]
 
 
-def test_insert_point_keeps_points_and_labels_in_sync() -> None:
+def test_with_point_inserted_returns_new_value_with_same_id() -> None:
     shape = _make_square_polygon()
 
-    shape.insert_point(i=1, point=(5.0, 0.0))
+    inserted = shape.with_point_inserted(i=1, point=(5.0, 0.0))
 
-    assert len(shape.points) == 5
-    assert len(shape.point_labels) == 5
-    assert shape.points[1] == pytest.approx((5.0, 0.0))
-    assert int(shape.point_labels[1]) == 1
+    assert inserted.id == shape.id
+    np.testing.assert_array_equal(
+        inserted.points,
+        [(0.0, 0.0), (5.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)],
+    )
+    np.testing.assert_array_equal(
+        shape.points, [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+    )
 
 
-def test_insert_point_records_label() -> None:
+def test_with_point_inserted_at_front_places_point_first() -> None:
     shape = _make_square_polygon()
 
-    shape.insert_point(i=0, point=(1.0, 1.0), label=0)
+    inserted = shape.with_point_inserted(i=0, point=(1.0, 1.0))
 
-    assert int(shape.point_labels[0]) == 0
+    assert inserted.points[0] == pytest.approx((1.0, 1.0))
+    assert len(inserted.points) == 5
 
 
-def test_insert_point_is_noop_for_non_polyline() -> None:
+def test_with_point_inserted_is_noop_for_non_polyline() -> None:
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(0.0, 0.0), (10.0, 10.0)], dtype=np.float64),
     )
 
-    shape.insert_point(i=1, point=(5.0, 5.0))
+    inserted = shape.with_point_inserted(i=1, point=(5.0, 5.0))
 
-    assert len(shape.points) == 2
-    assert len(shape.point_labels) == 2
+    assert inserted is shape
+    assert len(inserted.points) == 2
 
 
-def test_insert_point_noop_logs_shape_state() -> None:
+def test_with_point_inserted_noop_logs_shape_state() -> None:
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(0.0, 0.0), (10.0, 10.0)], dtype=np.float64),
@@ -257,7 +262,7 @@ def test_insert_point_noop_logs_shape_state() -> None:
     )
 
     try:
-        shape.insert_point(i=1, point=(5.0, 5.0))
+        shape.with_point_inserted(i=1, point=(5.0, 5.0))
     finally:
         logger.remove(sink_id)
 
@@ -268,9 +273,9 @@ def test_can_remove_point_polygon_requires_more_than_three() -> None:
     shape = _make_square_polygon()
     assert shape.can_remove_point() is True
 
-    shape.remove_point(i=0)
-    assert len(shape.points) == 3
-    assert shape.can_remove_point() is False
+    removed = shape.with_point_removed(i=0)
+    assert len(removed.points) == 3
+    assert removed.can_remove_point() is False
 
 
 def test_can_remove_point_linestrip_requires_more_than_two() -> None:
@@ -280,9 +285,9 @@ def test_can_remove_point_linestrip_requires_more_than_two() -> None:
     )
     assert shape.can_remove_point() is True
 
-    shape.remove_point(i=1)
-    assert len(shape.points) == 2
-    assert shape.can_remove_point() is False
+    removed = shape.with_point_removed(i=1)
+    assert len(removed.points) == 2
+    assert removed.can_remove_point() is False
 
 
 def test_can_remove_point_false_for_non_polyline() -> None:
@@ -293,41 +298,45 @@ def test_can_remove_point_false_for_non_polyline() -> None:
     assert shape.can_remove_point() is False
 
 
-def test_remove_point_keeps_points_and_labels_in_sync() -> None:
+def test_with_point_removed_returns_new_value_with_same_id() -> None:
     shape = _make_square_polygon()
 
-    shape.remove_point(i=2)
+    removed = shape.with_point_removed(i=2)
 
-    assert len(shape.points) == 3
-    assert len(shape.point_labels) == 3
-    assert shape.points[2] == pytest.approx((0.0, 10.0))
+    assert removed.id == shape.id
+    np.testing.assert_array_equal(
+        removed.points, [(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)]
+    )
+    np.testing.assert_array_equal(
+        shape.points, [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+    )
 
 
-def test_remove_point_is_noop_at_polygon_minimum() -> None:
+def test_with_point_removed_is_noop_at_polygon_minimum() -> None:
     shape = Shape(
         shape_type="polygon",
         points=np.array([(0.0, 0.0), (10.0, 0.0), (5.0, 10.0)], dtype=np.float64),
     )
 
-    shape.remove_point(i=0)
+    removed = shape.with_point_removed(i=0)
 
-    assert len(shape.points) == 3
-    assert len(shape.point_labels) == 3
+    assert removed is shape
+    assert len(removed.points) == 3
 
 
-def test_remove_point_is_noop_for_non_polyline() -> None:
+def test_with_point_removed_is_noop_for_non_polyline() -> None:
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(0.0, 0.0), (10.0, 10.0)], dtype=np.float64),
     )
 
-    shape.remove_point(i=0)
+    removed = shape.with_point_removed(i=0)
 
-    assert len(shape.points) == 2
-    assert len(shape.point_labels) == 2
+    assert removed is shape
+    assert len(removed.points) == 2
 
 
-def test_remove_point_noop_logs_substituted_values() -> None:
+def test_with_point_removed_noop_logs_substituted_values() -> None:
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(0.0, 0.0), (10.0, 10.0)], dtype=np.float64),
@@ -338,7 +347,7 @@ def test_remove_point_noop_logs_substituted_values() -> None:
     )
 
     try:
-        shape.remove_point(i=0)
+        shape.with_point_removed(i=0)
     finally:
         logger.remove(sink_id)
 
@@ -347,23 +356,34 @@ def test_remove_point_noop_logs_substituted_values() -> None:
     ]
 
 
-def test_move_vertex_replaces_only_target_point() -> None:
+def test_with_vertex_moved_replaces_only_target_point() -> None:
     shape = _make_square_polygon()
 
-    shape.move_vertex(i=1, pos=(3.5, -1.25))
+    moved = shape.with_vertex_moved(i=1, pos=(3.5, -1.25))
 
-    assert len(shape.points) == 4
-    assert shape.points[1] == pytest.approx((3.5, -1.25))
-    assert shape.points[0] == pytest.approx((0.0, 0.0))
-    assert shape.points[2] == pytest.approx((10.0, 10.0))
-    assert shape.points[3] == pytest.approx((0.0, 10.0))
+    assert moved.id == shape.id
+    assert len(moved.points) == 4
+    assert moved.points[1] == pytest.approx((3.5, -1.25))
+    assert moved.points[0] == pytest.approx((0.0, 0.0))
+    assert moved.points[2] == pytest.approx((10.0, 10.0))
+    assert moved.points[3] == pytest.approx((0.0, 10.0))
+    assert shape.points[1] == pytest.approx((10.0, 0.0))
 
 
-def test_move_vertex_does_not_mutate_the_array_given_to_the_constructor() -> None:
+def test_with_vertex_moved_on_full_rectangle_moves_the_picked_corner() -> None:
+    shape = _make_rectangle(points=[(10.0, 20.0), (50.0, 80.0)])
+
+    moved = shape.with_vertex_moved(i=1, pos=(60.0, 15.0))
+
+    np.testing.assert_array_equal(moved.points, [(10.0, 15.0), (60.0, 80.0)])
+    np.testing.assert_array_equal(shape.points, [(10.0, 20.0), (50.0, 80.0)])
+
+
+def test_with_vertex_moved_does_not_mutate_the_array_given_to_the_constructor() -> None:
     points = np.array([(0.0, 0.0), (10.0, 0.0)], dtype=np.float64)
     shape = Shape(shape_type="line", points=points)
 
-    shape.move_vertex(i=0, pos=(999.0, 999.0))
+    shape.with_vertex_moved(i=0, pos=(999.0, 999.0))
 
     assert points[0] == pytest.approx((0.0, 0.0))
 
@@ -382,17 +402,45 @@ def test_rectangle_draft_vertices_are_its_points() -> None:
     np.testing.assert_array_equal(shape.vertices(), [(10, 20)])
 
 
-def test_constructor_copies_the_given_point_labels() -> None:
-    point_labels = np.array([1, 1], dtype=np.int_)
+def test_constructor_copies_the_given_points() -> None:
+    points = np.array([(0.0, 0.0), (10.0, 0.0)], dtype=np.float64)
+    shape = Shape(shape_type="line", points=points)
+
+    points[1] = (99.0, 99.0)
+
+    assert shape.points[1] == pytest.approx((10.0, 0.0))
+
+
+def test_points_are_read_only() -> None:
+    shape = _make_square_polygon()
+
+    with pytest.raises(ValueError, match="read-only"):
+        shape.points[0] = (99.0, 99.0)
+
+    assert shape.points[0] == pytest.approx((0.0, 0.0))
+
+
+def test_mask_is_read_only() -> None:
     shape = Shape(
-        shape_type="line",
-        points=np.array([(0.0, 0.0), (10.0, 0.0)], dtype=np.float64),
-        point_labels=point_labels,
+        shape_type="mask",
+        mask=np.zeros((2, 2), dtype=bool),
+        points=np.array([(0.0, 0.0), (1.0, 1.0)], dtype=np.float64),
     )
 
-    point_labels[1] = 0
+    with pytest.raises(ValueError, match="read-only"):
+        shape.mask[0, 0] = True  # ty: ignore[invalid-assignment]
 
-    assert int(shape.point_labels[1]) == 1
+    assert shape.mask is not None
+    assert not shape.mask.any()
+
+
+def test_attributes_cannot_be_reassigned() -> None:
+    shape = _make_square_polygon()
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        shape.label = "cat"  # ty: ignore[invalid-assignment]
+
+    assert shape.label is None
 
 
 # Edge i is the segment from points[i-1] to points[i] (roll-by-1 convention),
@@ -631,22 +679,82 @@ def test_new_shapes_get_distinct_ids() -> None:
     assert Shape().id != Shape().id
 
 
-def test_copy_keeps_the_id_after_an_edit() -> None:
+def test_edits_keep_the_id() -> None:
     shape = _make_rectangle(points=[(0.0, 0.0), (4.0, 4.0)])
-    snapshot = shape.copy()
 
-    shape.move_vertex(i=0, pos=(1.0, 1.0))
-    shape.label = "cat"
+    edited = dataclasses.replace(
+        shape.with_vertex_moved(i=0, pos=(1.0, 1.0)), label="cat"
+    )
 
-    assert snapshot.id == shape.id
+    assert edited.id == shape.id
+    assert edited.label == "cat"
+    assert shape.label is None
 
 
 def test_duplicate_gets_a_new_id_and_the_same_content() -> None:
-    shape = _make_rectangle(points=[(0.0, 0.0), (4.0, 4.0)])
-    shape.label = "cat"
+    shape = Shape(
+        label="cat",
+        shape_type="rectangle",
+        points=np.array([(0.0, 0.0), (4.0, 4.0)], dtype=np.float64),
+    )
 
     duplicate = shape.duplicate()
 
     assert duplicate.id != shape.id
     assert duplicate.label == "cat"
     assert np.array_equal(duplicate.points, shape.points)
+
+
+def _make_full_shape() -> Shape:
+    return Shape(
+        label="cat",
+        group_id=1,
+        shape_type="mask",
+        flags={"occluded": True},
+        description="note",
+        mask=np.array([[True, False], [False, True]]),
+        points=np.array([(0.0, 0.0), (1.0, 1.0)], dtype=np.float64),
+        other_data={"score": 0.5},
+        locked=True,
+    )
+
+
+def test_shapes_equal_for_same_content_and_id() -> None:
+    shape = _make_full_shape()
+
+    assert _shape.shapes_equal(a=shape, b=dataclasses.replace(shape))
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"label": "dog"},
+        {"group_id": 2},
+        {"flags": {"occluded": False}},
+        {"description": "other"},
+        {"locked": False},
+        {"other_data": {"score": 0.6}},
+        {"points": np.array([(0.0, 0.0), (1.0, 2.0)], dtype=np.float64)},
+        {"mask": np.array([[True, True], [False, True]])},
+        {"mask": None},
+    ],
+    ids=lambda changes: next(iter(changes)),
+)
+def test_shapes_equal_detects_each_field_change(*, changes: dict[str, Any]) -> None:
+    shape = _make_full_shape()
+
+    assert not _shape.shapes_equal(a=shape, b=dataclasses.replace(shape, **changes))
+
+
+def test_shapes_equal_tells_duplicates_apart_by_id() -> None:
+    shape = _make_full_shape()
+
+    assert not _shape.shapes_equal(a=shape, b=shape.duplicate())
+
+
+def test_shapes_equal_treats_missing_flags_and_description_as_empty() -> None:
+    shape = dataclasses.replace(_make_full_shape(), flags=None, description=None)
+
+    assert _shape.shapes_equal(
+        a=shape, b=dataclasses.replace(shape, flags={}, description="")
+    )

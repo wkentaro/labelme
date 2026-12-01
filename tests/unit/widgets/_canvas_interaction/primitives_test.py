@@ -63,21 +63,14 @@ def _point(*, x: float, y: float) -> np.ndarray:
     return np.array([x, y], dtype=np.float64)
 
 
-def _polygon(*, points: list[tuple[float, float]], visible: bool) -> Shape:
-    return Shape(
-        shape_type="polygon",
-        points=np.array(points, dtype=np.float64),
-        closed=True,
-        visible=visible,
-    )
+def _polygon(*, points: list[tuple[float, float]]) -> Shape:
+    return Shape(shape_type="polygon", points=np.array(points, dtype=np.float64))
 
 
 def _oriented_rectangle(*, points: list[tuple[float, float]]) -> Shape:
     return Shape(
         shape_type="oriented_rectangle",
         points=np.array(points, dtype=np.float64),
-        closed=True,
-        visible=True,
     )
 
 
@@ -87,7 +80,7 @@ def _oriented_rectangle(*, points: list[tuple[float, float]]) -> Shape:
 
 
 def test_hit_target_frozen() -> None:
-    shape = _polygon(points=[(0, 0), (10, 0), (10, 10)], visible=True)
+    shape = _polygon(points=[(0, 0), (10, 0), (10, 10)])
     target = HitTarget(kind=HitKind.BODY, shape=shape, index=None)
     with pytest.raises((AttributeError, TypeError)):
         target.kind = HitKind.VERTEX  # ty: ignore[invalid-assignment]
@@ -110,26 +103,8 @@ def test_find_hover_target_empty_shapes_returns_none() -> None:
     assert result is None
 
 
-# ---------------------------------------------------------------------------
-# find_hover_target — visibility filtering
-# ---------------------------------------------------------------------------
-
-
-def test_invisible_shapes_are_excluded() -> None:
-    invisible = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=False)
-    result = _find_unhovered(
-        shapes=[invisible],
-        point=_point(x=25.0, y=25.0),
-        scale=_SCALE,
-        epsilon=_EPSILON,
-        point_size=_POINT_SIZE,
-        priority_shape=None,
-    )
-    assert result is None
-
-
 def test_visible_shape_body_hit() -> None:
-    shape = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=True)
+    shape = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)])
     result = _find_unhovered(
         shapes=[shape],
         point=_point(x=25.0, y=25.0),
@@ -150,7 +125,7 @@ def test_visible_shape_body_hit() -> None:
 
 def test_vertex_match_beats_body() -> None:
     # Shape with vertex at (10, 10); hover exactly on vertex -> VERTEX, not BODY.
-    shape = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=True)
+    shape = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)])
     result = _find_unhovered(
         shapes=[shape],
         point=_point(x=10.0, y=10.0),
@@ -169,9 +144,9 @@ def test_vertex_on_last_candidate_beats_body_on_first_candidate() -> None:
     # Two shapes: first (in list order) has a body at (25, 25) and its vertex
     # far away; second (examined first in reverse order) has a vertex at (10, 10).
     # Hover at (10, 10): the VERTEX on the second (topmost) shape must win.
-    body_shape = _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)], visible=True)
+    body_shape = _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)])
     vertex_shape = _polygon(
-        points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=True
+        points=[(10, 10), (50, 10), (50, 50), (10, 50)],
     )
     # shapes=[body_shape, vertex_shape]: reverse order tries vertex_shape first.
     result = _find_unhovered(
@@ -191,8 +166,8 @@ def test_category_precedence_vertex_over_body_across_shapes() -> None:
     # Shape A (listed first, lower paint order): has body at center, vertex far.
     # Shape B (listed second, higher paint order, examined first): vertex at (10,10).
     # Hover at (10,10): vertex category dominates even though shape A is "first".
-    big = _polygon(points=[(0, 0), (200, 0), (200, 200), (0, 200)], visible=True)
-    small = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=True)
+    big = _polygon(points=[(0, 0), (200, 0), (200, 200), (0, 200)])
+    small = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)])
     result = _find_unhovered(
         shapes=[big, small],
         point=_point(x=10.0, y=10.0),
@@ -219,7 +194,7 @@ def test_rotation_handle_beats_edge_across_shapes() -> None:
     # per-category) resolution would wrongly report its edge.
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     polygon = _polygon(
-        points=[(-100, 0), (100, 0), (100, 50), (-100, 50)], visible=True
+        points=[(-100, 0), (100, 0), (100, 50), (-100, 50)],
     )
     result = _find_unhovered(
         shapes=[oriented_rect, polygon],
@@ -240,7 +215,7 @@ def test_rotation_handle_beats_body_across_shapes() -> None:
     # inside a larger polygon's interior; the polygon is examined first.
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     big_body_shape = _polygon(
-        points=[(-50, -50), (200, -50), (200, 200), (-50, 200)], visible=True
+        points=[(-50, -50), (200, -50), (200, 200), (-50, 200)],
     )
     result = _find_unhovered(
         shapes=[oriented_rect, big_body_shape],
@@ -259,7 +234,7 @@ def test_rotation_handle_beats_body_across_shapes() -> None:
 def test_vertex_beats_rotation_handle_beside_their_markers() -> None:
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     polygon_with_vertex = _polygon(
-        points=[(20, 0), (60, 0), (60, 30), (20, 30)], visible=True
+        points=[(20, 0), (60, 0), (60, 30), (20, 30)],
     )
     result = _find_unhovered(
         shapes=[polygon_with_vertex, oriented_rect],
@@ -278,7 +253,7 @@ def test_vertex_beats_rotation_handle_beside_their_markers() -> None:
 def test_rotation_handle_drawn_over_a_vertex_takes_the_press() -> None:
     oriented_rect = _oriented_rectangle(points=[(0, 0), (40, 0), (40, 10), (0, 10)])
     polygon_with_vertex = _polygon(
-        points=[(20, 0), (60, 0), (60, 30), (20, 30)], visible=True
+        points=[(20, 0), (60, 0), (60, 30), (20, 30)],
     )
     result = _find_unhovered(
         shapes=[polygon_with_vertex, oriented_rect],
@@ -300,7 +275,7 @@ def test_rotation_handle_drawn_over_a_vertex_takes_the_press() -> None:
 
 def test_edge_hit_on_polygon() -> None:
     # polygon: midpoint of top edge (10,10)-(90,10) is (50,10).
-    shape = _polygon(points=[(10, 10), (90, 10), (90, 50), (10, 50)], visible=True)
+    shape = _polygon(points=[(10, 10), (90, 10), (90, 50), (10, 50)])
     result = _find_unhovered(
         shapes=[shape],
         point=_point(x=50.0, y=10.0),
@@ -322,7 +297,6 @@ def test_edge_not_tested_on_non_polyline_shape() -> None:
     rect = Shape(
         shape_type="rectangle",
         points=np.array([(10, 10), (50, 50)], dtype=np.float64),
-        closed=True,
     )
     # Hover at midpoint of top edge: (30, 10). For rectangle this should be BODY
     # (inside path test), not EDGE.
@@ -351,8 +325,8 @@ def test_priority_shape_is_checked_first() -> None:
     # The other shape also has vertex at (10,10).
     # Without priority, reverse order tries shape_b first (it is last in list).
     # With priority=shape_a, shape_a is tried first.
-    shape_a = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=True)
-    shape_b = _polygon(points=[(10, 10), (80, 10), (80, 80), (10, 80)], visible=True)
+    shape_a = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)])
+    shape_b = _polygon(points=[(10, 10), (80, 10), (80, 80), (10, 80)])
     result = _find_unhovered(
         shapes=[shape_b, shape_a],
         point=_point(x=10.0, y=10.0),
@@ -368,7 +342,7 @@ def test_priority_shape_is_checked_first() -> None:
 
 def test_priority_shape_not_in_shapes_is_still_checked() -> None:
     # priority_shape need not be a member of shapes.
-    orphan = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=True)
+    orphan = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)])
     result = _find_unhovered(
         shapes=[],
         point=_point(x=10.0, y=10.0),
@@ -384,7 +358,7 @@ def test_priority_shape_not_in_shapes_is_still_checked() -> None:
 
 def test_priority_shape_not_duplicated_in_candidates() -> None:
     # priority_shape appears in shapes; it must not be examined twice.
-    shape = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)], visible=True)
+    shape = _polygon(points=[(10, 10), (50, 10), (50, 50), (10, 50)])
     # Only one match expected: VERTEX at index 0.
     result = _find_unhovered(
         shapes=[shape],
@@ -408,8 +382,8 @@ def test_priority_shape_not_duplicated_in_candidates() -> None:
 def test_reverse_paint_order_topmost_body_wins() -> None:
     # Two overlapping body-only shapes. The second in the list (top paint layer)
     # should be returned as the body hit.
-    shape_a = _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)], visible=True)
-    shape_b = _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)], visible=True)
+    shape_a = _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)])
+    shape_b = _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)])
     result = _find_unhovered(
         shapes=[shape_a, shape_b],
         point=_point(x=50.0, y=50.0),
@@ -430,7 +404,7 @@ def test_reverse_paint_order_topmost_body_wins() -> None:
 
 
 def _box() -> Shape:
-    return _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)], visible=True)
+    return _polygon(points=[(0, 0), (100, 0), (100, 100), (0, 100)])
 
 
 def _keypoint(*, x: float, y: float) -> Shape:
@@ -510,7 +484,7 @@ def test_point_drawn_over_an_unhovered_box_corner_takes_the_press() -> None:
 
 
 def test_vertex_of_shape_under_later_box_stays_grabbable() -> None:
-    small = _polygon(points=[(20, 20), (40, 20), (40, 40), (20, 40)], visible=True)
+    small = _polygon(points=[(20, 20), (40, 20), (40, 40), (20, 40)])
     result = _hover(shapes=[small, _box()], at=(20, 20), priority=None)
     _assert_hit(result=result, kind=HitKind.VERTEX, shape=small, index=0)
 
@@ -620,7 +594,7 @@ def test_extent_reject_never_changes_the_hover_target(
         return rng.uniform(20, 180, size=2) + np.array(offsets, dtype=np.float64)
 
     shapes = [
-        Shape(shape_type="polygon", points=at((0, 0), (30, 5), (20, 35)), closed=True),
+        Shape(shape_type="polygon", points=at((0, 0), (30, 5), (20, 35))),
         Shape(shape_type="rectangle", points=at((0, 0), (25, 15))),
         Shape(shape_type="circle", points=at((0, 0), (12, 9))),
         Shape(shape_type="line", points=at((0, 0), (30, 20))),

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import dataclasses
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 from pathlib import PureWindowsPath
 from typing import Any
@@ -24,7 +26,8 @@ from labelme._core._shape import MIN_LINESTRIP_POINT_COUNT
 from labelme._core._shape import MIN_POLYGON_POINT_COUNT
 from labelme._core._shape import ORIENTED_RECTANGLE_POINT_COUNT
 from labelme._core._shape import RECTANGLE_POINT_COUNT
-from labelme._core._shape import ShapeDict
+from labelme._core._shape import Shape
+from labelme._core._shape import ShapeType
 
 _JSON_VALUES: Final = st.recursive(
     st.none()
@@ -41,9 +44,9 @@ _JSON_VALUES: Final = st.recursive(
 
 
 @st.composite
-def _shapes(draw: st.DrawFn, *, width: int, height: int) -> ShapeDict:  # noqa: GR013 -- st.composite passes draw positionally
+def _shapes(draw: st.DrawFn, *, width: int, height: int) -> Shape:  # noqa: GR013 -- st.composite passes draw positionally
     MAX_POINT_COUNT: Final = 8
-    POINT_COUNT_RANGE_BY_SHAPE_TYPE: Final[dict[str, tuple[int, int]]] = {
+    POINT_COUNT_RANGE_BY_SHAPE_TYPE: Final[dict[ShapeType, tuple[int, int]]] = {
         "polygon": (MIN_POLYGON_POINT_COUNT, MAX_POINT_COUNT),
         "rectangle": (RECTANGLE_POINT_COUNT, RECTANGLE_POINT_COUNT),
         "oriented_rectangle": (
@@ -57,22 +60,28 @@ def _shapes(draw: st.DrawFn, *, width: int, height: int) -> ShapeDict:  # noqa: 
         "points": (1, MAX_POINT_COUNT),
         "mask": (2, 2),
     }
-    RESERVED_SHAPE_KEYS: Final = ShapeDict.__required_keys__ - {"other_data"}
+    RESERVED_SHAPE_KEYS: Final = {field.name for field in dataclasses.fields(Shape)} - {
+        "other_data",
+        "id",
+    }
 
     shape_type = draw(st.sampled_from(sorted(POINT_COUNT_RANGE_BY_SHAPE_TYPE)))
     min_point_count, max_point_count = POINT_COUNT_RANGE_BY_SHAPE_TYPE[shape_type]
-    return ShapeDict(
+    return Shape(
         label=draw(st.text()),
-        points=draw(
-            st.lists(
-                st.tuples(
-                    st.floats(min_value=0, max_value=width),
-                    st.floats(min_value=0, max_value=height),
-                ).map(list),
-                min_size=min_point_count,
-                max_size=max_point_count,
-            )
-        ),
+        points=np.array(
+            draw(
+                st.lists(
+                    st.tuples(
+                        st.floats(min_value=0, max_value=width),
+                        st.floats(min_value=0, max_value=height),
+                    ),
+                    min_size=min_point_count,
+                    max_size=max_point_count,
+                )
+            ),
+            dtype=np.float64,
+        ).reshape(-1, 2),
         shape_type=shape_type,
         flags=draw(st.dictionaries(st.text(), st.booleans(), max_size=3)),
         description=draw(st.text()),
@@ -91,9 +100,17 @@ def _shapes(draw: st.DrawFn, *, width: int, height: int) -> ShapeDict:  # noqa: 
     )
 
 
-def _comparable(*, shapes: list[ShapeDict]) -> list[dict[str, Any]]:
+def _comparable(*, shapes: Sequence[Shape]) -> list[dict[str, Any]]:
     return [
-        {**shape, "mask": None if shape["mask"] is None else shape["mask"].tolist()}
+        {
+            field.name: getattr(shape, field.name)
+            for field in dataclasses.fields(shape)
+            if field.name != "id"
+        }
+        | {
+            "points": shape.points.tolist(),
+            "mask": None if shape.mask is None else shape.mask.tolist(),
+        }
         for shape in shapes
     ]
 
@@ -112,7 +129,9 @@ def test_read_annotation_file_returns_what_write_annotation_file_wrote(
         image_data=img_arr_to_data(
             img_arr=np.zeros((height, width, 3), dtype=np.uint8)
         ),
-        shapes=data.draw(st.lists(_shapes(width=width, height=height), max_size=5)),
+        shapes=tuple(
+            data.draw(st.lists(_shapes(width=width, height=height), max_size=5))
+        ),
         flags=data.draw(st.dictionaries(st.text(), st.booleans(), max_size=3)),
         other_data=data.draw(
             st.dictionaries(

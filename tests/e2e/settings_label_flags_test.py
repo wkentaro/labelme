@@ -13,6 +13,7 @@ from labelme._widgets._settings_dialog import _LabelFlagsEditor
 
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
+from .conftest import current_shape
 from .conftest import draw_triangle
 from .conftest import has_unsaved_changes
 from .conftest import schedule_on_dialog
@@ -121,7 +122,10 @@ def test_shape_flag_settings_apply_without_changing_existing_annotation(
     flags.setPlainText("truncated")
     settings.accept()
     assert not has_unsaved_changes(win)
-    assert shape.flags == {"occluded": True, "damaged, minor": False}
+    assert current_shape(canvas=canvas, shape=shape).flags == {
+        "occluded": True,
+        "damaged, minor": False,
+    }
     label_dialog = win._label_dialog
 
     def edit_existing_shape() -> None:
@@ -136,13 +140,14 @@ def test_shape_flag_settings_apply_without_changing_existing_annotation(
     win._docks.label_list.select_item(item=next(iter(win._docks.label_list)))
     schedule_on_dialog(label_dialog=label_dialog, action=edit_existing_shape)
     win._edit_label()
-    assert shape.label == "person"
-    assert shape.flags == {"occluded": True, "damaged, minor": False}
+    edited = current_shape(canvas=canvas, shape=shape)
+    assert edited.label == "person"
+    assert edited.flags == {"occluded": True, "damaged, minor": False}
     assert win.save_labels(label_path=str(annotation_path))
-    assert json.loads(annotation_path.read_text())["shapes"][0]["flags"] == shape.flags
+    assert json.loads(annotation_path.read_text())["shapes"][0]["flags"] == edited.flags
     win._load_file(image_or_label_path=str(annotation_path))
     qtbot.waitUntil(lambda: bool(canvas.shapes))
-    assert canvas.shapes[0].flags == shape.flags
+    assert canvas.shapes[0].flags == edited.flags
 
     win._open_settings()
     remove.click()

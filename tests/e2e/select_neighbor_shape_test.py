@@ -49,7 +49,7 @@ def test_ctrl_arrow_selects_neighbor_shape(
 
     assert _selected_labels(win=annotated_win) == [expected_label]
     (item,) = annotated_win._docks.label_list.selected_items()
-    assert item.shape() is canvas.selected_shapes[0]
+    assert item.shape_id() == canvas.selected_shapes[0].id
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -101,11 +101,9 @@ def test_ctrl_arrow_skips_hidden_shapes(
     GREEN_HEXAGON: Final = 2
     canvas = annotated_win._canvas_widgets.canvas
     red_triangle = canvas.shapes[_RED_TRIANGLE]
-    item = next(
-        item for item in annotated_win._docks.label_list if item.shape() is red_triangle
-    )
+    item = annotated_win._docks.label_list.find_item(shape_id=red_triangle.id)
     item.setCheckState(Qt.CheckState.Unchecked)
-    assert not red_triangle.visible
+    assert not canvas._is_visible(shape=red_triangle)
 
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=GREEN_HEXAGON)
     qtbot.keyClick(

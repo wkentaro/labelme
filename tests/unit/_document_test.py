@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 
 import numpy as np
 import pytest
@@ -8,9 +9,7 @@ import pytest
 from labelme._core._annotation_file import Annotation
 from labelme._core._document import Document
 from labelme._core._document import History
-from labelme._core._document import Snapshot
-from labelme._core._shape import ShapeDict
-from labelme._core._shape import ShapeId
+from labelme._core._shape import Shape
 
 
 def test_history_starts_at_its_value_with_nothing_to_undo() -> None:
@@ -74,38 +73,29 @@ def test_history_undo_without_a_step_raises() -> None:
         History.start(value="loaded", depth=10).undo()
 
 
-def _shape_dict(*, x: float = 0.0, mask: np.ndarray | None = None) -> ShapeDict:
-    return ShapeDict(
+def _shape(*, x: float = 0.0, mask: np.ndarray | None = None) -> Shape:
+    return Shape(
         label="cat",
-        points=[[x, 0.0], [x + 1.0, 1.0]],
+        points=np.array([[x, 0.0], [x + 1.0, 1.0]]),
         shape_type="rectangle" if mask is None else "mask",
         flags={},
         description="",
-        group_id=None,
         mask=mask,
-        locked=False,
-        other_data={},
     )
 
 
-def _snapshot(*, annotation: Annotation, shapes: list[ShapeDict]) -> Snapshot:
-    return Snapshot(
-        annotation=dataclasses.replace(annotation, shapes=shapes),
-        shape_ids=tuple(ShapeId(i) for i in range(len(shapes))),
-    )
+def _with_shapes(*, document: Document, shapes: Sequence[Shape]) -> Annotation:
+    return dataclasses.replace(document.annotation, shapes=tuple(shapes))
 
 
-def _loaded(*shapes: ShapeDict) -> Document:
+def _loaded(*shapes: Shape) -> Document:
     history = History.start(
-        value=_snapshot(
-            annotation=Annotation(
-                image_path="a.jpg",
-                image_data=b"",
-                shapes=[],
-                flags={"blurry": False},
-                other_data={},
-            ),
-            shapes=list(shapes),
+        value=Annotation(
+            image_path="a.jpg",
+            image_data=b"",
+            shapes=shapes,
+            flags={"blurry": False},
+            other_data={},
         ),
         depth=10,
     )
@@ -118,31 +108,31 @@ def _loaded(*shapes: ShapeDict) -> Document:
 
 
 def _edited(*, document: Document, x: float) -> Document:
-    return document.apply(
-        snapshot=_snapshot(annotation=document.annotation, shapes=[_shape_dict(x=x)])
-    )
+    (shape,) = document.annotation.shapes
+    moved = dataclasses.replace(shape, points=np.array([[x, 0.0], [x + 1.0, 1.0]]))
+    return document.apply(annotation=_with_shapes(document=document, shapes=[moved]))
 
 
 def test_document_opens_clean() -> None:
-    assert not _loaded(_shape_dict()).has_unsaved_changes()
+    assert not _loaded(_shape()).has_unsaved_changes()
 
 
 def test_document_undo_to_the_saved_revision_is_clean() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
 
     assert edited.has_unsaved_changes()
     assert not edited.undo().has_unsaved_changes()
 
 
 def test_document_edited_back_to_the_saved_content_stays_unsaved() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
     document = _edited(document=edited, x=0.0)
 
     assert document.has_unsaved_changes()
 
 
 def test_document_writing_is_unsaved_until_the_writes_settle() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
 
     written = edited.start_write().write_succeeded(
         path="a.json", revision=edited.revision
@@ -153,7 +143,7 @@ def test_document_writing_is_unsaved_until_the_writes_settle() -> None:
 
 
 def test_document_undo_during_a_write_stays_unsaved() -> None:
-    loaded = _loaded(_shape_dict())
+    loaded = _loaded(_shape())
 
     writing = _edited(document=loaded, x=5.0).start_write().undo()
 
@@ -162,7 +152,7 @@ def test_document_undo_during_a_write_stays_unsaved() -> None:
 
 
 def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
-    writing = _edited(document=_loaded(_shape_dict()), x=5.0).start_write()
+    writing = _edited(document=_loaded(_shape()), x=5.0).start_write()
     written_revision = writing.revision
 
     document = (
@@ -176,7 +166,7 @@ def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
 
 
 def test_document_undo_after_a_failed_write_stays_unsaved() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
 
     failed = edited.start_write().write_failed().writes_settled()
 
@@ -185,7 +175,7 @@ def test_document_undo_after_a_failed_write_stays_unsaved() -> None:
 
 
 def test_document_a_failed_write_of_the_saved_revision_leaves_it_unsaved() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
     written = edited.start_write().write_succeeded(
         path="a.json", revision=edited.revision
     )
@@ -197,7 +187,7 @@ def test_document_a_failed_write_of_the_saved_revision_leaves_it_unsaved() -> No
 
 
 def test_document_a_failed_write_of_a_superseded_revision_leaves_it_unsaved() -> None:
-    loaded = _loaded(_shape_dict())
+    loaded = _loaded(_shape())
 
     failed = _edited(document=loaded, x=5.0).start_write().undo().write_failed()
 
@@ -206,7 +196,7 @@ def test_document_a_failed_write_of_a_superseded_revision_leaves_it_unsaved() ->
 
 
 def test_document_only_a_successful_write_clears_a_failed_one() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
 
     written = (
         edited.start_write()
@@ -219,7 +209,7 @@ def test_document_only_a_successful_write_clears_a_failed_one() -> None:
 
 
 def test_document_a_write_elsewhere_makes_its_target_the_file() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
 
     written = edited.write_succeeded(path="b.json", revision=edited.revision)
 
@@ -229,7 +219,7 @@ def test_document_a_write_elsewhere_makes_its_target_the_file() -> None:
 
 
 def test_document_added_flags_reach_every_revision_without_unsaved_changes() -> None:
-    loaded = _loaded(_shape_dict())
+    loaded = _loaded(_shape())
     edited = _edited(document=loaded, x=5.0)
 
     document = edited.add_flags(keys=["blurry", "occluded"])
@@ -242,20 +232,20 @@ def test_document_added_flags_reach_every_revision_without_unsaved_changes() -> 
 
 
 def test_document_discard_keeps_what_the_file_holds() -> None:
-    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
+    discarded = _edited(document=_loaded(_shape()), x=5.0).discard()
 
     assert not discarded.has_unsaved_changes()
     assert not discarded.undo().has_unsaved_changes()
 
 
 def test_document_an_edit_after_discard_is_unsaved() -> None:
-    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
+    discarded = _edited(document=_loaded(_shape()), x=5.0).discard()
 
     assert _edited(document=discarded, x=9.0).has_unsaved_changes()
 
 
 def test_document_undo_after_discard_to_an_unsaved_revision_is_unsaved() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
 
     discarded = _edited(document=edited, x=9.0).discard()
 
@@ -263,15 +253,15 @@ def test_document_undo_after_discard_to_an_unsaved_revision_is_unsaved() -> None
 
 
 def test_document_a_failed_write_after_discard_is_unsaved() -> None:
-    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
+    discarded = _edited(document=_loaded(_shape()), x=5.0).discard()
 
     assert discarded.write_failed().has_unsaved_changes()
 
 
 def test_document_a_write_after_discard_and_restart_is_unsaved() -> None:
-    discarded = _edited(document=_loaded(_shape_dict()), x=5.0).discard()
+    discarded = _edited(document=_loaded(_shape()), x=5.0).discard()
     restarted = discarded.restart(
-        snapshot=_snapshot(annotation=discarded.annotation, shapes=[])
+        annotation=_with_shapes(document=discarded, shapes=[])
     )
 
     writing = restarted.start_write()
@@ -281,11 +271,9 @@ def test_document_a_write_after_discard_and_restart_is_unsaved() -> None:
 
 
 def test_document_added_flags_keep_the_value_an_annotation_holds() -> None:
-    loaded = _loaded(_shape_dict())
+    loaded = _loaded(_shape())
     flagged = dataclasses.replace(loaded.annotation, flags={"blurry": True})
-    document = loaded.apply(
-        snapshot=Snapshot(annotation=flagged, shape_ids=loaded.shape_ids)
-    )
+    document = loaded.apply(annotation=flagged)
 
     document = document.add_flags(keys=["blurry"])
 
@@ -293,31 +281,33 @@ def test_document_added_flags_keep_the_value_an_annotation_holds() -> None:
 
 
 def test_document_restart_is_clean_with_nothing_to_undo() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+    edited = _edited(document=_loaded(_shape()), x=5.0)
 
-    restarted = edited.restart(
-        snapshot=_snapshot(annotation=edited.annotation, shapes=[])
-    )
+    restarted = edited.restart(annotation=_with_shapes(document=edited, shapes=[]))
 
-    assert restarted.annotation.shapes == []
+    assert restarted.annotation.shapes == ()
     assert not restarted.has_unsaved_changes()
     assert not restarted.can_undo()
 
 
 def test_document_skips_identical_shapes_including_masks() -> None:
     mask = np.array([[True, False]])
-    document = _loaded(_shape_dict(), _shape_dict(mask=mask))
+    document = _loaded(_shape(), _shape(mask=mask))
+    rectangle, masked = document.annotation.shapes
 
     same = document.apply(
-        snapshot=_snapshot(
-            annotation=document.annotation,
-            shapes=[_shape_dict(), _shape_dict(mask=mask.copy())],
+        annotation=_with_shapes(
+            document=document,
+            shapes=[
+                dataclasses.replace(rectangle),
+                dataclasses.replace(masked, mask=mask.copy()),
+            ],
         )
     )
     edited = document.apply(
-        snapshot=_snapshot(
-            annotation=document.annotation,
-            shapes=[_shape_dict(), _shape_dict(mask=~mask)],
+        annotation=_with_shapes(
+            document=document,
+            shapes=[rectangle, dataclasses.replace(masked, mask=~mask)],
         )
     )
 
@@ -325,3 +315,32 @@ def test_document_skips_identical_shapes_including_masks() -> None:
     assert not same.has_unsaved_changes()
     assert edited.can_undo()
     assert edited.has_unsaved_changes()
+
+
+def test_document_a_shape_with_a_new_id_is_an_edit() -> None:
+    document = _loaded(_shape())
+    (shape,) = document.annotation.shapes
+
+    replaced = document.apply(
+        annotation=_with_shapes(document=document, shapes=[shape.duplicate()])
+    )
+
+    assert replaced.can_undo()
+    assert replaced.has_unsaved_changes()
+
+
+def test_document_apply_shares_unchanged_shapes_between_entries() -> None:
+    document = _loaded(_shape(), _shape(x=5.0))
+    kept, moved = document.annotation.shapes
+
+    edited = document.apply(
+        annotation=_with_shapes(
+            document=document,
+            shapes=[kept, moved.with_vertex_moved(i=0, pos=(6.0, 0.0))],
+        )
+    )
+
+    assert edited.annotation.shapes[0] is kept
+    assert edited.undo().annotation.shapes[0] is kept
+    assert edited.annotation.shapes[1] is not moved
+    assert edited.undo().annotation.shapes[1] is moved

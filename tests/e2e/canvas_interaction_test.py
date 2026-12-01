@@ -27,6 +27,7 @@ from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
+from .conftest import current_shape
 from .conftest import drag_canvas
 from .conftest import has_unsaved_changes
 from .conftest import hover_widget_pos
@@ -132,7 +133,9 @@ def test_move_shape_by_drag(
         end_image_pos=center + offset,
     )
 
-    for orig, moved in zip(original_points, shape.points):
+    for orig, moved in zip(
+        original_points, current_shape(canvas=canvas, shape=shape).points
+    ):
         assert float(moved[0]) != orig.x() or float(moved[1]) != orig.y()
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
@@ -158,9 +161,10 @@ def test_move_vertex_by_drag(
         end_image_pos=target_pos,
     )
 
+    moved = current_shape(canvas=canvas, shape=shape)
     assert (
-        float(shape.points[0][0]) != vertex_pos.x()
-        or float(shape.points[0][1]) != vertex_pos.y()
+        float(moved.points[0][0]) != vertex_pos.x()
+        or float(moved.points[0][1]) != vertex_pos.y()
     )
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
@@ -193,7 +197,7 @@ def test_move_shape_by_arrow_key(
     qtbot.keyPress(canvas, key)
     qtbot.keyRelease(canvas, key)
 
-    new_center = _shape_bounds(shape=shape).center()
+    new_center = _shape_bounds(shape=current_shape(canvas=canvas, shape=shape)).center()
     assert abs((new_center.x() - original_center.x()) - expected_dx) < 1.0
     assert abs((new_center.y() - original_center.y()) - expected_dy) < 1.0
 
@@ -263,7 +267,8 @@ def test_add_point_on_edge(
         pos=mid_widget,
     )
 
-    assert len(shape.points) == num_points_before + 1
+    inserted = current_shape(canvas=canvas, shape=shape)
+    assert len(inserted.points) == num_points_before + 1
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
@@ -305,7 +310,8 @@ def test_linestrip_only_adds_points_on_drawn_edges(
         Qt.KeyboardModifier.AltModifier,
         pos=diagonal_pos,
     )
-    np.testing.assert_array_equal(shape.points, original)
+    untouched = current_shape(canvas=canvas, shape=shape)
+    np.testing.assert_array_equal(untouched.points, original)
 
     # A real segment must still support both insertion entry points. Visiting
     # it also checks that the negative assertion is not a disabled edit mode.
@@ -323,8 +329,9 @@ def test_linestrip_only_adds_points_on_drawn_edges(
             Qt.KeyboardModifier.AltModifier,
             pos=edge_pos,
         )
-    assert len(shape.points) == 4
-    np.testing.assert_array_equal(shape.points[[0, 2, 3]], original)
+    inserted = current_shape(canvas=canvas, shape=shape)
+    assert len(inserted.points) == 4
+    np.testing.assert_array_equal(inserted.points[[0, 2, 3]], original)
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 
 
@@ -351,7 +358,6 @@ def test_right_click_just_outside_polygon_can_insert_edge_point(
         label="polygon",
         shape_type="polygon",
         points=np.array([(30, 60), (170, 60), (170, 120), (30, 120)], dtype=np.float64),
-        closed=True,
     )
     annotated_win._commit_shapes(shapes=[shape])
     edge = image_to_widget_pos(canvas=canvas, image_pos=QPointF(100, 60))
@@ -369,7 +375,7 @@ def test_right_click_just_outside_polygon_can_insert_edge_point(
     assert action.isEnabled()
     action.trigger()
 
-    assert len(shape.points) == 5
+    assert len(current_shape(canvas=canvas, shape=shape).points) == 5
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -391,7 +397,8 @@ def test_remove_point_from_shape(
         vertex=QPointF(float(shape.points[0][0]), float(shape.points[0][1])),
     )
 
-    assert len(shape.points) == original_num_points - 1
+    removed = current_shape(canvas=canvas, shape=shape)
+    assert len(removed.points) == original_num_points - 1
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
@@ -429,8 +436,9 @@ def test_remove_point_does_not_drag_adjacent(
     )
 
     expected = original[:remove_index] + original[remove_index + 1 :]
-    assert len(shape.points) == len(expected)
-    for point, want in zip(shape.points, expected):
+    remaining = current_shape(canvas=canvas, shape=shape).points
+    assert len(remaining) == len(expected)
+    for point, want in zip(remaining, expected):
         assert float(point[0]) == want.x()
         assert float(point[1]) == want.y()
 
@@ -1022,9 +1030,11 @@ def test_double_click_on_shape_edits_label(
     qtbot.mouseDClick(canvas, Qt.MouseButton.LeftButton, pos=pos)
     qtbot.waitUntil(lambda: not label_dialog.isVisible(), timeout=3000)
 
-    assert shape.label == new_label
-    assert canvas.selected_shapes == [shape]
-    item = annotated_win._docks.label_list.find_item_by_shape(shape=shape)
+    edited = canvas.shapes[_SHAPE_INDEX]
+    assert edited.id == shape.id
+    assert edited.label == new_label
+    assert canvas.selected_shapes == [edited]
+    item = annotated_win._docks.label_list.find_item(shape_id=shape.id)
     assert item is not None
     assert item.text() == new_label
     assert has_unsaved_changes(annotated_win)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -11,7 +13,6 @@ def _make_polygon() -> Shape:
     return Shape(
         shape_type="polygon",
         points=np.array([(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], dtype=np.float64),
-        closed=True,
     )
 
 
@@ -19,41 +20,50 @@ def test_paste_without_store_returns_empty() -> None:
     assert ShapeClipboard().paste() == []
 
 
-def test_paste_returns_independent_copies_each_call() -> None:
-    # Regression guard: paste() must hand out fresh copies so editing one
-    # pasted shape never mutates a later paste of the same buffer.
+def test_paste_returns_new_values_each_call() -> None:
     clipboard = ShapeClipboard()
-    clipboard.store(shapes=[_make_polygon()])
+    clipboard.store(shapes=[_make_polygon()], hidden=())
 
-    first = clipboard.paste()
-    second = clipboard.paste()
+    ((first, _),) = clipboard.paste()
+    ((second, _),) = clipboard.paste()
 
-    assert first[0] is not second[0]
-    first[0].move_vertex(i=0, pos=(99.0, 99.0))
-    assert second[0].points[0] == pytest.approx((0.0, 0.0))
+    assert first is not second
+    assert first.id != second.id
+    np.testing.assert_array_equal(first.points, second.points)
 
 
-def test_store_snapshots_shapes_at_store_time() -> None:
-    # store() copies its input, so mutating the source afterwards must not
-    # leak into the buffer.
+def test_stored_points_cannot_be_mutated_through_a_paste() -> None:
+    clipboard = ShapeClipboard()
+    clipboard.store(shapes=[_make_polygon()], hidden=())
+    ((first, _),) = clipboard.paste()
+
+    with pytest.raises(ValueError, match="read-only"):
+        first.points[0] = (99.0, 99.0)
+
+    ((second, _),) = clipboard.paste()
+    assert second.points[0] == pytest.approx((0.0, 0.0))
+
+
+def test_store_keeps_the_values_given_at_store_time() -> None:
     clipboard = ShapeClipboard()
     source = _make_polygon()
-    clipboard.store(shapes=[source])
+    clipboard.store(shapes=[source], hidden=())
 
-    source.move_vertex(i=0, pos=(99.0, 99.0))
+    source.with_vertex_moved(i=0, pos=(99.0, 99.0))
+    dataclasses.replace(source, label="edited")
 
-    assert clipboard.paste()[0].points[0] == pytest.approx((0.0, 0.0))
+    ((pasted, _),) = clipboard.paste()
+    assert pasted.points[0] == pytest.approx((0.0, 0.0))
+    assert pasted.label is None
 
 
 def test_store_preserves_all_shapes_in_order() -> None:
-    first = _make_polygon()
-    first.label = "first"
-    second = _make_polygon()
-    second.label = "second"
+    first = dataclasses.replace(_make_polygon(), label="first")
+    second = dataclasses.replace(_make_polygon(), label="second")
     clipboard = ShapeClipboard()
 
-    clipboard.store(shapes=[first, second])
-    pasted = clipboard.paste()
+    clipboard.store(shapes=[first, second], hidden=())
+    pasted = [shape for shape, _ in clipboard.paste()]
 
     assert [shape.label for shape in pasted] == ["first", "second"]
     assert pasted[0] is not first
@@ -63,12 +73,23 @@ def test_store_preserves_all_shapes_in_order() -> None:
 def test_each_paste_gets_new_shape_ids() -> None:
     source = _make_polygon()
     clipboard = ShapeClipboard()
-    clipboard.store(shapes=[source])
+    clipboard.store(shapes=[source], hidden=())
 
-    (first,) = clipboard.paste()
-    (second,) = clipboard.paste()
+    ((first, _),) = clipboard.paste()
+    ((second, _),) = clipboard.paste()
 
     assert len({source.id, first.id, second.id}) == 3  # noqa: PLR2004
+
+
+def test_paste_reports_which_copies_start_hidden() -> None:
+    shown = _make_polygon()
+    hidden = _make_polygon()
+    clipboard = ShapeClipboard()
+    clipboard.store(shapes=[shown, hidden], hidden={hidden.id})
+
+    pasted = clipboard.paste()
+
+    assert [starts_hidden for _, starts_hidden in pasted] == [False, True]
 
 
 @pytest.mark.parametrize(
@@ -92,10 +113,10 @@ def test_availability_changed_emits_only_on_emptiness_transitions(
     *, prior_count: int, new_count: int, expected_emissions: list[bool]
 ) -> None:
     clipboard = ShapeClipboard()
-    clipboard.store(shapes=[_make_polygon() for _ in range(prior_count)])
+    clipboard.store(shapes=[_make_polygon() for _ in range(prior_count)], hidden=())
     emissions: list[bool] = []
     clipboard.availability_changed.connect(emissions.append)
 
-    clipboard.store(shapes=[_make_polygon() for _ in range(new_count)])
+    clipboard.store(shapes=[_make_polygon() for _ in range(new_count)], hidden=())
 
     assert emissions == expected_emissions

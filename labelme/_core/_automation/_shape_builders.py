@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import math
 import typing
 from dataclasses import dataclass
@@ -51,7 +52,6 @@ def _build_shape(
         mask=mask,
         description=description,
         points=np.asarray(points, dtype=np.float64),
-        closed=True,
     )
     return scale_shape(shape=shape, factor=scale)
 
@@ -276,8 +276,10 @@ def shapes_from_detections(
             scale_to_image=scale_to_image,
         )
         if len(detection_shapes) > 1:
-            for shape in detection_shapes:
-                shape.group_id = next_group_id
+            detection_shapes = [
+                dataclasses.replace(shape, group_id=next_group_id)
+                for shape in detection_shapes
+            ]
             next_group_id += 1
         shapes.extend(detection_shapes)
     return shapes
@@ -285,7 +287,7 @@ def shapes_from_detections(
 
 def assign_available_group_ids(
     *, shapes: list[Shape], existing_shapes: list[Shape]
-) -> None:
+) -> list[Shape]:
     next_group_id = (
         max(
             (shape.group_id for shape in existing_shapes if shape.group_id is not None),
@@ -294,10 +296,15 @@ def assign_available_group_ids(
         + 1
     )
     replacements: dict[int, int] = {}
+    assigned: list[Shape] = []
     for shape in shapes:
         if shape.group_id is None:
+            assigned.append(shape)
             continue
         if shape.group_id not in replacements:
             replacements[shape.group_id] = next_group_id
             next_group_id += 1
-        shape.group_id = replacements[shape.group_id]
+        assigned.append(
+            dataclasses.replace(shape, group_id=replacements[shape.group_id])
+        )
+    return assigned

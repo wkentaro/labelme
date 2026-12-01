@@ -7,9 +7,8 @@ from dataclasses import dataclass
 from typing import NewType
 
 from ._annotation_file import Annotation
-from ._shape import ShapeDict
-from ._shape import ShapeId
-from ._shape import shape_dicts_equal
+from ._shape import Shape
+from ._shape import shapes_equal
 
 Revision = NewType("Revision", int)
 
@@ -69,27 +68,17 @@ class History[T]:
 
 
 @dataclass(frozen=True)
-class Snapshot:
-    annotation: Annotation
-    shape_ids: tuple[ShapeId, ...]
-
-
-@dataclass(frozen=True)
 class Document:
     image_path: str
     annotation_file_path: str | None
-    history: History[Snapshot]
+    history: History[Annotation]
     saved: Revision | None
     writing: bool = False
     discarded: bool = False
 
     @property
     def annotation(self) -> Annotation:
-        return self.history.current.annotation
-
-    @property
-    def shape_ids(self) -> tuple[ShapeId, ...]:
-        return self.history.current.shape_ids
+        return self.history.current
 
     @property
     def revision(self) -> Revision:
@@ -103,21 +92,17 @@ class Document:
     def can_undo(self) -> bool:
         return self.history.can_undo()
 
-    def _holds_shapes(self, *, shapes: list[ShapeDict]) -> bool:
+    def _holds_shapes(self, *, shapes: tuple[Shape, ...]) -> bool:
         held = self.annotation.shapes
         return held is shapes or (
             len(held) == len(shapes)
-            and all(
-                shape_dicts_equal(a=a, b=b) for a, b in zip(held, shapes, strict=True)
-            )
+            and all(shapes_equal(a=a, b=b) for a, b in zip(held, shapes, strict=True))
         )
 
-    def apply(self, *, snapshot: Snapshot) -> Document:
-        annotation = snapshot.annotation
+    def apply(self, *, annotation: Annotation) -> Document:
         current = self.annotation
         if (
-            snapshot.shape_ids == self.shape_ids
-            and annotation.flags == current.flags
+            annotation.flags == current.flags
             and annotation.image_path == current.image_path
             and annotation.image_data == current.image_data
             and annotation.other_data == current.other_data
@@ -125,14 +110,14 @@ class Document:
         ):
             return self
         return dataclasses.replace(
-            self, history=self.history.push(value=snapshot), discarded=False
+            self, history=self.history.push(value=annotation), discarded=False
         )
 
     def undo(self) -> Document:
         return dataclasses.replace(self, history=self.history.undo(), discarded=False)
 
-    def restart(self, *, snapshot: Snapshot) -> Document:
-        history = self.history.restart(value=snapshot)
+    def restart(self, *, annotation: Annotation) -> Document:
+        history = self.history.restart(value=annotation)
         return dataclasses.replace(
             self,
             history=history,
@@ -145,11 +130,8 @@ class Document:
         return dataclasses.replace(
             self,
             history=self.history.map(
-                transform=lambda snapshot: dataclasses.replace(
-                    snapshot,
-                    annotation=dataclasses.replace(
-                        snapshot.annotation, flags=added | snapshot.annotation.flags
-                    ),
+                transform=lambda annotation: dataclasses.replace(
+                    annotation, flags=added | annotation.flags
                 )
             ),
         )

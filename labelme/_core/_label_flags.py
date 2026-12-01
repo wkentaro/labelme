@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import re
 
 from loguru import logger
@@ -38,14 +39,21 @@ def get_default_flags(
     }
 
 
-def apply_default_flags(
+def with_default_flags(
     *, shapes: list[Shape], label_flags: dict[str, list[str]] | None
-) -> None:
+) -> list[Shape]:
     flags_spec = compile_label_flags(label_flags=label_flags)
+    flagged: list[Shape] = []
     for shape in shapes:
         if not isinstance(shape.label, str):
             logger.warning("shape.label is not str: {}", shape.label)
+            flagged.append(shape)
             continue
-        shape.flags = get_default_flags(label=shape.label, flags_spec=flags_spec) | (
-            shape.flags or {}
+        flagged.append(
+            dataclasses.replace(
+                shape,
+                flags=get_default_flags(label=shape.label, flags_spec=flags_spec)
+                | (shape.flags or {}),
+            )
         )
+    return flagged

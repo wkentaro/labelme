@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from labelme._app import MainWindow
 from labelme._core._annotation_file import read_annotation_file
@@ -29,17 +30,19 @@ def test_save_request_owns_mutable_annotation_data(
     open_document(win).annotation.other_data["custom"] = [2]
     path = tmp_path / "request.json"
     request = win._capture_save_request(label_path=str(path))
-    shape.points[:] = 99
+    with pytest.raises(ValueError):
+        shape.points[:] = 99
     assert shape.mask is not None and shape.flags is not None
-    shape.mask[:] = False
+    with pytest.raises(ValueError):
+        shape.mask[:] = False
     shape.flags["checked"] = False
     shape.other_data["custom"].append(3)
     open_document(win).annotation.other_data["custom"].append(4)
     write_save_request(request=request)
     restored = read_annotation_file(filename=str(path))
-    assert restored.shapes[0]["points"] == [[0, 0], [2, 2]]
-    assert np.all(restored.shapes[0]["mask"])
-    assert restored.shapes[0]["flags"] == {"checked": True}
-    assert restored.shapes[0]["other_data"] == {"custom": [1]}
+    assert restored.shapes[0].points.tolist() == [[0, 0], [2, 2]]
+    assert np.all(restored.shapes[0].mask)
+    assert restored.shapes[0].flags == {"checked": True}
+    assert restored.shapes[0].other_data == {"custom": [1]}
     assert restored.other_data["custom"] == [2]
     win.mark_clean()

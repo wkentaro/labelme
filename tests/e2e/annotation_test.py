@@ -99,10 +99,11 @@ def test_labeling_ai_lands_preserves_generated_group(
         ),
     )
 
-    assert win._label_new_shapes(shapes)
+    labeled = win._label_new_shapes(shapes)
 
-    assert [shape.label for shape in shapes] == ["land", "land"]
-    assert [shape.group_id for shape in shapes] == [1, 1]
+    assert labeled is not None
+    assert [shape.label for shape in labeled] == ["land", "land"]
+    assert [shape.group_id for shape in labeled] == [1, 1]
 
     win.mark_clean()
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from typing import Final
 
 import numpy as np
@@ -25,7 +26,6 @@ def _polygon(*, label: str | None) -> Shape:
         label=label,
         shape_type="polygon",
         points=np.array([[50, 50], [150, 50], [150, 150], [50, 150]], dtype=np.float64),
-        closed=True,
     )
 
 
@@ -33,7 +33,6 @@ def _unit_square_polygon() -> Shape:
     return Shape(
         shape_type="polygon",
         points=np.array([[0, 0], [10, 0], [10, 10], [0, 10]], dtype=np.float64),
-        closed=True,
     )
 
 
@@ -45,6 +44,8 @@ def _render(
     highlight: VertexHighlight | None,
     rotation_highlight: VertexHighlight | None,
     background: QtCore.Qt.GlobalColor = QtCore.Qt.GlobalColor.white,
+    closed: bool = True,
+    point_labels: tuple[int, ...] | None = None,
 ) -> QtGui.QImage:
     image = QtGui.QImage(_SIZE, _SIZE, QtGui.QImage.Format.Format_ARGB32)
     image.fill(background)
@@ -59,6 +60,8 @@ def _render(
         highlight=highlight,
         rotation_highlight=rotation_highlight,
         show_label=show_label,
+        closed=closed,
+        point_labels=point_labels,
     )
     render_shape(painter=painter, shape=shape, context=context)
     painter.end()
@@ -162,8 +165,7 @@ def test_show_labels_draws_text_above_shape() -> None:
 @pytest.mark.usefixtures("qapp")
 @pytest.mark.parametrize("group_id", [0, 3])
 def test_show_labels_draws_group_id(*, group_id: int) -> None:
-    grouped = _polygon(label="person")
-    grouped.group_id = group_id
+    grouped = dataclasses.replace(_polygon(label="person"), group_id=group_id)
     expected = _polygon(label=f"person ({group_id})")
 
     assert _render(
@@ -263,15 +265,15 @@ def test_outline_scales_like_its_points(
     # Vertex markers are sized in screen pixels, so they match in both renders
     # and the equality isolates the outline.
     shape = _shape(shape_type=shape_type, points=points)
-    shape.closed = shape_type == "polygon"
+    closed = shape_type == "polygon"
     prescaled = _shape(shape_type=shape_type, points=(np.array(points) * 2).tolist())
-    prescaled.closed = shape.closed
     rendered = _render(
         shape=shape,
         show_label=False,
         scale=2.0,
         highlight=None,
         rotation_highlight=None,
+        closed=closed,
     )
     assert rendered.pixelColor(*outline_probe) != QtGui.QColor(255, 255, 255)
     assert rendered == _render(
@@ -280,14 +282,12 @@ def test_outline_scales_like_its_points(
         scale=1.0,
         highlight=None,
         rotation_highlight=None,
+        closed=closed,
     )
 
 
 @pytest.mark.usefixtures("qapp")
 @pytest.mark.parametrize(
-    # A pixel halfway along the segment that must not exist: a linestrip is
-    # open even once committed (which flags it closed like every finished
-    # shape), and prompt points are markers with nothing joining them.
     ("shape_type", "points", "gap_probe"),
     [
         ("linestrip", [[20, 20], [120, 20], [120, 120]], (70, 70)),
@@ -297,14 +297,13 @@ def test_outline_scales_like_its_points(
 def test_no_outline_where_points_are_not_joined(
     *, shape_type: ShapeType, points: list[list[float]], gap_probe: tuple[int, int]
 ) -> None:
-    shape = _shape(shape_type=shape_type, points=points)
-    shape.closed = True
     image = _render(
-        shape=shape,
+        shape=_shape(shape_type=shape_type, points=points),
         show_label=False,
         scale=1.0,
         highlight=None,
         rotation_highlight=None,
+        closed=True,
     )
     assert image.pixelColor(*gap_probe) == QtGui.QColor(255, 255, 255)
 
@@ -560,8 +559,7 @@ def test_polygon_hit_uses_path_containment() -> None:
 @pytest.mark.usefixtures("qapp")
 @pytest.mark.parametrize("shape_type", ["polygon", "linestrip"])
 def test_vertex_highlight_colors_the_vertex_group(*, shape_type: ShapeType) -> None:
-    shape = _polygon(label=None)
-    shape.shape_type = shape_type
+    shape = dataclasses.replace(_polygon(label=None), shape_type=shape_type)
     image = _render(
         shape=shape,
         show_label=False,
@@ -592,8 +590,7 @@ def test_rectangle_marks_all_four_corners_alike() -> None:
 
 @pytest.mark.usefixtures("qapp")
 def test_rotation_highlight_colors_rotation_group_without_coloring_vertices() -> None:
-    shape = _polygon(label=None)
-    shape.shape_type = "oriented_rectangle"
+    shape = dataclasses.replace(_polygon(label=None), shape_type="oriented_rectangle")
     image = _render(
         shape=shape,
         show_label=False,
@@ -641,8 +638,9 @@ def test_flattened_box_fills_its_far_corner_with_no_rotation_handle() -> None:
 def test_intersects_rect_covers_every_painted_pixel(
     *, shape_type: ShapeType, points: list[list[float]]
 ) -> None:
-    shape = _shape(shape_type=shape_type, points=points)
-    shape.group_id = 12345
+    shape = dataclasses.replace(
+        _shape(shape_type=shape_type, points=points), group_id=12345
+    )
     _assert_intersects_every_painted_pixel(
         shape=shape,
         scale=1.5,
@@ -659,8 +657,8 @@ def test_intersects_rect_covers_mask_contour_outside_mask() -> None:
         label=None,
         shape_type="mask",
         points=np.array([[10, 10], [19, 19]], dtype=np.float64),
+        mask=np.ones((10, 10), dtype=bool),
     )
-    shape.mask = np.ones((10, 10), dtype=bool)
     _assert_intersects_every_painted_pixel(
         shape=shape, scale=10, point_size=1, highlight=None, font_pixel_size=None
     )
@@ -680,8 +678,9 @@ def test_intersects_rect_covers_mask_contour_outside_mask() -> None:
 def test_intersects_rect_covers_label_glyphs(
     *, label: str, font_pixel_size: int
 ) -> None:
-    shape = _shape(shape_type="point", points=[[60, 100]])
-    shape.label = label
+    shape = dataclasses.replace(
+        _shape(shape_type="point", points=[[60, 100]]), label=label
+    )
     _assert_intersects_every_painted_pixel(
         shape=shape,
         scale=1,
@@ -745,7 +744,6 @@ def test_negative_point_carries_a_minus_mark() -> None:
     shape = Shape(
         shape_type="points",
         points=np.array([[100.0, 100.0]]),
-        point_labels=np.array([0]),
     )
     image = _render(
         shape=shape,
@@ -753,6 +751,7 @@ def test_negative_point_carries_a_minus_mark() -> None:
         scale=1.0,
         highlight=None,
         rotation_highlight=None,
+        point_labels=(0,),
     )
 
     center = image.pixelColor(100, 100)

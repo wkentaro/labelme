@@ -43,11 +43,12 @@ from labelme._widgets._canvas import _Hover
 from labelme._widgets._canvas import _is_degenerate_draft
 from labelme._widgets._canvas import _is_out_of_image
 from labelme._widgets._canvas import _normalize_bbox_points
+from labelme._widgets._canvas import _open_draft_of
 from labelme._widgets._canvas import _opposite_corner_in_parallelogram
 from labelme._widgets._canvas import _project_oriented_rectangle_corners
 from labelme._widgets._canvas import _reproject_oriented_rectangle_corners
-from labelme._widgets._canvas import _shape_to_draft
 from labelme._widgets._canvas import _snap_cursor_pos_for_square
+from labelme._widgets._canvas import _with_draft_outline
 from labelme._widgets._shape_render import Palette
 from labelme._widgets._shape_render import ShapeRenderContext
 
@@ -106,6 +107,11 @@ def canvas(*, qtbot: QtBot) -> Canvas:
     canvas.set_osam_worker(worker=_InlineOsamWorker())  # ty: ignore[invalid-argument-type]
     qtbot.addWidget(canvas)
     return canvas
+
+
+def _latest(*, canvas: Canvas, shape: Shape) -> Shape:
+    (latest,) = [s for s in canvas.shapes if s.id == shape.id]
+    return latest
 
 
 def _worker(*, canvas: Canvas) -> _InlineOsamWorker:
@@ -173,7 +179,6 @@ def _make_oriented_rectangle(*, corners: list[tuple[float, float]]) -> Shape:
     return Shape(
         shape_type="oriented_rectangle",
         points=np.array(corners, dtype=np.float64),
-        closed=True,
     )
 
 
@@ -309,7 +314,7 @@ def test_bounded_move_oriented_rectangle_vertex_clips_when_perpendicular_corner_
     # corner above y=0, isolating the perpendicular-clip branch.
     shape = _make_oriented_rectangle(corners=[(50, 30), (60, 35), (65, 25), (55, 20)])
 
-    canvas._bounded_move_oriented_rectangle_vertex(
+    shape = canvas._bounded_move_oriented_rectangle_vertex(
         shape=shape, vertex_index=2, pos=QPointF(95, 5)
     )
 
@@ -327,7 +332,7 @@ def test_bounded_move_oriented_rectangle_vertex_clips_when_parallel_corner_outsi
     # below y=50, isolating the parallel-clip branch.
     shape = _make_oriented_rectangle(corners=[(50, 30), (60, 35), (65, 25), (55, 20)])
 
-    canvas._bounded_move_oriented_rectangle_vertex(
+    shape = canvas._bounded_move_oriented_rectangle_vertex(
         shape=shape, vertex_index=2, pos=QPointF(95, 45)
     )
 
@@ -340,10 +345,9 @@ def test_bounded_move_vertex_clamps_to_image_by_default(*, canvas: Canvas) -> No
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(10, 10), (50, 40)], dtype=np.float64),
-        closed=True,
     )
 
-    canvas._bounded_move_vertex(
+    shape = canvas._bounded_move_vertex(
         shape=shape, vertex_index=2, pos=QPointF(150, 80), is_shift_pressed=False
     )
 
@@ -358,10 +362,9 @@ def test_bounded_move_vertex_keeps_out_of_bounds_when_enabled(
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(10, 10), (50, 40)], dtype=np.float64),
-        closed=True,
     )
 
-    canvas._bounded_move_vertex(
+    shape = canvas._bounded_move_vertex(
         shape=shape, vertex_index=2, pos=QPointF(150, 80), is_shift_pressed=False
     )
 
@@ -411,7 +414,6 @@ def test_compute_shapes_bounds_includes_point(
     rectangle = Shape(
         shape_type="rectangle",
         points=np.array([(50, 50), (70, 70)], dtype=np.float64),
-        closed=True,
     )
     shapes = [point, rectangle] if point_first else [rectangle, point]
 
@@ -423,31 +425,33 @@ def test_drag_shapes_keeps_point_in_group_inside_image(*, canvas: Canvas) -> Non
     rectangle = Shape(
         shape_type="rectangle",
         points=np.array([(50, 20), (70, 40)], dtype=np.float64),
-        closed=True,
     )
-    shapes = [point, rectangle]
+    canvas.load_shapes(shapes=[point, rectangle])
     canvas._prev_point = QPointF(60, 30)
-    canvas._record_drag_anchor(shapes=shapes, click=canvas._prev_point)
+    canvas._record_drag_anchor(shapes=canvas.shapes, click=canvas._prev_point)
 
-    canvas._drag_shapes(shapes=shapes, cursor=QPointF(0, 30), constrain_cursor=True)
+    canvas._drag_shapes(
+        shapes=canvas.shapes, cursor=QPointF(0, 30), constrain_cursor=True
+    )
 
     assert canvas._prev_point == QPointF(50, 30)
-    np.testing.assert_allclose(point.points, [(0, 10)])
-    np.testing.assert_allclose(rectangle.points, [(40, 20), (60, 40)])
+    np.testing.assert_allclose(canvas.shapes[0].points, [(0, 10)])
+    np.testing.assert_allclose(canvas.shapes[1].points, [(40, 20), (60, 40)])
 
 
 def test_drag_shapes_blocked_off_image_by_default(*, canvas: Canvas) -> None:
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(40, 20), (60, 30)], dtype=np.float64),
-        closed=True,
     )
+    canvas.load_shapes(shapes=[shape])
     canvas._prev_point = QPointF(50, 25)
     canvas._record_drag_anchor(shapes=[shape], click=canvas._prev_point)
 
     canvas._drag_shapes(shapes=[shape], cursor=QPointF(150, 80), constrain_cursor=True)
 
     assert canvas._prev_point == QPointF(50, 25)
+    assert canvas.shapes[0] is shape
     assert (shape.points[0][0], shape.points[0][1]) == pytest.approx((40, 20))
     assert (shape.points[1][0], shape.points[1][1]) == pytest.approx((60, 30))
 
@@ -457,14 +461,15 @@ def test_drag_shapes_keeps_out_of_bounds_when_enabled(*, canvas: Canvas) -> None
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(40, 20), (60, 30)], dtype=np.float64),
-        closed=True,
     )
+    canvas.load_shapes(shapes=[shape])
     canvas._prev_point = QPointF(50, 25)
     canvas._record_drag_anchor(shapes=[shape], click=canvas._prev_point)
 
     canvas._drag_shapes(shapes=[shape], cursor=QPointF(150, 80), constrain_cursor=True)
 
     assert canvas._prev_point == QPointF(150, 80)
+    shape = canvas.shapes[0]
     assert (shape.points[0][0], shape.points[0][1]) == pytest.approx((140, 75))
     assert (shape.points[1][0], shape.points[1][1]) == pytest.approx((160, 85))
 
@@ -481,69 +486,85 @@ def test_drag_shapes_preserves_fractional_noop_and_round_trip(
             ]
         ),
     )
-    original = shape.points.copy()
+    original = shape.points
+    canvas.load_shapes(shapes=[shape])
     click = QPointF(10.619596811805353, 5.198331959287187)
     canvas._prev_point = QPointF(click)
-    canvas._record_drag_anchor(shapes=[shape], click=click)
+    canvas._record_drag_anchor(shapes=canvas.shapes, click=click)
     cursor = QPointF(48.87823985103782, 6.985739658056511)
 
-    canvas._drag_shapes(shapes=[shape], cursor=cursor, constrain_cursor=True)
-    placed = shape.points
+    canvas._drag_shapes(shapes=canvas.shapes, cursor=cursor, constrain_cursor=True)
+    placed = canvas.shapes[0]
     previous_cursor = QPointF(canvas._prev_point)
-    canvas._drag_shapes(shapes=[shape], cursor=cursor, constrain_cursor=True)
+    canvas._drag_shapes(shapes=canvas.shapes, cursor=cursor, constrain_cursor=True)
 
-    assert shape.points is placed
+    assert canvas.shapes[0] is placed
     assert canvas._prev_point == previous_cursor
-    canvas._drag_shapes(shapes=[shape], cursor=click, constrain_cursor=True)
-    np.testing.assert_array_equal(shape.points, original)
+    canvas._drag_shapes(shapes=canvas.shapes, cursor=click, constrain_cursor=True)
+    np.testing.assert_array_equal(canvas.shapes[0].points, original)
 
 
 @pytest.mark.parametrize("change", ["policy", "image_size"])
 def test_drag_shapes_retries_clamped_request_after_limits_change(
     *, canvas: Canvas, change: str
 ) -> None:
-    shape = Shape(shape_type="rectangle", points=np.array([(20, 20), (40, 40)]))
+    canvas.load_shapes(
+        shapes=[Shape(shape_type="rectangle", points=np.array([(20, 20), (40, 40)]))]
+    )
     canvas._prev_point = QPointF(30, 30)
-    canvas._record_drag_anchor(shapes=[shape], click=canvas._prev_point)
-    canvas._drag_shapes(shapes=[shape], cursor=QPointF(200, 30), constrain_cursor=False)
-    np.testing.assert_array_equal(shape.points, [(80, 20), (100, 40)])
+    canvas._record_drag_anchor(shapes=canvas.shapes, click=canvas._prev_point)
+    canvas._drag_shapes(
+        shapes=canvas.shapes, cursor=QPointF(200, 30), constrain_cursor=False
+    )
+    np.testing.assert_array_equal(canvas.shapes[0].points, [(80, 20), (100, 40)])
 
     if change == "policy":
         canvas.set_allow_out_of_bounds_points(value=True)
     else:
         canvas.pixmap = QtGui.QPixmap(300, 50)
-    canvas._drag_shapes(shapes=[shape], cursor=QPointF(200, 30), constrain_cursor=False)
+    canvas._drag_shapes(
+        shapes=canvas.shapes, cursor=QPointF(200, 30), constrain_cursor=False
+    )
 
-    np.testing.assert_array_equal(shape.points, [(190, 20), (210, 40)])
+    np.testing.assert_array_equal(canvas.shapes[0].points, [(190, 20), (210, 40)])
 
 
 def test_drag_shapes_rebases_after_edit_preview_and_cursor_reset(
     *, canvas: Canvas
 ) -> None:
-    shape = Shape(points=np.array([(20, 20), (40, 20), (30, 30), (20, 40)]))
+    canvas.load_shapes(
+        shapes=[Shape(points=np.array([(20, 20), (40, 20), (30, 30), (20, 40)]))]
+    )
     canvas._prev_point = QPointF(30, 30)
-    canvas._record_drag_anchor(shapes=[shape], click=canvas._prev_point)
-    canvas._drag_shapes(shapes=[shape], cursor=QPointF(40, 30), constrain_cursor=True)
+    canvas._record_drag_anchor(shapes=canvas.shapes, click=canvas._prev_point)
+    canvas._drag_shapes(
+        shapes=canvas.shapes, cursor=QPointF(40, 30), constrain_cursor=True
+    )
 
-    shape.move_vertex(i=2, pos=(46, 36))
-    edited = shape.points
-    canvas._drag_shapes(shapes=[shape], cursor=QPointF(40, 30), constrain_cursor=True)
-    assert shape.points is edited
-    preview = shape.copy()
-    canvas._drag_shapes(shapes=[preview], cursor=QPointF(45, 30), constrain_cursor=True)
-    np.testing.assert_array_equal(
-        shape.points, [(30, 20), (50, 20), (46, 36), (30, 40)]
+    canvas.replace_shapes(
+        shapes=[canvas.shapes[0].with_vertex_moved(i=2, pos=(46, 36))]
+    )
+    edited = canvas.shapes[0]
+    canvas._drag_shapes(
+        shapes=canvas.shapes, cursor=QPointF(40, 30), constrain_cursor=True
+    )
+    assert canvas.shapes[0] is edited
+    canvas.selected_shapes = [edited.duplicate()]
+    canvas._drag_shapes(
+        shapes=canvas.selected_shapes, cursor=QPointF(45, 30), constrain_cursor=True
     )
     np.testing.assert_array_equal(
-        preview.points, [(35, 20), (55, 20), (51, 36), (35, 40)]
+        canvas.shapes[0].points, [(30, 20), (50, 20), (46, 36), (30, 40)]
     )
-    canvas.selected_shapes = [preview]
+    np.testing.assert_array_equal(
+        canvas.selected_shapes[0].points, [(35, 20), (55, 20), (51, 36), (35, 40)]
+    )
     canvas._prev_point = QPointF(60, 60)
 
     canvas._move_by_keyboard(offset=QPointF(0, 5))
 
     np.testing.assert_array_equal(
-        preview.points, [(35, 25), (55, 25), (51, 41), (35, 45)]
+        canvas.selected_shapes[0].points, [(35, 25), (55, 25), (51, 41), (35, 45)]
     )
     assert canvas._prev_point == QPointF(60, 65)
 
@@ -586,14 +607,14 @@ def test_move_by_keyboard_moves_clickless_selection(
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(40, 20), (60, 30)], dtype=np.float64),
-        closed=True,
     )
     canvas.shapes = [shape]
     canvas.selected_shapes = [shape]
 
     canvas._move_by_keyboard(offset=offset)
 
-    np.testing.assert_allclose(shape.points, expected)
+    np.testing.assert_allclose(canvas.shapes[0].points, expected)
+    assert canvas.selected_shapes == [canvas.shapes[0]]
 
 
 def test_move_by_keyboard_clamps_clickless_selection_to_image(
@@ -602,7 +623,6 @@ def test_move_by_keyboard_clamps_clickless_selection_to_image(
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(85, 20), (95, 30)], dtype=np.float64),
-        closed=True,
     )
     canvas.shapes = [shape]
     canvas.selected_shapes = [shape]
@@ -610,14 +630,13 @@ def test_move_by_keyboard_clamps_clickless_selection_to_image(
     for _ in range(3):
         canvas._move_by_keyboard(offset=QPointF(5, 0))
 
-    np.testing.assert_allclose(shape.points, [(90, 20), (100, 30)])
+    np.testing.assert_allclose(canvas.shapes[0].points, [(90, 20), (100, 30)])
 
 
 def test_move_by_keyboard_ignores_stale_mouse_position(*, canvas: Canvas) -> None:
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(40, 20), (60, 30)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_pixmap(pixmap=QtGui.QPixmap(200, 100))
     canvas._prev_point = QPointF(150, 80)
@@ -627,19 +646,17 @@ def test_move_by_keyboard_ignores_stale_mouse_position(*, canvas: Canvas) -> Non
 
     canvas._move_by_keyboard(offset=QPointF(5, 0))
 
-    np.testing.assert_allclose(shape.points, [(45, 20), (65, 30)])
+    np.testing.assert_allclose(canvas.shapes[0].points, [(45, 20), (65, 30)])
 
 
 def test_move_by_keyboard_rebuilds_mismatched_drag_anchor(*, canvas: Canvas) -> None:
     old_shape = Shape(
         shape_type="rectangle",
         points=np.array([(40, 20), (60, 30)], dtype=np.float64),
-        closed=True,
     )
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(90, 20), (100, 30)], dtype=np.float64),
-        closed=True,
     )
     canvas._prev_point = QPointF(50, 25)
     canvas.selected_shapes = [old_shape]
@@ -649,7 +666,7 @@ def test_move_by_keyboard_rebuilds_mismatched_drag_anchor(*, canvas: Canvas) -> 
 
     canvas._move_by_keyboard(offset=QPointF(5, 0))
 
-    np.testing.assert_allclose(shape.points, [(90, 20), (100, 30)])
+    np.testing.assert_allclose(canvas.shapes[0].points, [(90, 20), (100, 30)])
 
 
 @pytest.mark.parametrize(
@@ -710,7 +727,6 @@ def test_drag_shapes_moves_oversized_shape_in_requested_direction(
     shape = Shape(
         shape_type="rectangle",
         points=np.array(points, dtype=np.float64),
-        closed=True,
     )
     canvas.selected_shapes = [shape]
     canvas._prev_point = click
@@ -718,7 +734,7 @@ def test_drag_shapes_moves_oversized_shape_in_requested_direction(
 
     canvas._drag_shapes(shapes=[shape], cursor=click + offset, constrain_cursor=True)
 
-    np.testing.assert_allclose(shape.points, expected)
+    np.testing.assert_allclose(canvas.selected_shapes[0].points, expected)
 
 
 @pytest.mark.parametrize(
@@ -738,9 +754,8 @@ def test_drag_shapes_stops_oversized_shape_at_symmetric_bound(
     shape = Shape(
         shape_type="rectangle",
         points=np.array(points, dtype=np.float64),
-        closed=True,
     )
-    original = shape.points.copy()
+    original = shape.points
     canvas.selected_shapes = [shape]
     canvas._prev_point = QPointF(50, 25)
     canvas._record_drag_anchor(shapes=[shape], click=canvas._prev_point)
@@ -752,7 +767,7 @@ def test_drag_shapes_stops_oversized_shape_at_symmetric_bound(
     )
 
     assert canvas._prev_point == QPointF(50, 25)
-    np.testing.assert_allclose(shape.points, original)
+    np.testing.assert_allclose(canvas.selected_shapes[0].points, original)
 
 
 def test_drag_shapes_preserves_orthogonal_out_of_bounds_position(
@@ -762,7 +777,6 @@ def test_drag_shapes_preserves_orthogonal_out_of_bounds_position(
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(40, 60), (60, 70)], dtype=np.float64),
-        closed=True,
     )
     canvas.selected_shapes = [shape]
     canvas._prev_point = QPointF(50, 65)
@@ -774,7 +788,7 @@ def test_drag_shapes_preserves_orthogonal_out_of_bounds_position(
         constrain_cursor=False,
     )
 
-    np.testing.assert_allclose(shape.points, [(45, 60), (65, 70)])
+    np.testing.assert_allclose(canvas.selected_shapes[0].points, [(45, 60), (65, 70)])
 
 
 def test_should_draw_crosshair_off_image_when_out_of_bounds_allowed(
@@ -788,23 +802,21 @@ def test_should_draw_crosshair_off_image_when_out_of_bounds_allowed(
     assert canvas._should_draw_crosshair(cursor=QPointF(_WIDTH + 20, _HEIGHT + 20))
 
 
-def test_set_shape_visible_toggles_visibility(*, canvas: Canvas) -> None:
-    # Visibility is canvas state keyed by object identity.
+def test_set_hidden_shape_ids_toggles_visibility(*, canvas: Canvas) -> None:
     shape = Shape(
         label="a",
         shape_type="rectangle",
         points=np.array([(0, 0), (10, 10)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
 
-    assert canvas.shapes[0].visible is True
+    assert canvas._is_visible(shape=canvas.shapes[0]) is True
 
-    canvas.set_shape_visible(shape=canvas.shapes[0], value=False)
-    assert canvas.shapes[0].visible is False
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({shape.id}))
+    assert canvas._is_visible(shape=canvas.shapes[0]) is False
 
-    canvas.set_shape_visible(shape=canvas.shapes[0], value=True)
-    assert canvas.shapes[0].visible is True
+    canvas.set_hidden_shape_ids(shape_ids=frozenset())
+    assert canvas._is_visible(shape=canvas.shapes[0]) is True
 
 
 def test_shape_visibility_survives_a_reload_of_its_copy(*, canvas: Canvas) -> None:
@@ -812,14 +824,13 @@ def test_shape_visibility_survives_a_reload_of_its_copy(*, canvas: Canvas) -> No
         label="a",
         shape_type="rectangle",
         points=np.array([(0, 0), (10, 10)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
 
-    canvas.set_shape_visible(shape=canvas.shapes[0], value=False)
-    canvas.load_shapes(shapes=[shape.copy()])
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({canvas.shapes[0].id}))
+    canvas.load_shapes(shapes=[dataclasses.replace(shape)])
 
-    assert canvas.shapes[0].visible is False
+    assert canvas._is_visible(shape=canvas.shapes[0]) is False
 
 
 def _make_rectangle(*, label: str | None) -> Shape:
@@ -827,7 +838,6 @@ def _make_rectangle(*, label: str | None) -> Shape:
         label=label,
         shape_type="rectangle",
         points=np.array([(0, 0), (10, 10)], dtype=np.float64),
-        closed=True,
     )
 
 
@@ -872,7 +882,6 @@ def test_existing_shape_suppression_is_disabled_by_default(
     inferred = Shape(
         shape_type="rectangle",
         points=np.array([(20, 20), (30, 30)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[existing])
 
@@ -995,8 +1004,8 @@ def _assert_no_hover(*, canvas: Canvas) -> None:
 def test_movable_selected_shapes_skip_hidden(*, canvas: Canvas) -> None:
     shown = _make_rectangle(label="shown")
     hidden = _make_rectangle(label="hidden")
-    hidden.visible = False
     canvas.load_shapes(shapes=[shown, hidden])
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({hidden.id}))
     canvas.selected_shapes = [shown, hidden]
 
     assert canvas._movable_selected_shapes() == [shown]
@@ -1005,8 +1014,8 @@ def test_movable_selected_shapes_skip_hidden(*, canvas: Canvas) -> None:
 def test_delete_selected_keeps_hidden_shape(*, canvas: Canvas) -> None:
     shown = _make_rectangle(label="shown")
     hidden = _make_rectangle(label="hidden")
-    hidden.visible = False
     canvas.load_shapes(shapes=[shown, hidden])
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({hidden.id}))
     canvas.selected_shapes = [shown, hidden]
 
     canvas.delete_selected()
@@ -1031,7 +1040,7 @@ def test_hiding_a_shape_forgets_its_hover(*, canvas: Canvas) -> None:
     canvas.load_shapes(shapes=[shape])
     _hover_first_vertex(canvas=canvas, shape=shape)
 
-    canvas.set_shape_visible(shape=shape, value=False)
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({shape.id}))
 
     _assert_no_hover(canvas=canvas)
 
@@ -1068,9 +1077,9 @@ def ai_existing_shape_highlight_harness(
         label="existing",
         shape_type="rectangle",
         points=np.array([[20, 10], [60, 40]], dtype=np.float64),
-        visible=False,
     )
     canvas.load_shapes(shapes=[existing])
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({existing.id}))
     canvas.set_ai_existing_shape_suppression(enabled=True)
     canvas.create_mode = "ai_segment"
     canvas.set_editing(value=False)
@@ -1200,7 +1209,6 @@ def test_finalize_paints_new_shape_before_notifying(
     inferred = Shape(
         shape_type="polygon",
         points=np.array([(1, 1), (9, 1), (9, 9)], dtype=np.float64),
-        closed=True,
     )
     monkeypatch.setattr(
         canvas,
@@ -1223,9 +1231,9 @@ def test_finalize_paints_new_shape_before_notifying(
     monkeypatch.setattr(canvas, "_render_canvas", record_then_render)
     counts_when_notified: list[int] = []
 
-    def label(_shapes: list[Shape]) -> bool:
+    def label(shapes: list[Shape]) -> list[Shape]:
         counts_when_notified.extend(painted_shape_counts)
-        return True
+        return shapes
 
     canvas.label_new_shapes = label
 
@@ -1566,7 +1574,6 @@ def test_ai_segment_fills_the_guess_and_edges_the_result(
         return Shape(
             shape_type="polygon",
             points=np.array([(x, 10), (x + 20, 10), (x + 20, 30)], dtype=np.float64),
-            closed=True,
         )
 
     # The clicks' result on the left, the cursor's guess on the right.
@@ -1877,8 +1884,7 @@ def test_extend_after_mode_switch_finalizes_at_last_cursor(
     assert canvas.shapes[0].points[0][1] == pytest.approx(10)
     assert canvas.shapes[0].points[1][0] == pytest.approx(50)
     assert canvas.shapes[0].points[1][1] == pytest.approx(30)
-    # Every point carries a label, as it does for a polygon.
-    assert canvas.shapes[0].point_labels.tolist() == [1, 1]
+    assert canvas.shapes[0].points.shape == (2, 2)
 
 
 @pytest.mark.parametrize("to_mode", ["polygon", "linestrip", "oriented_rectangle"])
@@ -2193,9 +2199,8 @@ def test_cancelled_label_after_a_key_closes_a_held_stroke_prompts_once(
     canvas.set_editing(value=False, create_mode="polygon")
     label_prompts: list[None] = []
 
-    def cancel_label(_shapes: list[Shape]) -> bool:
+    def cancel_label(_shapes: list[Shape]) -> None:
         label_prompts.append(None)
-        return False
 
     canvas.label_new_shapes = cancel_label
     qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(20, 20))
@@ -2312,7 +2317,9 @@ def test_polygon_drag_shows_origin_close_target_and_release_closes(
     assert canvas._current is None
     assert len(canvas.shapes) == 1
     assert canvas.shapes[0].shape_type == "polygon"
-    assert canvas.shapes[0].closed
+    np.testing.assert_array_equal(
+        canvas.shapes[0].points, [[20, 20], [60, 20], [60, 40]]
+    )
     assert new_shape_emissions == [None]
 
 
@@ -2344,9 +2351,8 @@ def test_cancelled_polygon_label_does_not_finalize_again_on_click_release(
     )
     label_prompts: list[None] = []
 
-    def cancel_label(_shapes: list[Shape]) -> bool:
+    def cancel_label(_shapes: list[Shape]) -> None:
         label_prompts.append(None)
-        return False
 
     canvas.label_new_shapes = cancel_label
     qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(20, 20))
@@ -2415,7 +2421,6 @@ def test_extend_polygon_on_first_vertex_closes_it(*, canvas: Canvas) -> None:
 
     assert canvas._current is None
     assert len(canvas.shapes) == 1
-    assert canvas.shapes[0].closed
     np.testing.assert_array_equal(
         canvas.shapes[0].points, [[10, 10], [50, 30], [30, 60]]
     )
@@ -2443,7 +2448,6 @@ def test_undo_last_line_then_click_without_moving_recloses_polygon(
         Shape(
             shape_type="polygon",
             points=np.array([[10, 10], [50, 30], [30, 60]], dtype=np.float64),
-            closed=True,
         )
     )
 
@@ -2709,7 +2713,7 @@ def test_close_and_open_toggle_closed_and_preserve_other_fields() -> None:
         assert toggled.shape_type == draft.shape_type
 
 
-def test_draft_to_shape_carries_points_labels_and_closed() -> None:
+def test_draft_to_shape_carries_shape_type_and_points() -> None:
     draft = _DraftShape(
         shape_type="polygon",
         points=(QPointF(0, 0), QPointF(10, 0), QPointF(10, 10)),
@@ -2720,57 +2724,73 @@ def test_draft_to_shape_carries_points_labels_and_closed() -> None:
     shape = _draft_to_shape(draft=draft)
 
     assert shape.shape_type == "polygon"
-    assert shape.closed is True
     np.testing.assert_array_equal(
         shape.points, np.array([[0, 0], [10, 0], [10, 10]], dtype=np.float64)
     )
-    np.testing.assert_array_equal(
-        shape.point_labels, np.array([1, 0, 1], dtype=np.int_)
+
+
+@pytest.mark.parametrize("closed", [True, False])
+def test_draft_outline_carries_labels_and_closed(*, closed: bool) -> None:
+    draft = _DraftShape(
+        shape_type="points",
+        points=(QPointF(0, 0), QPointF(10, 0), QPointF(10, 10)),
+        point_labels=(1, 0, 1),
+        closed=closed,
+    )
+    context = ShapeRenderContext(
+        scale=1.0,
+        palette=Palette.from_rgb(rgb=(255, 0, 0)),
+        point_size=8,
+        point_type="round",
+        selected=False,
+        fill=False,
+        highlight=None,
+        rotation_highlight=None,
     )
 
+    outlined = _with_draft_outline(context=context, draft=draft)
 
-def test_shape_to_draft_carries_points_labels_and_closed() -> None:
+    assert outlined.closed is closed
+    assert outlined.point_labels == (1, 0, 1)
+    assert dataclasses.replace(outlined, closed=True, point_labels=None) == context
+
+
+def test_open_draft_of_carries_points_and_reopens() -> None:
     shape = Shape(
         shape_type="polygon",
         points=np.array([[0, 0], [10, 0], [10, 10]], dtype=np.float64),
-        point_labels=np.array([1, 0, 1], dtype=np.int_),
-        closed=True,
     )
 
-    draft = _shape_to_draft(shape=shape)
+    draft = _open_draft_of(shape=shape)
 
     assert draft.shape_type == "polygon"
-    assert draft.closed is True
+    assert draft.closed is False
     assert draft.points == (QPointF(0, 0), QPointF(10, 0), QPointF(10, 10))
-    assert draft.point_labels == (1, 0, 1)
+    assert draft.point_labels == (1, 1, 1)
 
 
-def test_draft_and_shape_round_trip_preserves_values() -> None:
+def test_open_draft_and_shape_round_trip_preserves_values() -> None:
     draft = _DraftShape(
         shape_type="points",
         points=(QPointF(1, 2), QPointF(3, 4)),
-        point_labels=(1, 0),
+        point_labels=(1, 1),
         closed=False,
     )
 
-    assert _shape_to_draft(shape=_draft_to_shape(draft=draft)) == draft
+    assert _open_draft_of(shape=_draft_to_shape(draft=draft)) == draft
 
 
-def test_converters_preserve_mismatched_points_and_labels_lengths() -> None:
-    # A finalized rectangle/circle/line carries 2 points but a single point_label;
-    # undo_last_line round-trips exactly such a Shape back through _shape_to_draft,
-    # so the converters must not zip or pad the two to equal length.
+def test_open_draft_of_labels_every_point_of_a_finished_shape() -> None:
     draft = _DraftShape(
         shape_type="rectangle",
         points=(QPointF(0, 0), QPointF(10, 10)),
         point_labels=(1,),
     )
 
-    shape = _draft_to_shape(draft=draft)
+    reopened = _open_draft_of(shape=_draft_to_shape(draft=draft))
 
-    assert len(shape.points) == 2
-    assert len(shape.point_labels) == 1
-    assert _shape_to_draft(shape=shape) == draft
+    assert reopened.points == draft.points
+    assert reopened.point_labels == (1, 1)
 
 
 _IMAGE_SIZE: Final[QSize] = QSize(100, 50)
@@ -3017,7 +3037,6 @@ def _make_polygon() -> Shape:
     return Shape(
         shape_type="polygon",
         points=np.array([(10, 10), (40, 10), (40, 40), (10, 40)], dtype=np.float64),
-        closed=True,
     )
 
 
@@ -3034,7 +3053,7 @@ def test_add_point_to_edge_repaints(
     n_before = len(shape.points)
     canvas.add_point_to_edge()
 
-    assert len(shape.points) == n_before + 1
+    assert len(canvas.shapes[0].points) == n_before + 1
     update.assert_called_once()  # repaint now, not only on the next mouse move (#890)
 
 
@@ -3050,7 +3069,7 @@ def test_remove_selected_point_repaints(
     n_before = len(shape.points)
     canvas.remove_selected_point()
 
-    assert len(shape.points) == n_before - 1
+    assert len(canvas.shapes[0].points) == n_before - 1
     update.assert_called_once()  # repaint now, not only on the next mouse move (#890)
 
 
@@ -3083,7 +3102,7 @@ def test_remove_selected_point_deselects_vertex(*, canvas: Canvas) -> None:
 
     canvas.remove_selected_point()
 
-    assert len(shape.points) == 3  # the point was removed
+    assert len(canvas.shapes[0].points) == 3  # the point was removed
     # Vertex is no longer selected, so the next move won't drag the neighbor (#968).
     assert not canvas._is_vertex_selected()
 
@@ -3106,11 +3125,11 @@ def test_load_shapes_forgets_the_last_hovered_shape(*, canvas: Canvas) -> None:
     canvas.load_shapes(shapes=[shape])
     canvas._last_hover = _Hover(shape=shape, vertex=1)
 
-    canvas.load_shapes(shapes=[shape.copy()])
+    canvas.load_shapes(shapes=[dataclasses.replace(shape)])
 
     # Undo reloads copies; the old object must not stay an edit target.
     assert not canvas.remove_selected_point()
-    assert len(shape.points) == 4
+    assert len(canvas.shapes[0].points) == 4
 
 
 def _drag(
@@ -3265,7 +3284,6 @@ def test_ai_preview_follows_input_without_inference_during_paint(
             Shape(
                 shape_type="polygon",
                 points=np.array([[10, 10], [30, 10], [30, 30]]),
-                closed=True,
             )
         ],
         matching_existing_shapes=[],
@@ -3395,7 +3413,6 @@ def test_ai_preview_clears_when_replacement_is_unavailable(
             Shape(
                 shape_type="polygon",
                 points=np.array([[10, 10], [30, 10], [30, 30]]),
-                closed=True,
             )
         ],
         matching_existing_shapes=[],
@@ -3597,7 +3614,6 @@ def test_double_click_vertex_selects_its_shape_not_the_enclosing_one(
     outer = Shape(
         shape_type="rectangle",
         points=np.array([(0, 0), (50, 50)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[inner, outer])
 
@@ -3905,8 +3921,10 @@ def test_dragging_point_inside_box_commits_move(*, editing_canvas: Canvas) -> No
         )
     )
 
-    np.testing.assert_array_equal(point.points, [[90, 40]])
-    assert edits == [[box, point]]
+    np.testing.assert_array_equal(
+        _latest(canvas=canvas, shape=point).points, [[90, 40]]
+    )
+    assert edits == [[box, _latest(canvas=canvas, shape=point)]]
 
 
 @pytest.mark.parametrize(
@@ -4019,7 +4037,9 @@ def test_dragging_near_a_rectangle_derived_corner_resizes_it(
 
     _hover_and_drag(canvas=editing_canvas, start=QPointF(*start), end=QPointF(*end))
 
-    np.testing.assert_array_equal(rectangle.points, expected)
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rectangle).points, expected
+    )
 
 
 @pytest.mark.parametrize(
@@ -4077,7 +4097,9 @@ def test_dragging_inside_a_derived_corner_painted_marker_resizes_it(
         approach=[QPointF(*position) for position in approach],
     )
 
-    np.testing.assert_array_equal(rectangle.points, expected)
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rectangle).points, expected
+    )
 
 
 def test_hovering_a_derived_corner_keeps_another_rectangle_saved_corner_drag(
@@ -4099,8 +4121,12 @@ def test_hovering_a_derived_corner_keeps_another_rectangle_saved_corner_drag(
         approach=[QPointF(64, 20)],
     )
 
-    np.testing.assert_array_equal(back.points, [(20, 20), (60, 39)])
-    np.testing.assert_array_equal(front.points, [(76, 26), (105, 72)])
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=back).points, [(20, 20), (60, 39)]
+    )
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=front).points, [(76, 26), (105, 72)]
+    )
 
 
 def test_deleting_a_rectangle_ranked_by_a_derived_corner_hover_forgets_it(
@@ -4128,8 +4154,11 @@ def test_deleting_a_rectangle_ranked_by_a_derived_corner_hover_forgets_it(
 
     _hover_and_drag(canvas=editing_canvas, start=QPointF(33, 8), end=QPointF(25, 4))
 
-    np.testing.assert_array_equal(dot.points, [(25, 4)])
-    np.testing.assert_array_equal(front.points, [(30, 5), (70, 40)])
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=dot).points, [(25, 4)]
+    )
+    assert [s.id for s in editing_canvas.shapes] == [back.id, dot.id]
+    assert editing_canvas.shapes[0] is back
 
 
 @pytest.mark.parametrize(
@@ -4159,9 +4188,12 @@ def test_drag_on_front_highlight_leaves_rear_rectangle_in_place(
         end=QPointF(*end),
     )
 
-    np.testing.assert_array_equal(rear.points, rear_points)
     np.testing.assert_array_equal(
-        front.points, [(front_points[0][0], end[1]), (end[0], front_points[1][1])]
+        _latest(canvas=editing_canvas, shape=rear).points, rear_points
+    )
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=front).points,
+        [(front_points[0][0], end[1]), (end[0], front_points[1][1])],
     )
 
 
@@ -4202,8 +4234,12 @@ def test_drag_on_rear_corner_beside_front_corner_reach_resizes_rear(
         end=QPointF(90, 10),
     )
 
-    np.testing.assert_array_equal(front.points, front_points)
-    np.testing.assert_array_equal(rear.points, [(20, 10), (90, 40)])
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=front).points, front_points
+    )
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rear).points, [(20, 10), (90, 40)]
+    )
 
 
 @pytest.mark.parametrize(
@@ -4250,9 +4286,13 @@ def test_drag_on_front_paint_keeps_rear_rectangle_size(
         end=QPointF(*end),
     )
 
-    np.testing.assert_array_equal(np.diff(rear.points, axis=0), [(60, 25)])
+    np.testing.assert_array_equal(
+        np.diff(_latest(canvas=editing_canvas, shape=rear).points, axis=0), [(60, 25)]
+    )
     if front.locked:
-        np.testing.assert_array_equal(front.points, front_points)
+        np.testing.assert_array_equal(
+            _latest(canvas=editing_canvas, shape=front).points, front_points
+        )
 
 
 def test_dragging_a_small_rectangle_body_when_zoomed_in_moves_it(
@@ -4266,7 +4306,9 @@ def test_dragging_a_small_rectangle_body_when_zoomed_in_moves_it(
 
     _hover_and_drag(canvas=editing_canvas, start=QPointF(26, 26), end=QPointF(30, 28))
 
-    np.testing.assert_array_equal(rectangle.points, [(24, 22), (36, 34)])
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rectangle).points, [(24, 22), (36, 34)]
+    )
 
 
 @pytest.mark.parametrize(
@@ -4290,7 +4332,9 @@ def test_dragging_a_small_rectangle_beside_a_corner_moves_it(
         end=QPointF(start[0] + 8, start[1] + 8),
     )
 
-    np.testing.assert_array_equal(rectangle.points, [(28, 28), (48, 48)])
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rectangle).points, [(28, 28), (48, 48)]
+    )
 
 
 def test_dragging_just_outside_a_small_rectangle_saved_corner_resizes_it(
@@ -4303,7 +4347,9 @@ def test_dragging_just_outside_a_small_rectangle_saved_corner_resizes_it(
 
     _hover_and_drag(canvas=editing_canvas, start=QPointF(13, 13), end=QPointF(10, 10))
 
-    np.testing.assert_array_equal(rectangle.points, [(10, 10), (40, 40)])
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rectangle).points, [(10, 10), (40, 40)]
+    )
 
 
 @pytest.mark.parametrize(
@@ -4327,7 +4373,9 @@ def test_dragging_an_end_of_a_flat_rectangle_keeps_its_diagonal(
 
     _hover_and_drag(canvas=editing_canvas, start=QPointF(*start), end=QPointF(*end))
 
-    np.testing.assert_array_equal(rectangle.points, expected)
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rectangle).points, expected
+    )
 
 
 @pytest.mark.parametrize(
@@ -4350,8 +4398,12 @@ def test_dragging_a_point_dot_beside_a_rectangle_derived_corner_moves_the_point(
         approach=[QPointF(*p) for p in approach],
     )
 
-    np.testing.assert_array_equal(point.points, [(70, 10)])
-    np.testing.assert_array_equal(rectangle.points, [(20, 20), (60, 40)])
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=point).points, [(70, 10)]
+    )
+    np.testing.assert_array_equal(
+        _latest(canvas=editing_canvas, shape=rectangle).points, [(20, 20), (60, 40)]
+    )
 
 
 def _start_ai_box_finalize(*, canvas: Canvas) -> _DraftShape:
@@ -4967,7 +5019,6 @@ def test_ai_segment_hint_shows_while_a_suggestion_waits(*, canvas: Canvas) -> No
         Shape(
             shape_type="polygon",
             points=np.array([[10, 10], [30, 10], [30, 30]], dtype=np.float64),
-            closed=True,
         )
     ]
     assert _hint_texts(canvas=canvas) == [
@@ -5029,7 +5080,6 @@ def test_ai_hint_stays_in_the_visible_part_of_a_zoomed_canvas(
         Shape(
             shape_type="polygon",
             points=np.array([[2, 2], [10, 2], [10, 18]], dtype=np.float64),
-            closed=True,
         )
     ]
 
@@ -5121,7 +5171,6 @@ def test_ai_prompt_hint_yields_to_a_waiting_suggestion(
         Shape(
             shape_type="polygon",
             points=np.array([[10, 10], [30, 10], [30, 30]], dtype=np.float64),
-            closed=True,
         )
     ]
 
@@ -5222,10 +5271,12 @@ def test_mask_render_cache_survives_undo_reload_and_clears_on_reset(
     paint()
     assert contours.call_count == 1
     assert shape.mask is not None
-    shape.mask[0, 0] = False
+    mask = shape.mask.copy()
+    mask[0, 0] = False
+    canvas.replace_shapes(shapes=[dataclasses.replace(shape, mask=mask)])
     paint()
     assert contours.call_count == 2
-    canvas.load_shapes(shapes=[s.copy() for s in canvas.shapes])
+    canvas.load_shapes(shapes=[dataclasses.replace(s) for s in canvas.shapes])
     paint()
     assert contours.call_count == 2
     canvas.reset_state()
@@ -5295,7 +5346,6 @@ def _load_owned_shapes(
             label=str(owner),
             shape_type=shape_type,
             points=np.array(points, dtype=np.float64),
-            closed=True,
             locked=owner in locked,
         )
         for owner, (shape_type, points) in enumerate(shapes)
@@ -5460,7 +5510,7 @@ def test_hovered_vertex_paints_over_the_vertex_beside_it(
     _hover_widget_point(canvas=canvas, at=(40, 40))
     pointer = QtCore.QPoint(46, 40)
     with_neighbor = canvas.grab().toImage().pixelColor(pointer)
-    shape.points[1, 0] = 58
+    canvas.replace_shapes(shapes=[shape.with_vertex_moved(i=1, pos=(58, 40))])
     without_neighbor = canvas.grab().toImage().pixelColor(pointer)
 
     assert canvas._hover.vertex == 0
@@ -5582,7 +5632,7 @@ def _press_and_drag_along(
     moved = [
         owner
         for owner, (points, shape) in enumerate(zip(before, loaded, strict=True))
-        if not np.array_equal(points, shape.points)
+        if not np.array_equal(points, _latest(canvas=canvas, shape=shape).points)
     ]
     return (drawn_before, drawn, held), target, moved, end
 
@@ -5811,7 +5861,8 @@ def test_press_grabs_the_marker_drawn_on_top_under_the_pointer(
     assert moved == [owner]
     if kind == "vertex":
         assert index is not None
-        assert tuple(loaded[owner].vertices()[index]) == (end.x(), end.y())
+        latest = _latest(canvas=canvas, shape=loaded[owner])
+        assert tuple(latest.vertices()[index]) == (end.x(), end.y())
 
 
 @pytest.mark.parametrize(
@@ -5880,8 +5931,8 @@ def test_press_skips_a_marker_too_small_to_draw(
     )
 
     assert drawn is None
-    assert point.points.tolist() == [[80.5, 80]]
-    assert box.points.tolist() == [[80, 92], [140, 45]]
+    assert _latest(canvas=canvas, shape=point).points.tolist() == [[80.5, 80]]
+    assert _latest(canvas=canvas, shape=box).points.tolist() == [[80, 92], [140, 45]]
 
 
 @pytest.mark.parametrize(
@@ -5910,9 +5961,8 @@ def test_flattened_oriented_rectangle_reopens_from_its_left_end(
 
     _drag(qtbot=qtbot, canvas=canvas, start=QtCore.QPoint(left, 80), end=end)
 
-    sides = np.stack(
-        [shape.points[1] - shape.points[0], shape.points[3] - shape.points[0]]
-    )
+    points = _latest(canvas=canvas, shape=shape).points
+    sides = np.stack([points[1] - points[0], points[3] - points[0]])
     assert target == (0, "vertex", 0)
     assert abs(np.linalg.det(sides)) == pytest.approx(area)
 
@@ -5942,9 +5992,13 @@ def test_coincident_points_move_only_the_one_drawn_on_top(
     for dx, dy in itertools.product(range(-5, 6), repeat=2):
         if dx * dx + dy * dy > 25:
             continue
-        selected.points[:] = center
-        hidden.points[:] = center
-        canvas.selected_shapes = [selected]
+        canvas.replace_shapes(
+            shapes=[
+                dataclasses.replace(shape, points=[center])
+                for shape in (selected, hidden)
+            ]
+        )
+        canvas.selected_shapes = [_latest(canvas=canvas, shape=selected)]
         _hover_widget_point(canvas=canvas, at=(15, 15))
         pointer = QtCore.QPoint(center[0] + dx, center[1] + dy)
         _hover_widget_point(canvas=canvas, at=(pointer.x(), pointer.y()))
@@ -5958,7 +6012,7 @@ def test_coincident_points_move_only_the_one_drawn_on_top(
         moved = tuple(
             owner
             for owner, shape in enumerate((selected, hidden))
-            if not np.array_equal(shape.points[0], center)
+            if not np.array_equal(_latest(canvas=canvas, shape=shape).points[0], center)
         )
         outcomes.add((target, moved))
 
@@ -6175,9 +6229,13 @@ def test_drag_resizes_the_corner_an_overlapping_rotation_handle_leaves_unpainted
 
     _drag_from(canvas=canvas, start=start, end=end)
 
-    np.testing.assert_array_equal(shape.points[opposite], anchor)
+    np.testing.assert_array_equal(
+        _latest(canvas=canvas, shape=shape).points[opposite], anchor
+    )
     image_end = canvas.transform_widget_point_to_image(point=end)
-    assert tuple(shape.points[corner]) == pytest.approx((image_end.x(), image_end.y()))
+    assert tuple(_latest(canvas=canvas, shape=shape).points[corner]) == pytest.approx(
+        (image_end.x(), image_end.y())
+    )
 
 
 def test_drag_grabs_the_vertex_whose_fill_covers_its_neighbors_outline(
@@ -6190,7 +6248,6 @@ def test_drag_grabs_the_vertex_whose_fill_covers_its_neighbors_outline(
     shape = Shape(
         shape_type="polygon",
         points=np.array([(80, 80), (85, 80), (140, 160), (30, 160)], dtype=float),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
     canvas.selected_shapes = [shape]
@@ -6203,7 +6260,8 @@ def test_drag_grabs_the_vertex_whose_fill_covers_its_neighbors_outline(
     _drag_from(canvas=canvas, start=start, end=end)
 
     np.testing.assert_array_equal(
-        shape.points, [(67, 62), (85, 80), (140, 160), (30, 160)]
+        _latest(canvas=canvas, shape=shape).points,
+        [(67, 62), (85, 80), (140, 160), (30, 160)],
     )
 
 
@@ -6249,7 +6307,7 @@ def test_press_grabs_the_marker_drawn_in_the_device_pixel_under_the_pointer(
     moved = [
         owner
         for owner, (points, shape) in enumerate(zip(before, loaded, strict=True))
-        if not np.array_equal(points, shape.points)
+        if not np.array_equal(points, _latest(canvas=canvas, shape=shape).points)
     ]
     assert drawn is not None
     assert moved == [drawn]
@@ -6290,7 +6348,7 @@ def test_press_on_a_locked_marker_over_a_selected_body_moves_nothing(
     moved = [
         owner
         for owner, (points, shape) in enumerate(zip(before, loaded, strict=True))
-        if not np.array_equal(points, shape.points)
+        if not np.array_equal(points, _latest(canvas=canvas, shape=shape).points)
     ]
     assert drawn == 0
     assert moved == []
@@ -6315,4 +6373,9 @@ def test_press_grabs_the_nearest_of_overlapping_vertices_in_one_shape(
         end=QtCore.QPoint(80, 92),
     )
 
-    assert shape.points.tolist() == [[80, 92], [83, 80], [140, 160], [30, 160]]
+    assert _latest(canvas=canvas, shape=shape).points.tolist() == [
+        [80, 92],
+        [83, 80],
+        [140, 160],
+        [30, 160],
+    ]

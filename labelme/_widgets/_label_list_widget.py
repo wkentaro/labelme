@@ -15,8 +15,10 @@ from PySide6.QtWidgets import QStyle
 
 from .. import _utils
 from .._core._shape import Shape
+from .._core._shape import ShapeId
 
 LABEL_COLOR_ROLE: Final = Qt.ItemDataRole.UserRole.value + 1
+_LOCKED_ROLE: Final = Qt.ItemDataRole.UserRole.value + 2
 
 
 def format_shape_label(*, shape: Shape) -> str:
@@ -41,8 +43,7 @@ def _lock_icon() -> QtGui.QIcon:
 
 def _is_locked_row(*, index: QtCore.QModelIndex | QtCore.QPersistentModelIndex) -> bool:
     # The delegate also serves the unique label list, whose rows hold no Shape.
-    shape = index.data(Qt.ItemDataRole.UserRole)
-    return isinstance(shape, Shape) and shape.locked
+    return index.data(_LOCKED_ROLE) is True
 
 
 class ColorSwatchDelegate(QtWidgets.QStyledItemDelegate):
@@ -158,28 +159,37 @@ class ColorSwatchDelegate(QtWidgets.QStyledItemDelegate):
 
 
 class LabelListWidgetItem(QtGui.QStandardItem):
-    def __init__(self, *, text: str | None = None, shape: Shape | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        text: str | None = None,
+        shape: Shape | None = None,
+        visible: bool = True,
+    ) -> None:
         super().__init__()
         self.setText(text or "")
-        self.set_shape(shape=shape)
+        if shape is not None:
+            self.setData(shape.id, Qt.ItemDataRole.UserRole)
+            self.setData(shape.locked, _LOCKED_ROLE)
 
         self.setCheckable(True)
         self.setCheckState(
-            Qt.CheckState.Checked
-            if shape is None or shape.visible
-            else Qt.CheckState.Unchecked
+            Qt.CheckState.Checked if visible else Qt.CheckState.Unchecked
         )
         self.setEditable(False)
         # Shapes can only be reordered, so show insertion lines, not row targets.
         self.setDropEnabled(False)
 
     def clone(self) -> LabelListWidgetItem:
-        item = LabelListWidgetItem(text=self.text(), shape=self.shape())
-        item.setData(self.data(LABEL_COLOR_ROLE), LABEL_COLOR_ROLE)
+        item = LabelListWidgetItem(text=self.text())
+        for role in (
+            Qt.ItemDataRole.UserRole,
+            Qt.ItemDataRole.CheckStateRole,
+            LABEL_COLOR_ROLE,
+            _LOCKED_ROLE,
+        ):
+            item.setData(self.data(role), role)
         return item
-
-    def set_shape(self, *, shape: Shape | None) -> None:
-        self.setData(shape, Qt.ItemDataRole.UserRole)
 
     def set_label(self, *, text: str, color: tuple[int, int, int]) -> None:
         self.setText(text)
@@ -190,7 +200,7 @@ class LabelListWidgetItem(QtGui.QStandardItem):
         )
         self.setData(QtGui.QColor(*color), LABEL_COLOR_ROLE)
 
-    def shape(self) -> Shape | None:
+    def shape_id(self) -> ShapeId | None:
         return self.data(Qt.ItemDataRole.UserRole)
 
     def __hash__(self) -> int:
@@ -386,13 +396,13 @@ class LabelListWidget(QtWidgets.QListView):
             index, QtCore.QItemSelectionModel.SelectionFlag.Select
         )
 
-    def find_item_by_shape(self, *, shape: Shape) -> LabelListWidgetItem:
+    def find_item(self, *, shape_id: ShapeId) -> LabelListWidgetItem:
         for row in range(self._model.rowCount()):
             item = self._model.item(row, 0)
             item = cast(LabelListWidgetItem, item)
-            if item.shape() == shape:
+            if item.shape_id() == shape_id:
                 return item
-        raise ValueError(f"cannot find shape: {shape}")
+        raise ValueError(f"cannot find shape: {shape_id}")
 
     def clear(self) -> None:
         self._model.clear()

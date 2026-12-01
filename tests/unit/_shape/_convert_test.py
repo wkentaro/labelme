@@ -29,7 +29,6 @@ def test_rectangle_to_polygon_lists_corners_clockwise() -> None:
 
     assert polygon.shape_type == "polygon"
     assert polygon.points.tolist() == [[1, 2], [5, 2], [5, 8], [1, 8]]
-    assert polygon.point_labels.tolist() == [1, 1, 1, 1]
 
 
 def test_polygon_to_rectangle_keeps_bounding_box() -> None:
@@ -39,7 +38,6 @@ def test_polygon_to_rectangle_keeps_bounding_box() -> None:
 
     assert rect.shape_type == "rectangle"
     assert rect.points.tolist() == [[0, 0], [6, 9]]
-    assert rect.point_labels.tolist() == [1, 1]
 
 
 @pytest.mark.parametrize(
@@ -51,14 +49,12 @@ def test_polygon_linestrip_keeps_vertices(
     shape = Shape(
         shape_type=source,
         points=np.array([[0, 0], [4, 0], [4, 4]]),
-        point_labels=np.array([1, 0, 1]),
     )
 
     (converted,) = convert_shape(shape=shape, target=target)
 
     assert converted.shape_type == target
     assert converted.points.tolist() == [[0, 0], [4, 0], [4, 4]]
-    assert converted.point_labels.tolist() == [1, 0, 1]
 
 
 @pytest.mark.parametrize(
@@ -151,7 +147,7 @@ def test_convert_keeps_identity_and_leaves_source_alone() -> None:
     assert (polygon.label, polygon.group_id, polygon.description) == ("cat", 3, "left")
     assert polygon.flags == {"occluded": True}
     assert polygon.other_data == {"score": 0.9}
-    assert polygon.flags is not rect.flags
+    assert rect.flags == {"occluded": True}
     assert polygon.id == rect.id
     assert rect.shape_type == "rectangle"
     assert rect.points.tolist() == [[0, 0], [2, 2]]
@@ -287,7 +283,6 @@ def test_circle_to_polygon_needs_detail() -> None:
     (polygon,) = convert_shape(shape=circle, target="polygon", detail=60)
 
     assert polygon.shape_type == "polygon"
-    assert polygon.point_labels.tolist() == [1] * len(polygon.points)
 
 
 def test_circle_polygon_stays_inside_the_given_image() -> None:
@@ -483,19 +478,18 @@ def test_polygon_mask_matches_image_rasterization_past_the_border() -> None:
     assert inside.sum() == np.asarray(image).sum()
 
 
-def test_converted_polygons_are_closed_and_inside_the_image() -> None:
+def test_mask_converted_polygons_are_polygons_inside_the_image() -> None:
     mask = Shape(
         shape_type="mask",
         points=np.array([[-0.25, 0.0], [8.75, 9.0]]),
         mask=np.ones((10, 10), dtype=bool),
-        closed=False,
     )
 
     (polygon,) = convert_shape(
         shape=mask, target="polygon", image_size=(10, 10), detail=100
     )
 
-    assert polygon.closed
+    assert polygon.shape_type == "polygon"
     assert polygon.points.min() >= 0
 
 

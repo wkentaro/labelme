@@ -42,21 +42,21 @@ def test_toggle_all_shapes(
 
     assert len(canvas.shapes) == 5
     for shape in canvas.shapes:
-        assert shape.visible
+        assert canvas._is_visible(shape=shape)
 
     annotated_win.toggle_shape_visibility(value=False)
 
     for item in label_list:
         assert item.checkState() == Qt.CheckState.Unchecked
     for shape in canvas.shapes:
-        assert not shape.visible
+        assert not canvas._is_visible(shape=shape)
 
     annotated_win.toggle_shape_visibility(value=True)
 
     for item in label_list:
         assert item.checkState() == Qt.CheckState.Checked
     for shape in canvas.shapes:
-        assert shape.visible
+        assert canvas._is_visible(shape=shape)
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -75,7 +75,7 @@ def test_toggle_all_shapes_flips_a_selected_group_once(
 
     annotated_win.toggle_shape_visibility(value=None)
 
-    assert not any(shape.visible for shape in canvas.shapes)
+    assert not any(canvas._is_visible(shape=shape) for shape in canvas.shapes)
     assert all(item.checkState() == Qt.CheckState.Unchecked for item in label_list)
     # The view repaints a checkbox only when the model reports the change.
     assert sorted(repainted_rows) == list(range(len(label_list)))
@@ -93,15 +93,14 @@ def test_toggle_individual_shape(
     assert len(canvas.shapes) == 5
 
     first_item = label_list[0]
-    first_shape = first_item.shape()
-    assert first_shape is not None
-    assert first_shape.visible
+    first_shape = next(s for s in canvas.shapes if s.id == first_item.shape_id())
+    assert canvas._is_visible(shape=first_shape)
 
     first_item.setCheckState(Qt.CheckState.Unchecked)
-    assert not first_shape.visible
+    assert not canvas._is_visible(shape=first_shape)
 
     first_item.setCheckState(Qt.CheckState.Checked)
-    assert first_shape.visible
+    assert canvas._is_visible(shape=first_shape)
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -119,7 +118,7 @@ def test_visibility_preserved_when_undoing_unrelated_edit(
 
     hidden_index = 1
     label_list[hidden_index].setCheckState(Qt.CheckState.Unchecked)
-    assert not canvas.shapes[hidden_index].visible
+    assert not canvas._is_visible(shape=canvas.shapes[hidden_index])
 
     nudge_shape_right(qtbot=qtbot, win=annotated_win, shape_index=0)
 
@@ -128,7 +127,7 @@ def test_visibility_preserved_when_undoing_unrelated_edit(
     assert len(canvas.shapes) == 5
     for i, shape in enumerate(canvas.shapes):
         expected_visible = i != hidden_index
-        assert shape.visible is expected_visible
+        assert canvas._is_visible(shape=shape) is expected_visible
         expected_state = (
             Qt.CheckState.Checked if expected_visible else Qt.CheckState.Unchecked
         )
@@ -150,13 +149,13 @@ def test_hiding_a_shape_is_not_an_undo_step(
     hidden_index = 1
 
     label_list[hidden_index].setCheckState(Qt.CheckState.Unchecked)
-    assert not canvas.shapes[hidden_index].visible
+    assert not canvas._is_visible(shape=canvas.shapes[hidden_index])
     assert not annotated_win._actions.undo.isEnabled()
 
     annotated_win.undo_shape_edit()
 
     assert len(canvas.shapes) == 5
-    assert not canvas.shapes[hidden_index].visible
+    assert not canvas._is_visible(shape=canvas.shapes[hidden_index])
     assert label_list[hidden_index].checkState() == Qt.CheckState.Unchecked
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
@@ -176,7 +175,8 @@ def test_hiding_a_shape_leaves_the_image_clean(
 
     win._docks.label_list[1].setCheckState(Qt.CheckState.Unchecked)
 
-    assert not win._canvas_widgets.canvas.shapes[1].visible
+    canvas = win._canvas_widgets.canvas
+    assert not canvas._is_visible(shape=canvas.shapes[1])
     assert not has_unsaved_changes(win)
 
 
@@ -196,18 +196,19 @@ def test_undo_after_an_edit_and_a_hide_undoes_the_edit(
     loaded_points = canvas.shapes[0].points.copy()
     nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
     label_list[1].setCheckState(Qt.CheckState.Unchecked)
-    assert not canvas.shapes[1].visible
+    assert not canvas._is_visible(shape=canvas.shapes[1])
 
     win._actions.undo.trigger()
 
     assert label_list[1].checkState() == Qt.CheckState.Unchecked
-    assert not canvas.shapes[1].visible
+    assert not canvas._is_visible(shape=canvas.shapes[1])
     assert np.array_equal(canvas.shapes[0].points, loaded_points)
     assert not has_unsaved_changes(win)
 
 
 def _visibility(*, win: MainWindow) -> list[bool]:
-    return [shape.visible for shape in win._canvas_widgets.canvas.shapes]
+    canvas = win._canvas_widgets.canvas
+    return [canvas._is_visible(shape=shape) for shape in canvas.shapes]
 
 
 def test_undo_keeps_a_shape_hidden_after_its_own_edit(
@@ -506,12 +507,12 @@ def test_undo_after_hiding_mid_drag_undoes_only_the_drag(
     move_held_mouse(canvas=canvas, button=Qt.MouseButton.LeftButton, pos=end)
     assert not np.array_equal(canvas.shapes[0].points, loaded_points)
     qtbot.keyClick(canvas, Qt.Key.Key_T)
-    assert not canvas.shapes[0].visible
+    assert not canvas._is_visible(shape=canvas.shapes[0])
     qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=end)
 
     win._actions.undo.trigger()
 
-    assert not any(shape.visible for shape in canvas.shapes[1:])
+    assert not any(canvas._is_visible(shape=shape) for shape in canvas.shapes[1:])
     assert np.array_equal(canvas.shapes[0].points, loaded_points)
     assert not has_unsaved_changes(win)
     assert not win._actions.undo.isEnabled()
@@ -540,10 +541,10 @@ def test_multi_select_toggle_propagates(
 
     for i in range(len(canvas.shapes)):
         if i in selected_indices:
-            assert not canvas.shapes[i].visible
+            assert not canvas._is_visible(shape=canvas.shapes[i])
             assert label_list[i].checkState() == Qt.CheckState.Unchecked
         else:
-            assert canvas.shapes[i].visible
+            assert canvas._is_visible(shape=canvas.shapes[i])
             assert label_list[i].checkState() == Qt.CheckState.Checked
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
@@ -575,7 +576,7 @@ def test_multi_select_preserves_selection_after_checkbox_click(
     }
     for i in selected_indices:
         assert label_list[i].checkState() == Qt.CheckState.Unchecked
-        assert not canvas.shapes[i].visible
+        assert not canvas._is_visible(shape=canvas.shapes[i])
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -614,13 +615,13 @@ def test_select_all_skips_hidden_shape(
     label_list = annotated_win._docks.label_list
     hidden_index = 1
     label_list[hidden_index].setCheckState(Qt.CheckState.Unchecked)
-    assert not canvas.shapes[hidden_index].visible
+    assert not canvas._is_visible(shape=canvas.shapes[hidden_index])
     annotated_win._actions.edit_mode.trigger()
 
     qtbot.keyClick(canvas, Qt.Key.Key_A, modifier=Qt.KeyboardModifier.ControlModifier)
 
     assert len(canvas.selected_shapes) == len(canvas.shapes) - 1
-    assert all(shape.visible for shape in canvas.selected_shapes)
+    assert all(canvas._is_visible(shape=shape) for shape in canvas.selected_shapes)
 
 
 def test_recoloring_a_mixed_selection_keeps_each_visibility(
@@ -643,7 +644,10 @@ def test_recoloring_a_mixed_selection_keeps_each_visibility(
     }
     annotated_win._refresh_shape_colors()
 
-    assert [shape.visible for shape in canvas.shapes[:2]] == [True, False]
+    assert [canvas._is_visible(shape=shape) for shape in canvas.shapes[:2]] == [
+        True,
+        False,
+    ]
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -655,7 +659,7 @@ def _select_hidden_shape(*, win: MainWindow, index: int) -> None:
     label_list.select_item(item=label_list[index])
     canvas = win._canvas_widgets.canvas
     assert canvas.selected_shapes == [canvas.shapes[index]]
-    assert not canvas.shapes[index].visible
+    assert not canvas._is_visible(shape=canvas.shapes[index])
 
 
 def test_duplicating_a_hidden_shape_keeps_the_copy_hidden(

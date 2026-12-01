@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from typing import Final
 from typing import Literal
 
@@ -137,28 +138,32 @@ def convert_shape(
         raise ValueError(f"cannot convert {shape.shape_type} to {target}")
     if detail is None and conversion_needs_detail(shapes=[shape], target=target):
         raise ValueError(f"converting {shape.shape_type} to {target} needs detail")
-    converted = shape.copy()
-    converted.shape_type = target
-    converted.mask = None
-    # A merged mask can be open; every converted kind draws closed.
-    converted.closed = True
+    converted = dataclasses.replace(shape, shape_type=target, mask=None)
     if target == "mask":
-        origin, converted.mask = _rasterize_polygon(shape=shape, image_size=image_size)
-        height, width = converted.mask.shape
-        converted.points = np.array(
-            [origin, origin + [width - 1, height - 1]], dtype=np.float64
-        )
-        converted.point_labels = np.ones(len(converted.points), dtype=np.int_)
-        return [converted]
+        origin, mask = _rasterize_polygon(shape=shape, image_size=image_size)
+        height, width = mask.shape
+        return [
+            dataclasses.replace(
+                converted,
+                mask=mask,
+                points=np.array(
+                    [origin, origin + [width - 1, height - 1]], dtype=np.float64
+                ),
+            )
+        ]
     if shape.shape_type == "mask" and target == "polygon":
         return _polygons_from_mask(
             shape=shape, converted=converted, detail=detail, image_size=image_size
         )
     if target == "rectangle":
-        converted.points = _bounding_box(shape=shape, image_size=image_size)
-    elif shape.shape_type == "rectangle":
-        converted.points = shape.vertices()
-    elif shape.shape_type == "circle":
+        return [
+            dataclasses.replace(
+                converted, points=_bounding_box(shape=shape, image_size=image_size)
+            )
+        ]
+    if shape.shape_type == "rectangle":
+        return [dataclasses.replace(converted, points=shape.vertices())]
+    if shape.shape_type == "circle":
         # Deferred: _automation imports _shape, and owns the detail curve.
         from .._automation import compute_polygon_from_circle  # noqa: PLC0415
 
@@ -177,15 +182,14 @@ def convert_shape(
             detail=detail,
             start_angle=float(np.arctan2(toward[1], toward[0])),
         )
-        converted.points = (
-            points
-            if image_size is None
-            else _clip_polygon(points=points, image_size=image_size)
-        )
-    else:
-        # The rest keep every vertex in order, so they keep their labels too.
-        return [converted]
-    converted.point_labels = np.ones(len(converted.points), dtype=np.int_)
+        return [
+            dataclasses.replace(
+                converted,
+                points=points
+                if image_size is None
+                else _clip_polygon(points=points, image_size=image_size),
+            )
+        ]
     return [converted]
 
 
@@ -202,13 +206,11 @@ def _polygons_from_mask(
     outlines = _mask_outlines(
         shape=shape, detail=detail, image_size=image_size
     ) or _mask_outlines(shape=shape, detail=100, image_size=image_size)
-    polygons: list[Shape] = []
-    for points in outlines:
-        polygon = converted.copy() if len(outlines) == 1 else converted.duplicate()
-        polygon.points = points
-        polygon.point_labels = np.ones(len(points), dtype=np.int_)
-        polygons.append(polygon)
-    return polygons
+    if len(outlines) == 1:
+        return [dataclasses.replace(converted, points=outlines[0])]
+    return [
+        dataclasses.replace(converted.duplicate(), points=points) for points in outlines
+    ]
 
 
 def _mask_outlines(

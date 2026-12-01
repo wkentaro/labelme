@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import copy
+import dataclasses
 import math
 from fractions import Fraction
 from typing import Final
@@ -124,29 +124,31 @@ def scale_mask(
 def scale_shape(*, shape: Shape, factor: Scale) -> Shape:
     if factor == UNSCALED:
         return shape
-    scaled = copy.copy(shape)
     if shape.shape_type == "mask" and shape.mask is not None:
-        scaled.mask, (x0, y0, x1, y1) = scale_mask(
+        mask, (x0, y0, x1, y1) = scale_mask(
             mask=shape.mask, origin=mask_shape_box(shape=shape)[:2], factor=factor
         )
-        scaled.points = np.array([[x0, y0], [x1, y1]], dtype=np.float64)
-        return scaled
+        return dataclasses.replace(
+            shape,
+            mask=mask,
+            points=np.array([[x0, y0], [x1, y1]], dtype=np.float64),
+        )
     if shape.shape_type == "rectangle" and len(shape.points) == 2:  # noqa: PLR2004
         xmin, ymin, xmax, ymax = scale_bbox(
             bbox=(*shape.points.min(axis=0), *shape.points.max(axis=0)), factor=factor
         )
-        scaled.points = np.array([[xmin, ymin], [xmax, ymax]], dtype=np.float64)
-        return scaled
+        return dataclasses.replace(
+            shape, points=np.array([[xmin, ymin], [xmax, ymax]], dtype=np.float64)
+        )
     stretch = np.asarray(factor, dtype=np.float64)
     if shape.shape_type == "circle" and len(shape.points) == 2:  # noqa: PLR2004
         center, edge = shape.points
-        scaled.shape_type = "polygon"
-        scaled.points = (
-            compute_polygon_from_circle(
+        return dataclasses.replace(
+            shape,
+            shape_type="polygon",
+            points=compute_polygon_from_circle(
                 center=center, radius=float(np.linalg.norm(edge - center)), detail=100
             )
-            * stretch
+            * stretch,
         )
-        return scaled
-    scaled.points = shape.points * stretch
-    return scaled
+    return dataclasses.replace(shape, points=shape.points * stretch)
