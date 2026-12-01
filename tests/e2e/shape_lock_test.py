@@ -84,6 +84,32 @@ def test_locked_shape_resists_edits_and_survives_reopen(
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 
+def test_delete_leaves_the_locked_part_of_a_selection_selected(
+    *,
+    annotated_win: MainWindow,
+    qtbot: QtBot,
+) -> None:
+    win = annotated_win
+    canvas = win._canvas_widgets.canvas
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    win._actions.lock.trigger()
+    locked, unlocked = canvas.shapes[:2]
+    canvas.select_shapes(shapes=[locked, unlocked])
+    assert win._actions.edit.isEnabled()
+    assert win._actions.lock.text() == "Lock Shapes"
+
+    win._actions.delete.trigger()
+
+    assert canvas.shapes[:1] == [locked]
+    assert unlocked not in canvas.shapes
+    assert [item.shape_id() for item in win._docks.label_list.selected_items()] == [
+        locked.id
+    ]
+    assert canvas.selected_shapes == [locked]
+    assert not win._actions.edit.isEnabled()
+    assert win._actions.lock.text() == "Unlock Shapes"
+
+
 def test_locked_key_is_restored_on_open(
     *,
     main_win: MainWinFactory,

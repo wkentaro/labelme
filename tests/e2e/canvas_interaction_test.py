@@ -1099,6 +1099,30 @@ def test_delete_point_after_an_arrow_key_nudge_keeps_the_nudge(
     )
 
 
+def test_click_held_through_an_arrow_key_nudge_deselects_the_clicked_shape(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    clicked, other = canvas.shapes[:2]
+    points_before = clicked.points.copy()
+    canvas.select_shapes(shapes=[clicked, other])
+    pos = image_to_widget_pos(
+        canvas=canvas, image_pos=_shape_bounds(shape=clicked).center()
+    )
+    hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=pos)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=pos)
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=pos)
+
+    assert not np.array_equal(
+        current_shape(canvas=canvas, shape=clicked).points, points_before
+    )
+    assert canvas.selected_shapes == [current_shape(canvas=canvas, shape=other)]
+
+
 def test_an_edit_shares_unchanged_shapes_with_the_previous_history_entry(
     *,
     qtbot: QtBot,
@@ -1116,6 +1140,27 @@ def test_an_edit_shares_unchanged_shapes_with_the_previous_history_entry(
         (a, b)
         for a, b in zip(before.shapes, after.shapes, strict=True)
         if a.id != moved.id
+    ]
+    assert len(unchanged) == len(canvas.shapes) - 1
+    assert all(b is a for a, b in unchanged)
+
+
+def test_locking_shares_unchanged_shapes_with_the_previous_history_entry(
+    *,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    locked = canvas.shapes[_SHAPE_INDEX]
+    canvas.select_shapes(shapes=[locked])
+
+    annotated_win._actions.lock.trigger()
+
+    assert annotated_win._document is not None
+    (_, before), (_, after) = annotated_win._document.history.entries[-2:]
+    unchanged = [
+        (a, b)
+        for a, b in zip(before.shapes, after.shapes, strict=True)
+        if a.id != locked.id
     ]
     assert len(unchanged) == len(canvas.shapes) - 1
     assert all(b is a for a, b in unchanged)
