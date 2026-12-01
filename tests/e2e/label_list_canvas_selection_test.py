@@ -496,3 +496,35 @@ def test_deleting_from_a_selection_keeps_the_label_list_scroll(
     assert win._actions.copy.isEnabled()
     assert not win._actions.edit.isEnabled()
     assert scroll_bar.value() == 1
+
+
+def test_clicking_a_canvas_shape_scrolls_the_label_list_to_its_row(
+    *, qtbot: QtBot, annotated_win: MainWindow
+) -> None:
+    win = annotated_win
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    scroll_bar = label_list.verticalScrollBar()
+    win._commit_shapes(
+        shapes=[
+            *canvas.shapes,
+            *(
+                Shape(
+                    label=f"extra{i}",
+                    shape_type="rectangle",
+                    points=np.array([[0, 0], [20, 20]], dtype=float),
+                )
+                for i in range(60)
+            ),
+        ]
+    )
+    canvas.deselect_shape()
+    qtbot.waitUntil(lambda: scroll_bar.maximum() > 1)
+    scroll_bar.setValue(0)
+
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=len(canvas.shapes) - 1)
+
+    [item] = label_list.selected_items()
+    assert item.text() == "extra59"
+    row = label_list.visualRect(label_list._model.indexFromItem(item))
+    assert label_list.viewport().rect().contains(row)
