@@ -1846,20 +1846,15 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _on_revision_changed(self) -> None:
-        if self._has_unsaved_changes() and self._actions.save_auto.isChecked():
-            self._queue_auto_save(label_path=self._save_destination())
-            self._sync_unsaved_changes()
-            return
-        self._show_unsaved_changes()
-
-    def _show_unsaved_changes(self) -> None:
-        if self._has_unsaved_changes():
-            self._status_bar.save.setText(self.tr("Unsaved changes"))
-            self._status_bar.retry.setVisible(self._failed_save_path is not None)
-        else:
+        if not self._has_unsaved_changes():
             self._failed_save_path = None
             self._status_bar.save.clear()
             self._status_bar.retry.hide()
+        elif self._actions.save_auto.isChecked():
+            self._queue_auto_save(label_path=self._save_destination())
+        else:
+            self._status_bar.save.setText(self.tr("Unsaved changes"))
+            self._status_bar.retry.setVisible(self._failed_save_path is not None)
         self._sync_unsaved_changes()
 
     def _queue_auto_save(self, *, label_path: str) -> None:
@@ -1890,7 +1885,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._document = self._document.writes_settled()
         if revision != self._document.revision:
-            self._show_unsaved_changes()
+            self._sync_unsaved_changes()
             return
         if error is not None:
             self._show_save_failure(label_path=request.filename, error=error)
