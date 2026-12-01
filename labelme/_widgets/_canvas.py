@@ -353,7 +353,7 @@ class Canvas(QtWidgets.QWidget):
     shape_context_menu: QtWidgets.QMenu
     canvas_context_menu: QtWidgets.QMenu
     context_menu_origin: QtCore.QPoint | None
-    _right_click_shape: Shape | None
+    _right_click_shape_id: ShapeId | None
     _is_moving_shape: bool
     _is_pointer_held: bool
     selected_shapes: list[Shape]
@@ -517,7 +517,7 @@ class Canvas(QtWidgets.QWidget):
         self.shape_context_menu = QtWidgets.QMenu()
         self.canvas_context_menu = QtWidgets.QMenu()
         self.context_menu_origin = None
-        self._right_click_shape = None
+        self._right_click_shape_id = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
 
@@ -2004,7 +2004,7 @@ class Canvas(QtWidgets.QWidget):
 
     def _press_right(self, *, pos: QPointF, event: QtGui.QMouseEvent) -> None:
         shape = self._find_pointed_shape(point=pos)
-        self._right_click_shape = shape
+        self._right_click_shape_id = None if shape is None else shape.id
         if shape is not None and shape not in self.selected_shapes:
             is_adding = event.modifiers() == Qt.KeyboardModifier.ControlModifier
             self.select_shapes(
@@ -2098,11 +2098,12 @@ class Canvas(QtWidgets.QWidget):
         self._release_cursor()
         self.context_menu_origin = self.mapToGlobal(event.position().toPoint())
         # An empty press is a canvas gesture even if it ends over a shape.
-        shape = self._right_click_shape
-        self._right_click_shape = None
+        shape_id = self._right_click_shape_id
+        self._right_click_shape_id = None
         menu = (
             self.shape_context_menu
-            if self.mode == _CanvasMode.EDIT and shape in self.selected_shapes
+            if self.mode == _CanvasMode.EDIT
+            and any(shape.id == shape_id for shape in self.selected_shapes)
             else self.canvas_context_menu
         )
         try:

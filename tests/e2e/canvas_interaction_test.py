@@ -1010,6 +1010,27 @@ def test_right_click_on_empty_canvas_opens_canvas_context_menu_keeping_selection
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
 
+def test_right_click_held_through_an_arrow_key_nudge_opens_shape_context_menu(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    opened = _record_context_menus(canvas=canvas, monkeypatch=monkeypatch)
+    shape = canvas.shapes[_SHAPE_INDEX]
+    pos = image_to_widget_pos(
+        canvas=canvas, image_pos=_shape_bounds(shape=shape).center()
+    )
+    qtbot.mouseMove(canvas, pos=pos)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.RightButton, pos=pos)
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.RightButton, pos=pos)
+
+    assert opened == ["shape"]
+
+
 def test_double_click_on_shape_edits_label(
     *,
     qtbot: QtBot,
