@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -619,3 +620,89 @@ def test_undo_after_delete_file_with_failing_writes_shows_save_failed(
     assert win._status_bar.retry.isVisible()
     assert has_unsaved_changes(win)
     assert not win._actions.delete_file.isEnabled()
+
+
+def test_failed_rewrite_of_the_written_revision_shows_save_failed(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+    release = threading.Event()
+    entered: list[int] = []
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.append(len(entered))
+        if entered == [0]:
+            assert release.wait(5), "test did not release the writer"
+            original(request=request)
+            return
+        raise PermissionError("read-only output")
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    qtbot.waitUntil(lambda: entered == [0])
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    win._actions.undo.trigger()
+
+    release.set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+
+    assert entered == [0, 1]
+    assert win._status_bar.save.text() == "Save failed"
+    assert win._status_bar.retry.isVisible()
+    assert has_unsaved_changes(win)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_writes_failing_after_the_file_is_removed_elsewhere_show_save_failed(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Cancel
+    )
+    release = threading.Event()
+    entered: list[int] = []
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.append(len(entered))
+        if entered == [0]:
+            assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    qtbot.waitUntil(lambda: entered == [0])
+    label_file.unlink()
+    folder_mode = label_file.parent.stat().st_mode
+    label_file.parent.chmod(0o555)
+    try:
+        win._actions.undo.trigger()
+        release.set()
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    finally:
+        label_file.parent.chmod(folder_mode)
+
+    assert entered == [0, 1]
+    assert not label_file.exists()
+    assert win._status_bar.save.text() == "Save failed"
+    assert win._status_bar.retry.isVisible()
+    assert has_unsaved_changes(win)
+    assert not win._can_continue()
+    assert len(prompts) == 1
