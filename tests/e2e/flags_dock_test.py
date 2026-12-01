@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -168,3 +169,21 @@ def test_undo_reverts_an_image_flag_toggle_before_the_earlier_edit(
     assert flag_list.item(0).checkState() == Qt.CheckState.Unchecked
     assert np.array_equal(canvas.shapes[0].points, nudged_points)
     assert has_unsaved_changes(win)
+
+
+def test_save_writes_the_flags_the_annotation_holds(
+    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
+) -> None:
+    label_file = data_path / "annotated" / "2011_000003.json"
+    win: MainWindow = main_win(
+        file_or_dir=str(label_file),
+        config_overrides=dict(auto_save=False, flags=["blurry"]),
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    win._config["flags"] = ["blurry", "unshown"]
+    nudge_shape_right(qtbot=qtbot, win=win)
+
+    win._actions.save.trigger()
+
+    assert json.loads(label_file.read_text())["flags"] == {"blurry": False}
+    assert win._read_flag_dock_states() == {"blurry": False}

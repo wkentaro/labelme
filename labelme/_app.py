@@ -2764,7 +2764,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 ),
                 image_data=annotation.image_data,
                 shapes=annotation.shapes,
-                flags=self._image_flags(flags=annotation.flags),
+                flags=annotation.flags,
                 other_data=copy.deepcopy(annotation.other_data),
             ),
             image_height=self._image.height(),
