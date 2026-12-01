@@ -28,6 +28,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import commit_canvas_shapes
 from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -650,7 +651,7 @@ def test_failed_navigation_refreshes_title_after_saving(
         config_overrides={"auto_save": False},
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    commit_canvas_shapes(win)
+    nudge_shape_right(qtbot=qtbot, win=win)
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
         "question",
@@ -704,7 +705,7 @@ def test_prompt_output_dir_rejects_corrupt_annotation(
     assert win.windowTitle() == title_before
     assert candidate_annotation.read_text() == "{"
 
-    commit_canvas_shapes(win)
+    nudge_shape_right(qtbot=qtbot, win=win)
     assert candidate_annotation.read_text() == "{"
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
@@ -1113,7 +1114,7 @@ def test_auto_save_keeps_embedded_image_without_an_image_file(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
-    commit_canvas_shapes(win)
+    nudge_shape_right(qtbot=qtbot, win=win)
     qtbot.waitUntil(lambda: not has_unsaved_changes(win))
 
     # The Annotation File holds the only copy of its Image.

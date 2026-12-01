@@ -18,7 +18,7 @@ from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
-from .conftest import commit_canvas_shapes
+from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -165,7 +165,9 @@ def test_drag_enter_rejects_non_image_and_keeps_state(
 def _open_dirty(*, main_win: MainWinFactory, qtbot: QtBot, image: Path) -> MainWindow:
     win = main_win(file_or_dir=image, config_overrides={"auto_save": False})
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    commit_canvas_shapes(win)
+    draw_and_commit_polygon(
+        qtbot=qtbot, win=win, label="cat", vertices=((0.2, 0.2), (0.6, 0.2), (0.6, 0.6))
+    )
     return win
 
 

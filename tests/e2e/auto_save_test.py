@@ -21,7 +21,6 @@ from labelme._widgets._shape_render import bounds as _shape_bounds
 from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
-from .conftest import commit_canvas_shapes
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
 from .conftest import nudge_shape_right
@@ -424,7 +423,7 @@ def test_auto_save_checks_the_existing_file_off_the_gui_thread(
     *, _auto_save_win: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     win = _auto_save_win
-    commit_canvas_shapes(win)
+    nudge_shape_right(qtbot=qtbot, win=win)
     qtbot.waitUntil(lambda: not has_unsaved_changes(win))
     original = labelme._core._save_request.annotation_file_belongs_to_image
     on_gui_thread: list[bool] = []
@@ -438,7 +437,7 @@ def test_auto_save_checks_the_existing_file_off_the_gui_thread(
         labelme._core._save_request, "annotation_file_belongs_to_image", record
     )
 
-    commit_canvas_shapes(win)
+    qtbot.keyClick(win._canvas_widgets.canvas, Qt.Key.Key_Right)
     qtbot.waitUntil(lambda: not has_unsaved_changes(win))
 
     assert on_gui_thread == [False]
@@ -448,7 +447,7 @@ def test_auto_save_keeps_a_file_replaced_with_another_images_annotations(
     *, _auto_save_win: MainWindow, qtbot: QtBot
 ) -> None:
     win = _auto_save_win
-    commit_canvas_shapes(win)
+    nudge_shape_right(qtbot=qtbot, win=win)
     qtbot.waitUntil(lambda: not has_unsaved_changes(win))
     assert win._document is not None
     label_path = Path(win.current_annotation_file_path())
@@ -460,7 +459,7 @@ def test_auto_save_keeps_a_file_replaced_with_another_images_annotations(
     replaced = json.dumps(data)
     label_path.write_text(replaced)
 
-    commit_canvas_shapes(win)
+    qtbot.keyClick(win._canvas_widgets.canvas, Qt.Key.Key_Right)
     qtbot.waitUntil(lambda: win._failed_save_path is not None)
 
     assert "another Image" in win._status_bar.save.toolTip()
