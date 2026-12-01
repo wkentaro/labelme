@@ -20,7 +20,11 @@ from labelme._app import _SaveTarget
 from labelme._core._save_request import SaveRequest
 from labelme._core._shape import Shape
 
+from .conftest import MainWinFactory
+from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import open_document
+from .conftest import show_window_and_wait_for_imagedata
 
 
 @pytest.fixture
@@ -450,3 +454,38 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     assert not raw_win._is_changed
     assert not raw_win._save_writer.is_busy
     assert raw_win._status_bar.save.text() == "Saved"
+
+
+def test_undo_while_an_auto_save_writes_saves_the_undone_shapes(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    loaded_points = json.loads(label_file.read_text())["shapes"][0]["points"]
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    entered = threading.Event()
+    release = threading.Event()
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    qtbot.waitUntil(entered.is_set)
+
+    win._actions.undo.trigger()
+    release.set()
+
+    qtbot.waitUntil(lambda: win._status_bar.save.text() == "Saved")
+    saved_points = json.loads(label_file.read_text())["shapes"][0]["points"]
+    assert np.allclose(saved_points, loaded_points)
+    assert np.allclose(win._canvas_widgets.canvas.shapes[0].points, loaded_points)
+    assert not has_unsaved_changes(win)

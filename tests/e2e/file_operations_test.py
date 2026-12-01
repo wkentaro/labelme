@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFileDialog
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
@@ -14,6 +15,8 @@ from labelme._core._annotation_file import read_annotation_file
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import draw_and_commit_polygon
+from .conftest import has_unsaved_changes
 from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -349,3 +352,34 @@ def test_undo_after_delete_file_does_not_restore_shapes(
     assert len(win._docks.label_list) == 0
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+def test_save_after_delete_file_writes_the_deleted_path_without_asking(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated_with_data/apc2016_obj3.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "_confirm_deletion", lambda **_kwargs: True)
+    save_dialogs: list[object] = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *_args, **kwargs: save_dialogs.append(kwargs) or ("", ""),
+    )
+    win._actions.delete_file.trigger()
+    assert not label_file.exists()
+    draw_and_commit_polygon(
+        qtbot=qtbot, win=win, label="cat", vertices=((0.2, 0.2), (0.6, 0.2), (0.6, 0.6))
+    )
+
+    win._actions.save.trigger()
+
+    assert save_dialogs == []
+    saved = json.loads(label_file.read_text())
+    assert [shape["label"] for shape in saved["shapes"]] == ["cat"]
+    assert not has_unsaved_changes(win)
