@@ -148,6 +148,22 @@ def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
     assert not document.undo().has_unsaved_changes()
 
 
+def test_document_saving_elsewhere_makes_undo_to_the_opened_revision_unsaved() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    document = edited.prepare_save(path="elsewhere.json")
+
+    assert document.undo().has_unsaved_changes()
+
+
+def test_document_saving_to_its_file_keeps_undo_to_the_opened_revision_clean() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    document = edited.prepare_save(path="a.json")
+
+    assert not document.undo().has_unsaved_changes()
+
+
 def test_document_discard_is_clean_and_undo_past_it_is_unsaved() -> None:
     discarded = _edited(document=_loaded(_shape_dict()), x=5.0).mark_clean()
 

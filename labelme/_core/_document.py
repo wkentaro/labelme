@@ -107,6 +107,11 @@ class Document:
             self, history=self.history.restart(value=annotation)
         ).mark_clean()
 
+    def prepare_save(self, *, path: str) -> Document:
+        if path == self.annotation_file_path:
+            return self
+        return dataclasses.replace(self, clean_revision=None)
+
     def mark_clean(self) -> Document:
         return dataclasses.replace(self, clean_revision=self.history.revision)
 

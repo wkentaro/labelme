@@ -1858,12 +1858,13 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sync_unsaved_changes()
 
     def _queue_auto_save(self, *, label_path: str) -> None:
+        assert self._document is not None
+        self._document = self._document.prepare_save(path=label_path)
         try:
             request = self._capture_save_request(label_path=label_path)
         except (AnnotationFileError, OSError, ValueError) as error:
             self._show_save_failure(label_path=label_path, error=error)
             return
-        assert self._document is not None
         self._document = self._document.mark_writing()
         self._status_bar.save.setText(self.tr("Saving…"))
         self._status_bar.save.setToolTip(label_path)
@@ -2820,8 +2821,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._wait_for_save()
         assert self._document is not None
         revision = self._document.revision
-        if label_path != self._document.annotation_file_path:
-            self._document = self._document.mark_writing()
+        self._document = self._document.prepare_save(path=label_path)
         try:
             request = self._capture_save_request(label_path=label_path)
             self._document = self._document.mark_writing()

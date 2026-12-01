@@ -4,14 +4,19 @@ import shutil
 from pathlib import Path
 from typing import Final
 
+import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
+import labelme._core._label_path
 from labelme._app import MainWindow
 from labelme._app import _SaveTarget
 
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -197,3 +202,79 @@ def test_save_makes_the_first_copy_in_the_annotation_folder(
     assert in_folder.exists()
     assert opened.read_bytes() == opened_before
     assert not has_unsaved_changes(win)
+
+
+def _fail_next_save_request(*, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = labelme._core._label_path.resolve_stored_image_path
+    failures = [OSError("image path unavailable")]
+
+    def resolve(*, image_path: str, label_dir: Path) -> str:
+        if failures:
+            raise failures.pop()
+        return original(image_path=image_path, label_dir=label_dir)
+
+    monkeypatch.setattr(labelme._core._label_path, "resolve_stored_image_path", resolve)
+
+
+def test_undo_after_a_failed_first_folder_copy_saves_it(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    opened = data_path / "annotated" / f"{_STEM}.json"
+    in_folder = output_dir / f"{_STEM}.json"
+    win = main_win(
+        file_or_dir=str(opened),
+        config_overrides=dict(auto_save=True),
+        output_dir=str(output_dir),
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    _fail_next_save_request(monkeypatch=monkeypatch)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    assert win._status_bar.save.text() == "Save failed"
+
+    win._actions.undo.trigger()
+
+    qtbot.waitUntil(
+        lambda: not has_unsaved_changes(win) and not win._save_writer.is_busy
+    )
+    assert in_folder.exists()
+
+
+def test_undo_after_a_failed_save_as_keeps_unsaved_changes(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated" / f"{_STEM}.json"),
+        config_overrides=dict(auto_save=False),
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    nudge_shape_right(qtbot=qtbot, win=win)
+    chosen = tmp_path / "chosen.json"
+    monkeypatch.setattr(win, "prompt_save_file_path", lambda: str(chosen))
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *_a, **_k: QMessageBox.StandardButton.Ok
+    )
+    _fail_next_save_request(monkeypatch=monkeypatch)
+    win._actions.save_as.trigger()
+    assert not chosen.exists()
+
+    win._actions.undo.trigger()
+
+    assert has_unsaved_changes(win)
