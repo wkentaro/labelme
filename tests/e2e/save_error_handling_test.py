@@ -191,3 +191,38 @@ def test_retry_of_a_failed_save_as_after_discard_reports_the_failure(
     assert win._actions.delete_file.isEnabled() == had_annotation_file
     assert not chosen.exists()
 
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+@pytest.mark.parametrize("target_name", ["2011_000003.json", "other.json"])
+def test_failed_save_as_without_edits_leaves_unsaved_changes(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target_name: str,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    target = label_file.with_name(target_name)
+    loaded = label_file.read_bytes()
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "prompt_save_file_path", lambda: str(target))
+    monkeypatch.setattr(
+        QMessageBox, "critical", lambda *_a, **_k: QMessageBox.StandardButton.Ok
+    )
+    folder_mode = label_file.parent.stat().st_mode
+    label_file.parent.chmod(0o555)
+    try:
+        win._actions.save_as.trigger()
+    finally:
+        label_file.parent.chmod(folder_mode)
+    assert label_file.read_bytes() == loaded
+    assert not label_file.with_name("other.json").exists()
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+
+    assert has_unsaved_changes(win)
+    win.close()
+    assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
