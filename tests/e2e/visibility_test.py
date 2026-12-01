@@ -11,11 +11,14 @@ from PySide6.QtCore import QPoint
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QDropEvent
+from PySide6.QtWidgets import QDialog
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 from labelme._core import _image_codec
+from labelme._core._shape import Shape
+from labelme._widgets import ConversionDetailDialog
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
@@ -390,7 +393,7 @@ def test_undo_after_merging_hidden_shapes_keeps_them_hidden(
     assert _visibility(win=win) == [False, False, True]
     canvas.select_shapes(shapes=canvas.shapes[:2])
     win._actions.merge.trigger()
-    assert len(canvas.shapes) == 2
+    assert _visibility(win=win) == [True, True]
 
     win._actions.undo.trigger()
 
@@ -678,3 +681,32 @@ def test_pasting_a_hidden_shape_keeps_the_copy_hidden(
     label_list = annotated_win._docks.label_list
     assert _visibility(win=annotated_win)[-1] is False
     assert label_list[len(label_list) - 1].checkState() == Qt.CheckState.Unchecked
+
+
+def test_converting_a_hidden_mask_keeps_each_polygon_hidden(
+    *, annotated_win: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    pixels = np.zeros((40, 80), dtype=bool)
+    pixels[5:35, 5:30] = True
+    pixels[5:35, 50:75] = True
+    mask = Shape(
+        label="cells",
+        shape_type="mask",
+        points=np.array([[100.0, 100.0], [179.0, 139.0]]),
+        mask=pixels,
+    )
+    annotated_win._commit_shapes(shapes=[*canvas.shapes, mask])
+    _select_hidden_shape(win=annotated_win, index=len(canvas.shapes) - 1)
+    monkeypatch.setattr(
+        ConversionDetailDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted
+    )
+
+    annotated_win._actions.convert["polygon"].trigger()
+
+    label_list = annotated_win._docks.label_list
+    assert [s.shape_type for s in canvas.shapes[-2:]] == ["polygon", "polygon"]
+    assert _visibility(win=annotated_win)[-2:] == [False, False]
+    assert [item.checkState() for item in label_list][-2:] == [
+        Qt.CheckState.Unchecked
+    ] * 2
