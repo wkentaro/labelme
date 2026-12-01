@@ -8,7 +8,6 @@ import pytest
 from labelme._core._annotation_file import Annotation
 from labelme._core._document import Document
 from labelme._core._document import History
-from labelme._core._document import SavedRevision
 from labelme._core._document import Snapshot
 from labelme._core._shape import ShapeDict
 from labelme._core._shape import ShapeId
@@ -114,7 +113,7 @@ def _loaded(*shapes: ShapeDict) -> Document:
         image_path="a.jpg",
         annotation_file_path="a.json",
         history=history,
-        saved=SavedRevision(revision=history.revision, in_annotation_file=True),
+        saved=history.revision,
     )
 
 
@@ -176,15 +175,13 @@ def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
     assert not document.undo().has_unsaved_changes()
 
 
-def test_document_a_failed_write_keeps_what_the_file_holds() -> None:
+def test_document_undo_after_a_failed_write_stays_unsaved() -> None:
     edited = _edited(document=_loaded(_shape_dict()), x=5.0)
 
-    failed = (
-        edited.start_write().write_failed(revision=edited.revision).writes_settled()
-    )
+    failed = edited.start_write().write_failed().writes_settled()
 
     assert failed.has_unsaved_changes()
-    assert not failed.undo().has_unsaved_changes()
+    assert failed.undo().has_unsaved_changes()
 
 
 def test_document_a_failed_write_of_the_saved_revision_leaves_it_unsaved() -> None:
@@ -193,36 +190,42 @@ def test_document_a_failed_write_of_the_saved_revision_leaves_it_unsaved() -> No
         path="a.json", revision=edited.revision
     )
 
-    failed = written.write_failed(revision=edited.revision).writes_settled()
+    failed = written.write_failed().writes_settled()
 
     assert failed.has_unsaved_changes()
     assert _edited(document=failed, x=9.0).undo().has_unsaved_changes()
 
 
+def test_document_a_failed_write_of_a_superseded_revision_leaves_it_unsaved() -> None:
+    loaded = _loaded(_shape_dict())
+
+    failed = _edited(document=loaded, x=5.0).start_write().undo().write_failed()
+
+    assert failed.revision == loaded.revision
+    assert failed.writes_settled().has_unsaved_changes()
+
+
+def test_document_only_a_successful_write_clears_a_failed_one() -> None:
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
+
+    written = (
+        edited.start_write()
+        .write_failed()
+        .write_succeeded(path="a.json", revision=edited.revision)
+        .writes_settled()
+    )
+
+    assert not written.has_unsaved_changes()
+
+
 def test_document_a_write_elsewhere_makes_its_target_the_file() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0).prepare_save(path="b.json")
+    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
 
     written = edited.write_succeeded(path="b.json", revision=edited.revision)
 
     assert written.annotation_file_path == "b.json"
     assert not written.has_unsaved_changes()
     assert written.undo().has_unsaved_changes()
-
-
-def test_document_saving_elsewhere_makes_undo_to_the_opened_revision_unsaved() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
-
-    document = edited.prepare_save(path="elsewhere.json")
-
-    assert document.undo().has_unsaved_changes()
-
-
-def test_document_saving_to_its_file_keeps_undo_to_the_opened_revision_clean() -> None:
-    edited = _edited(document=_loaded(_shape_dict()), x=5.0)
-
-    document = edited.prepare_save(path="a.json")
-
-    assert not document.undo().has_unsaved_changes()
 
 
 def test_document_added_flags_reach_every_revision_without_unsaved_changes() -> None:

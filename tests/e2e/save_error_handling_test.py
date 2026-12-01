@@ -62,7 +62,7 @@ def test_save_labels_reports_filesystem_failure_without_crashing(
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
-def test_undo_after_a_failed_save_to_the_opened_file_is_clean(
+def test_undo_after_a_failed_save_to_the_opened_file_keeps_unsaved_changes(
     *,
     main_win: MainWinFactory,
     qtbot: QtBot,
@@ -73,8 +73,8 @@ def test_undo_after_a_failed_save_to_the_opened_file_is_clean(
     loaded = label_file.read_bytes()
     win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    answer_unsaved_changes_prompt(
-        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Cancel
     )
     monkeypatch.setattr(
         QMessageBox, "critical", lambda *_a, **_k: QMessageBox.StandardButton.Ok
@@ -87,42 +87,64 @@ def test_undo_after_a_failed_save_to_the_opened_file_is_clean(
     finally:
         label_file.parent.chmod(folder_mode)
     assert label_file.read_bytes() == loaded
-    assert has_unsaved_changes(win)
 
     win._actions.undo.trigger()
 
-    assert not has_unsaved_changes(win)
+    assert has_unsaved_changes(win)
+    assert win._status_bar.save.text() == "Unsaved changes"
+    assert win._status_bar.retry.isVisible()
+    assert not win._can_continue()
+    assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
-def test_undo_after_a_failed_auto_save_to_the_opened_file_is_clean(
-    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
+def test_undo_after_a_failed_auto_save_to_the_opened_file_keeps_unsaved_changes(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     label_file = data_path / "annotated/2011_000003.json"
+    loaded = label_file.read_bytes()
     win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Cancel
+    )
     folder_mode = label_file.parent.stat().st_mode
     label_file.parent.chmod(0o555)
     try:
         nudge_shape_right(qtbot=qtbot, win=win)
         qtbot.waitUntil(lambda: win._status_bar.save.text() == "Save failed")
+
+        win._actions.undo.trigger()
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     finally:
         label_file.parent.chmod(folder_mode)
 
-    win._actions.undo.trigger()
-
-    assert not has_unsaved_changes(win)
-    assert win._status_bar.save.text() == ""
-    assert not win._status_bar.retry.isVisible()
+    assert label_file.read_bytes() == loaded
+    assert has_unsaved_changes(win)
+    assert win._status_bar.save.text() == "Save failed"
+    assert win._status_bar.retry.isVisible()
+    assert not win._can_continue()
+    assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
-def test_undo_after_a_failed_auto_save_to_the_file_it_wrote_is_clean(
-    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
+def test_undo_after_a_failed_auto_save_to_the_file_it_wrote_keeps_unsaved_changes(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     label_file = data_path / "annotated/2011_000003.json"
     win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Cancel
+    )
     nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
     qtbot.waitUntil(lambda: win._status_bar.save.text() == "Saved")
     written = label_file.read_bytes()
@@ -131,15 +153,18 @@ def test_undo_after_a_failed_auto_save_to_the_file_it_wrote_is_clean(
     try:
         nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
         qtbot.waitUntil(lambda: win._status_bar.save.text() == "Save failed")
+
+        win._actions.undo.trigger()
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     finally:
         label_file.parent.chmod(folder_mode)
+
     assert label_file.read_bytes() == written
-
-    win._actions.undo.trigger()
-
-    assert not has_unsaved_changes(win)
-    assert win._status_bar.save.text() == ""
-    assert not win._status_bar.retry.isVisible()
+    assert has_unsaved_changes(win)
+    assert win._status_bar.save.text() == "Save failed"
+    assert win._status_bar.retry.isVisible()
+    assert not win._can_continue()
+    assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")

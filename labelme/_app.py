@@ -55,7 +55,6 @@ from ._core._annotation_file import ImageTooLargeError
 from ._core._document import Document
 from ._core._document import History
 from ._core._document import Revision
-from ._core._document import SavedRevision
 from ._core._document import Snapshot
 from ._core._save_request import SaveRequest
 from ._core._shape import ConvertBlocker
@@ -1847,23 +1846,28 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _on_revision_changed(self) -> None:
-        if not self._has_unsaved_changes():
+        if self._has_unsaved_changes() and self._actions.save_auto.isChecked():
+            self._queue_auto_save(label_path=self._save_destination())
+            self._sync_unsaved_changes()
+            return
+        self._show_unsaved_changes()
+
+    def _show_unsaved_changes(self) -> None:
+        if self._has_unsaved_changes():
+            self._status_bar.save.setText(self.tr("Unsaved changes"))
+            self._status_bar.retry.setVisible(self._failed_save_path is not None)
+        else:
             self._failed_save_path = None
             self._status_bar.save.clear()
             self._status_bar.retry.hide()
-        elif self._actions.save_auto.isChecked():
-            self._queue_auto_save(label_path=self._save_destination())
-        else:
-            self._status_bar.save.setText(self.tr("Unsaved changes"))
-            self._status_bar.retry.setVisible(self._failed_save_path is not None)
         self._sync_unsaved_changes()
 
     def _queue_auto_save(self, *, label_path: str) -> None:
         assert self._document is not None
-        self._document = self._document.prepare_save(path=label_path)
         try:
             request = self._capture_save_request(label_path=label_path)
         except (AnnotationFileError, OSError, ValueError) as error:
+            self._document = self._document.write_failed()
             self._show_save_failure(label_path=label_path, error=error)
             return
         self._document = self._document.start_write()
@@ -1881,12 +1885,12 @@ class MainWindow(QtWidgets.QMainWindow):
                 path=request.filename, revision=revision
             )
         else:
-            self._document = self._document.write_failed(revision=revision)
+            self._document = self._document.write_failed()
         if self._save_writer.is_busy:
             return
         self._document = self._document.writes_settled()
         if revision != self._document.revision:
-            self._sync_unsaved_changes()
+            self._show_unsaved_changes()
             return
         if error is not None:
             self._show_save_failure(label_path=request.filename, error=error)
@@ -2817,6 +2821,7 @@ class MainWindow(QtWidgets.QMainWindow):
             f"{label_path}\n{self._save_error_text(error=error)}"
         )
         self._status_bar.retry.show()
+        self._sync_unsaved_changes()
 
     def _retry_save(self) -> None:
         if self._failed_save_path is not None:
@@ -2827,14 +2832,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self._wait_for_save()
         assert self._document is not None
         revision = self._document.revision
-        self._document = self._document.prepare_save(path=label_path)
         try:
             request = self._capture_save_request(label_path=label_path)
             _save_request.write_save_request(request=request)
         except (AnnotationFileError, OSError, ValueError) as e:
-            self._document = self._document.write_failed(revision=revision)
+            self._document = self._document.write_failed()
             self._show_save_failure(label_path=label_path, error=e)
-            self._sync_unsaved_changes()
             self.show_error_message(
                 title=self.tr("Error Saving Annotation File"),
                 message=self.tr("<b>%s</b>") % self._save_error_text(error=e),
@@ -3664,12 +3667,7 @@ class MainWindow(QtWidgets.QMainWindow):
             image_path=image_path,
             annotation_file_path=annotation_file_path,
             history=history,
-            saved=None
-            if carry_prev_shapes
-            else SavedRevision(
-                revision=history.revision,
-                in_annotation_file=annotation_file_path is not None,
-            ),
+            saved=None if carry_prev_shapes else history.revision,
         )
         self._on_revision_changed()
         self._actions.delete_file.setEnabled(self.has_annotation_file())

@@ -75,17 +75,11 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
-class SavedRevision:
-    revision: Revision
-    in_annotation_file: bool
-
-
-@dataclass(frozen=True)
 class Document:
     image_path: str
     annotation_file_path: str | None
     history: History[Snapshot]
-    saved: SavedRevision | None
+    saved: Revision | None
     writing: bool = False
     discarded: bool = False
 
@@ -104,11 +98,7 @@ class Document:
     def has_unsaved_changes(self) -> bool:
         if self.discarded:
             return False
-        return (
-            self.writing
-            or self.saved is None
-            or self.history.revision != self.saved.revision
-        )
+        return self.writing or self.history.revision != self.saved
 
     def can_undo(self) -> bool:
         return self.history.can_undo()
@@ -146,7 +136,7 @@ class Document:
         return dataclasses.replace(
             self,
             history=history,
-            saved=SavedRevision(revision=history.revision, in_annotation_file=False),
+            saved=history.revision,
             discarded=False,
         )
 
@@ -167,15 +157,6 @@ class Document:
     def discard(self) -> Document:
         return dataclasses.replace(self, discarded=True)
 
-    def prepare_save(self, *, path: str) -> Document:
-        if (
-            path == self.annotation_file_path
-            and self.saved is not None
-            and self.saved.in_annotation_file
-        ):
-            return self
-        return dataclasses.replace(self, saved=None)
-
     def start_write(self) -> Document:
         return dataclasses.replace(self, writing=True)
 
@@ -183,13 +164,11 @@ class Document:
         return dataclasses.replace(
             self,
             annotation_file_path=path,
-            saved=SavedRevision(revision=revision, in_annotation_file=True),
+            saved=revision,
         )
 
-    def write_failed(self, *, revision: Revision) -> Document:
-        if self.saved is None or self.saved.revision != revision:
-            return self
-        return dataclasses.replace(self, saved=None)
+    def write_failed(self) -> Document:
+        return dataclasses.replace(self, saved=None, discarded=False)
 
     def writes_settled(self) -> Document:
         return dataclasses.replace(self, writing=False)

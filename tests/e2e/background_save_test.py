@@ -536,7 +536,7 @@ def test_undo_to_a_revision_still_writing_waits_for_its_second_write(
     assert win._status_bar.save.text() == "Saved"
 
 
-def test_undo_to_a_write_that_succeeded_before_a_queued_one_failed_is_clean(
+def test_undo_to_a_write_that_succeeded_before_a_queued_one_failed_stays_unsaved(
     *,
     main_win: MainWinFactory,
     qtbot: QtBot,
@@ -546,8 +546,8 @@ def test_undo_to_a_write_that_succeeded_before_a_queued_one_failed_is_clean(
     label_file = data_path / "annotated/2011_000003.json"
     win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": True})
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    answer_unsaved_changes_prompt(
-        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Cancel
     )
     release = threading.Event()
     entered: list[int] = []
@@ -569,9 +569,13 @@ def test_undo_to_a_write_that_succeeded_before_a_queued_one_failed_is_clean(
     qtbot.waitUntil(lambda: win._status_bar.save.text() == "Save failed")
 
     win._actions.undo.trigger()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
 
-    assert not has_unsaved_changes(win)
-    assert win._status_bar.save.text() == ""
+    assert entered == [0, 1, 2]
+    assert has_unsaved_changes(win)
+    assert win._status_bar.save.text() == "Save failed"
+    assert not win._can_continue()
+    assert len(prompts) == 1
 
 
 @pytest.mark.parametrize("undo_while_writing", [True, False])
