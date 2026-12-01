@@ -8,6 +8,7 @@ import pytest
 from labelme._core._annotation_file import Annotation
 from labelme._core._document import Document
 from labelme._core._document import History
+from labelme._core._document import SavedRevision
 from labelme._core._document import Snapshot
 from labelme._core._shape import ShapeDict
 from labelme._core._shape import ShapeId
@@ -113,7 +114,7 @@ def _loaded(*shapes: ShapeDict) -> Document:
         image_path="a.jpg",
         annotation_file_path="a.json",
         history=history,
-        saved_revision=history.revision,
+        saved=SavedRevision(revision=history.revision, in_annotation_file=True),
     )
 
 

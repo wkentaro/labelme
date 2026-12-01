@@ -75,11 +75,17 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
+class SavedRevision:
+    revision: Revision
+    in_annotation_file: bool
+
+
+@dataclass(frozen=True)
 class Document:
     image_path: str
     annotation_file_path: str | None
     history: History[Snapshot]
-    saved_revision: Revision | None
+    saved: SavedRevision | None
     writing: bool = False
     discarded: bool = False
 
@@ -98,7 +104,11 @@ class Document:
     def has_unsaved_changes(self) -> bool:
         if self.discarded:
             return False
-        return self.writing or self.history.revision != self.saved_revision
+        return (
+            self.writing
+            or self.saved is None
+            or self.history.revision != self.saved.revision
+        )
 
     def can_undo(self) -> bool:
         return self.history.can_undo()
@@ -134,7 +144,10 @@ class Document:
     def restart(self, *, snapshot: Snapshot) -> Document:
         history = self.history.restart(value=snapshot)
         return dataclasses.replace(
-            self, history=history, saved_revision=history.revision, discarded=False
+            self,
+            history=history,
+            saved=SavedRevision(revision=history.revision, in_annotation_file=False),
+            discarded=False,
         )
 
     def add_flags(self, *, keys: Iterable[str]) -> Document:
@@ -155,16 +168,22 @@ class Document:
         return dataclasses.replace(self, discarded=True)
 
     def prepare_save(self, *, path: str) -> Document:
-        if path == self.annotation_file_path:
+        if (
+            path == self.annotation_file_path
+            and self.saved is not None
+            and self.saved.in_annotation_file
+        ):
             return self
-        return dataclasses.replace(self, saved_revision=None)
+        return dataclasses.replace(self, saved=None)
 
     def start_write(self) -> Document:
         return dataclasses.replace(self, writing=True)
 
     def write_succeeded(self, *, path: str, revision: Revision) -> Document:
         return dataclasses.replace(
-            self, annotation_file_path=path, saved_revision=revision
+            self,
+            annotation_file_path=path,
+            saved=SavedRevision(revision=revision, in_annotation_file=True),
         )
 
     def writes_settled(self) -> Document:

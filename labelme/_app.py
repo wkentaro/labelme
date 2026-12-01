@@ -55,6 +55,7 @@ from ._core._annotation_file import ImageTooLargeError
 from ._core._document import Document
 from ._core._document import History
 from ._core._document import Revision
+from ._core._document import SavedRevision
 from ._core._document import Snapshot
 from ._core._save_request import SaveRequest
 from ._core._shape import ConvertBlocker
@@ -3660,7 +3661,12 @@ class MainWindow(QtWidgets.QMainWindow):
             image_path=image_path,
             annotation_file_path=annotation_file_path,
             history=history,
-            saved_revision=None if carry_prev_shapes else history.revision,
+            saved=None
+            if carry_prev_shapes
+            else SavedRevision(
+                revision=history.revision,
+                in_annotation_file=annotation_file_path is not None,
+            ),
         )
         self._on_revision_changed()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
