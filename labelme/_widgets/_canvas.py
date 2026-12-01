@@ -254,6 +254,19 @@ class _AiJob:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
+class _ShapeGeometries:
+    shapes: tuple[Shape, ...]
+
+    def __eq__(self, other: object, /) -> bool:
+        if not isinstance(other, _ShapeGeometries):
+            return NotImplemented
+        return len(self.shapes) == len(other.shapes) and all(
+            _shape.geometries_equal(a=a, b=b)
+            for a, b in zip(self.shapes, other.shapes, strict=True)
+        )
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
 class _AiFindAllDraft:
     """AI-Find All results not yet in shapes, with the prompts behind them."""
 
@@ -2910,7 +2923,7 @@ class Canvas(QtWidgets.QWidget):
             self._ai_suppress_existing_shape_matches,
             self._allow_out_of_bounds_points,
             self.pixmap.cacheKey(),
-            tuple(self.shapes),
+            _ShapeGeometries(shapes=tuple(self.shapes)),
         )
         # The guess is always a mask (see _ai_proposer). Only whether the
         # output is one changes what it matches, so the rest of the output

@@ -171,7 +171,13 @@ def shapes_equal(*, a: Shape, b: Shape) -> bool:
         b.other_data,
     ):
         return False
-    if not np.array_equal(a.points, b.points):
+    return geometries_equal(a=a, b=b)
+
+
+def geometries_equal(*, a: Shape, b: Shape) -> bool:
+    if a is b:
+        return True
+    if a.shape_type != b.shape_type or not np.array_equal(a.points, b.points):
         return False
     if a.mask is None or b.mask is None:
         return a.mask is b.mask

@@ -22,6 +22,7 @@ from ._model import RECTANGLE_POINT_COUNT
 from ._model import Shape
 from ._model import ShapeId
 from ._model import ShapeType
+from ._model import geometries_equal
 from ._model import shapes_equal
 from ._oriented_rectangle import get_rotation_handle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
@@ -46,6 +47,7 @@ __all__ = [
     "conversion_needs_detail",
     "convert_blocker",
     "convert_shape",
+    "geometries_equal",
     "get_rotation_handle",
     "image_extent",
     "mask_shape_box",
