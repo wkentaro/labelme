@@ -1888,7 +1888,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if revision != self._document.revision:
             self._sync_unsaved_changes()
             return
-        if error is not None and self._document.has_unsaved_changes():
+        if error is not None:
             self._show_save_failure(label_path=request.filename, error=error)
             return
         self._record_saved_annotation(label_path=request.filename)
