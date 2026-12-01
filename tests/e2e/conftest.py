@@ -352,6 +352,33 @@ def open_document(win: MainWindow, /) -> Document:
     return win._document
 
 
+def has_unsaved_changes(win: MainWindow, /) -> bool:
+    unsaved = win.windowTitle().endswith("*")
+    assert win._actions.save.isEnabled() == unsaved
+    return unsaved
+
+
+def answer_unsaved_changes_prompt(
+    *, monkeypatch: pytest.MonkeyPatch, response: QtWidgets.QMessageBox.StandardButton
+) -> list[str]:
+    prompts: list[str] = []
+
+    def answer(
+        *args: object, **_kwargs: object
+    ) -> QtWidgets.QMessageBox.StandardButton:
+        prompts.append(str(args[2]))
+        return response
+
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question", answer)
+    return prompts
+
+
+def nudge_shape_right(*, qtbot: QtBot, win: MainWindow, shape_index: int = 0) -> None:
+    canvas = win._canvas_widgets.canvas
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=shape_index)
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+
+
 def show_window_and_wait_for_imagedata(*, qtbot: QtBot, win: MainWindow) -> None:
     win.show()
 
