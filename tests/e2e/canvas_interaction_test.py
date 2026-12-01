@@ -1067,6 +1067,30 @@ def test_right_click_held_through_undo_and_select_all_opens_shape_context_menu(
     assert opened == ["shape"]
 
 
+def test_right_click_held_through_a_conversion_opens_shape_context_menu(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    opened = _record_context_menus(canvas=canvas, monkeypatch=monkeypatch)
+    shape = canvas.shapes[_SHAPE_INDEX]
+    assert shape.shape_type == "polygon"
+    pos = image_to_widget_pos(
+        canvas=canvas, image_pos=_shape_bounds(shape=shape).center()
+    )
+    hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=pos)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.RightButton, pos=pos)
+    annotated_win._actions.convert["rectangle"].trigger()
+    qtbot.mouseRelease(canvas, Qt.MouseButton.RightButton, pos=pos)
+
+    assert canvas.shapes[_SHAPE_INDEX].shape_type == "rectangle"
+    assert canvas.selected_shapes == [canvas.shapes[_SHAPE_INDEX]]
+    assert opened == ["shape"]
+
+
 def test_delete_point_after_an_arrow_key_nudge_keeps_the_nudge(
     *,
     qtbot: QtBot,
