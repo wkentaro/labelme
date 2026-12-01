@@ -30,7 +30,7 @@ from labelme._osam_worker import OsamWorker
 from labelme._widgets._label_dialog import LabelDialog
 from labelme._widgets._label_dialog import LabelDialogEntry
 
-from ..conftest import assert_labelfile_sanity
+from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
@@ -292,8 +292,8 @@ def test_text_prompt_creates_shapes(
             assert (shape.points <= [win._image.width(), win._image.height()]).all()
 
     out_file = str(tmp_path / "2011_000003.json")
-    win._save_label_file(save_as=False)
-    assert_labelfile_sanity(out_file)
+    win._save_annotation_file(save_as=False)
+    assert_annotation_file_sanity(out_file)
 
     win._actions.undo.trigger()
     assert not canvas.shapes

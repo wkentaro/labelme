@@ -5,9 +5,9 @@ import os
 import unicodedata
 from pathlib import Path
 
-from ._label_file import LABEL_FILE_SUFFIX
-from ._label_file import LabelFileReadError
-from ._label_file import read_label_file_image_path
+from ._annotation_file import ANNOTATION_FILE_SUFFIX
+from ._annotation_file import AnnotationFileReadError
+from ._annotation_file import read_annotation_file_image_path
 
 
 def resolve_label_path(
@@ -44,7 +44,7 @@ def find_label_path(
             image_path=image_path, output_dir=output_dir, root_prefix=root_prefix
         ),
     ]:
-        if label_file_belongs_to_image(
+        if annotation_file_belongs_to_image(
             label_path=candidate, image_path=image_path, cached=cached
         ):
             return str(candidate)
@@ -82,8 +82,8 @@ def _label_names_in(*, parent: Path, image: Path) -> list[Path]:
     # one folder (x.jpg, x.png) cannot both have it, so the next one keeps its
     # extension (x.png.json).
     return [
-        parent / f"{image.stem}{LABEL_FILE_SUFFIX}",
-        parent / f"{image.name}{LABEL_FILE_SUFFIX}",
+        parent / f"{image.stem}{ANNOTATION_FILE_SUFFIX}",
+        parent / f"{image.name}{ANNOTATION_FILE_SUFFIX}",
     ]
 
 
@@ -101,7 +101,7 @@ def relative_to_root(*, path: str, root_prefix: str | None) -> str | None:
     return relative
 
 
-def label_file_belongs_to_image(
+def annotation_file_belongs_to_image(
     *, label_path: Path, image_path: str, cached: bool
 ) -> bool:
     # An Annotation File records its Image in imagePath; the file name alone
@@ -152,8 +152,8 @@ def _read_stored_image_path_cached(
 
 def _read_stored_image_path(*, label_path: str) -> str | None:
     try:
-        image_path = read_label_file_image_path(filename=label_path)
-    except LabelFileReadError:
+        image_path = read_annotation_file_image_path(filename=label_path)
+    except AnnotationFileReadError:
         return None
     return str(Path(label_path).parent / image_path)
 
@@ -182,7 +182,7 @@ def comparable_stem(*, path: str) -> str:
     return unicodedata.normalize("NFC", Path(path).stem).casefold()
 
 
-def has_label_file(
+def has_annotation_file(
     *, image_path: str, output_dir: Path | None, root_prefix: str | None
 ) -> bool:
     return (

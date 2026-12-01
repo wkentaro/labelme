@@ -10,7 +10,7 @@ from PySide6 import QtGui
 from PySide6 import QtWidgets
 from pytestqt.qtbot import QtBot
 
-from labelme._core._label_file import read_label_file
+from labelme._core._annotation_file import read_annotation_file
 
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
@@ -111,10 +111,10 @@ def test_jpeg2000_annotation_round_trip(
         label="object",
         vertices=((0.2, 0.2), (0.8, 0.2), (0.5, 0.8)),
     )
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     win._wait_for_save()
     annotation_path = image_path.with_suffix(".json")
-    annotation = read_label_file(filename=str(annotation_path))
+    annotation = read_annotation_file(filename=str(annotation_path))
     assert annotation.image_path == image_path.name
     assert len(annotation.shapes) == 1
     assert annotation.shapes[0]["label"] == "object"

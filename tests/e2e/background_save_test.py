@@ -148,7 +148,7 @@ def test_transitions_wait_for_active_writer(
     QtCore.QTimer.singleShot(50, release.set)
     if action == "save_as":
         monkeypatch.setattr(raw_win, "prompt_save_file_path", lambda: str(new_path))
-        raw_win._save_label_file(save_as=True)
+        raw_win._save_annotation_file(save_as=True)
         _edit(win=raw_win, x=3)
         qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
         assert writes[-1].filename == str(new_path)
@@ -232,7 +232,7 @@ def test_retry_preserves_failed_save_as_destination(
     raw_win._actions.save_auto.setChecked(True)
     _edit(win=raw_win, x=1)
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
-    old_path = Path(raw_win.current_label_file_path())
+    old_path = Path(raw_win.current_annotation_file_path())
     destination = tmp_path / "renamed.json"
     original = labelme._save_writer.write_save_request
 
@@ -243,7 +243,7 @@ def test_retry_preserves_failed_save_as_destination(
     monkeypatch.setattr(raw_win, "show_error_message", lambda **_kwargs: 0)
     monkeypatch.setattr(labelme._save_writer, "write_save_request", fail)
     monkeypatch.setattr(labelme._core._save_request, "write_save_request", fail)
-    raw_win._save_label_file(save_as=True)
+    raw_win._save_annotation_file(save_as=True)
     assert raw_win._status_bar.save.text() == "Save failed"
     monkeypatch.setattr(labelme._save_writer, "write_save_request", original)
     monkeypatch.setattr(labelme._core._save_request, "write_save_request", original)
@@ -265,7 +265,7 @@ def test_edit_during_manual_retry_does_not_leave_saving_status(
     raw_win._actions.save_auto.setChecked(False)
     _edit(win=raw_win, x=1)
     raw_win._show_save_failure(
-        label_path=raw_win.current_label_file_path(),
+        label_path=raw_win.current_annotation_file_path(),
         error=PermissionError("read-only output"),
     )
     raw_win._status_bar.retry.click()
@@ -291,11 +291,13 @@ def test_output_directory_replaces_save_as_target_for_open_json(
     raw_win._actions.save_auto.setChecked(True)
     _edit(win=raw_win, x=1)
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
-    assert raw_win._load_file(image_or_label_path=raw_win.current_label_file_path())
+    assert raw_win._load_file(
+        image_or_label_path=raw_win.current_annotation_file_path()
+    )
     assert raw_win._file_list_image_path is None
     previous = tmp_path / "previous.json"
     monkeypatch.setattr(raw_win, "prompt_save_file_path", lambda: str(previous))
-    raw_win._save_label_file(save_as=True)
+    raw_win._save_annotation_file(save_as=True)
     output = tmp_path / "other-output"
     output.mkdir()
     monkeypatch.setattr(
@@ -304,7 +306,7 @@ def test_output_directory_replaces_save_as_target_for_open_json(
     raw_win.prompt_output_dir()
     _edit(win=raw_win, x=2)
     qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
-    assert Path(raw_win.current_label_file_path()).parent == output
+    assert Path(raw_win.current_annotation_file_path()).parent == output
     assert json.loads(previous.read_text())["shapes"][0]["points"][0][0] == 1
 
 
@@ -324,7 +326,7 @@ def test_manual_save_supersedes_pending_edits_and_marks_clean(
     _edit(win=raw_win, x=1)
     qtbot.waitUntil(entered.is_set)
     _edit(win=raw_win, x=2)
-    path = raw_win.current_label_file_path()
+    path = raw_win.current_annotation_file_path()
     QtCore.QTimer.singleShot(50, release.set)
     assert raw_win.save_labels(label_path=path)
     assert json.loads(Path(path).read_text())["shapes"][0]["points"][0][0] == 2
@@ -383,7 +385,7 @@ def test_manual_save_uses_first_auto_save_destination(
 
     monkeypatch.setattr(raw_win, "prompt_save_file_path", reject_prompt)
     QtCore.QTimer.singleShot(50, release.set)
-    raw_win._save_label_file(save_as=False)
+    raw_win._save_annotation_file(save_as=False)
     assert open_document(raw_win).annotation_file_path == writes[0].filename
     assert (
         json.loads(Path(writes[0].filename).read_text())["shapes"][0]["points"][0][0]
@@ -418,7 +420,7 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
 
     monkeypatch.setattr(raw_win, "prompt_save_file_path", choose_path)
     QtCore.QTimer.singleShot(50, release.set)
-    raw_win._save_label_file(save_as=action != "save")
+    raw_win._save_annotation_file(save_as=action != "save")
     if action == "cancel_save_as":
         assert raw_win._save_writer.is_busy
         assert raw_win._is_changed

@@ -137,8 +137,8 @@ def test_annotation_folder_menu_needs_an_opened_folder(
     assert footer.isVisibleTo(win)
 
     # An opened annotation file has no folder to remember the choice for.
-    label_file = next((data_path / "annotated").glob("*.json"))
-    win._load_from_file_or_dir(file_or_dir=str(label_file))
+    annotation_file = next((data_path / "annotated").glob("*.json"))
+    win._load_from_file_or_dir(file_or_dir=str(annotation_file))
     assert not change.isEnabled()
     assert not footer.isVisibleTo(win)
 
@@ -169,7 +169,7 @@ def test_opened_annotation_file_leaves_the_folders_annotation_folder(
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
     qtbot.keyPress(canvas, Qt.Key.Key_Right)
     qtbot.keyRelease(canvas, Qt.Key.Key_Right)
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     win.mark_clean()
 
@@ -241,11 +241,11 @@ def test_failed_folder_open_keeps_each_image_on_its_own_annotation_folder(
         "getSaveFileName",
         lambda *_args, dir, **_kwargs: (dir, ""),
     )
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     assert (first_folder / f"{Path(first_image).stem}.json").exists()
 
     win._load_from_file_or_dir(file_or_dir=str(second_images / "02-valid.jpg"))
-    assert win.current_label_file_path() == str(second_folder / "02-valid.json")
+    assert win.current_annotation_file_path() == str(second_folder / "02-valid.json")
 
 
 def test_failed_folder_open_keeps_another_images_annotation_file(
@@ -272,12 +272,12 @@ def test_failed_folder_open_keeps_another_images_annotation_file(
     win = main_win(file_or_dir=first_images)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     assert open_document(win).image_path == str(first_images / "a.jpg")
-    assert not win.has_label_file()
+    assert not win.has_annotation_file()
 
     win._load_from_file_or_dir(file_or_dir=str(second_images))
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert open_document(win).image_path == str(first_images / "a.jpg")
-    assert not win.has_label_file()
+    assert not win.has_annotation_file()
 
     win.mark_dirty()
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
@@ -526,7 +526,7 @@ def test_footer_counts_annotated_images(
     monkeypatch.setattr(
         win, "prompt_save_file_path", lambda: str(out / "2011_000003.json")
     )
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: _footer_text(win=win) == "1 of 3 annotated in out")
 
     # Images hidden by the search box still count.
@@ -574,7 +574,7 @@ def test_footer_counts_saves_and_deletes_of_a_hidden_image(
     monkeypatch.setattr(
         win, "prompt_save_file_path", lambda: str(out / "2011_000003.json")
     )
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: (out / "2011_000003.json").exists())
     assert _footer_text(win=win) == "1 of 3 annotated in out"
 
@@ -647,7 +647,7 @@ def test_save_rechecks_only_images_sharing_its_stem(
     stems: list[str] = []
     checked: list[str] = []
     comparable_stem = _label_path.comparable_stem
-    has_label_file = _label_path.has_label_file
+    has_annotation_file = _label_path.has_annotation_file
     monkeypatch.setattr(
         _label_path,
         "comparable_stem",
@@ -655,9 +655,9 @@ def test_save_rechecks_only_images_sharing_its_stem(
     )
     monkeypatch.setattr(
         _label_path,
-        "has_label_file",
+        "has_annotation_file",
         lambda **kwargs: (
-            checked.append(kwargs["image_path"]) or has_label_file(**kwargs)
+            checked.append(kwargs["image_path"]) or has_annotation_file(**kwargs)
         ),
     )
 
@@ -684,7 +684,7 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
         shutil.copy(data_path / "raw" / "2011_000003.jpg", images / name)
     win = main_win(file_or_dir=images)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    monkeypatch.setattr(win, "prompt_save_file_path", win.current_label_file_path)
+    monkeypatch.setattr(win, "prompt_save_file_path", win.current_annotation_file_path)
 
     def open_x_png() -> None:
         win._docks.file_list.setCurrentRow(1)
@@ -692,7 +692,7 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
         assert open_document(win).image_path == str(images / "x.png")
 
     def save() -> None:
-        win._save_label_file(save_as=False)
+        win._save_annotation_file(save_as=False)
         qtbot.waitUntil(lambda: not win._save_writer.is_busy)
 
     save()
@@ -715,7 +715,7 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
     win.mark_dirty()
     # The default destination, as Auto Save and Retry use it; only a
     # destination confirmed in the Save dialog may replace another's file.
-    assert not win.save_labels(label_path=win.current_label_file_path())
+    assert not win.save_labels(label_path=win.current_annotation_file_path())
     assert len(critical_messages) == 1
     assert "another Image" in critical_messages[0]
     assert (images / "x.json").read_text() == taken
@@ -747,7 +747,7 @@ def test_same_named_images_in_subfolders_keep_separate_annotations(
         return dir, ""
 
     monkeypatch.setattr(QtWidgets.QFileDialog, "getSaveFileName", save_file_name)
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: (out / "a" / "0001.json").exists())
     assert _check_states(win=win) == [Qt.CheckState.Checked, Qt.CheckState.Unchecked]
 
@@ -756,7 +756,7 @@ def test_same_named_images_in_subfolders_keep_separate_annotations(
         lambda: open_document(win).image_path == str(images / "b" / "0001.jpg")
     )
     assert open_document(win).annotation_file_path is None
-    win._save_label_file(save_as=False)
+    win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: (out / "b" / "0001.json").exists())
     assert _check_states(win=win) == [Qt.CheckState.Checked] * 2
 

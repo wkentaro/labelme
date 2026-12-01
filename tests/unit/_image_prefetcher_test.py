@@ -10,7 +10,7 @@ import pytest
 from PySide6 import QtGui
 
 from labelme import _image_prefetcher
-from labelme._core._label_file import read_image_file
+from labelme._core._annotation_file import read_image_file
 from labelme._image_prefetcher import ImagePrefetcher
 
 

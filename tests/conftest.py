@@ -119,7 +119,7 @@ def set_allocation_limit(
     QImageReader.setAllocationLimit(original_limit)
 
 
-def assert_labelfile_sanity(filename: str, /) -> None:
+def assert_annotation_file_sanity(filename: str, /) -> None:
     label_path = Path(filename)
     assert label_path.exists()
 

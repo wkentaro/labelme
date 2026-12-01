@@ -17,7 +17,7 @@ import labelme._core._save_request
 from labelme._app import MainWindow
 from labelme._widgets._shape_render import bounds as _shape_bounds
 
-from ..conftest import assert_labelfile_sanity
+from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
@@ -75,8 +75,8 @@ def test_auto_save_on_shape_move(
     tmp_path: Path,
     pause: bool,
 ) -> None:
-    label_file = tmp_path / Path(_TEST_FILE_NAME).name
-    assert not label_file.exists()
+    annotation_file = tmp_path / Path(_TEST_FILE_NAME).name
+    assert not annotation_file.exists()
 
     canvas = _auto_save_win._canvas_widgets.canvas
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
@@ -88,9 +88,9 @@ def test_auto_save_on_shape_move(
     new_center = _shape_bounds(shape=canvas.selected_shapes[0]).center()
     assert abs((new_center.x() - original_center.x()) - 5.0) < 1.0
 
-    qtbot.waitUntil(label_file.exists)
+    qtbot.waitUntil(annotation_file.exists)
     qtbot.waitUntil(lambda: not _auto_save_win._save_writer.is_busy)
-    assert_labelfile_sanity(str(label_file))
+    assert_annotation_file_sanity(str(annotation_file))
 
     close_or_pause(qtbot=qtbot, widget=_auto_save_win, pause=pause)
 
@@ -118,7 +118,7 @@ def test_enabling_auto_save_on_dirty_annotation_clears_dirty_state(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
-    label_file = tmp_path / Path(_TEST_FILE_NAME).name
+    annotation_file = tmp_path / Path(_TEST_FILE_NAME).name
     canvas = win._canvas_widgets.canvas
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
     qtbot.keyPress(canvas, Qt.Key.Key_Right)
@@ -127,7 +127,7 @@ def test_enabling_auto_save_on_dirty_annotation_clears_dirty_state(
     assert win._is_changed
     assert win._actions.save.isEnabled()
     assert win.windowTitle().endswith("*")
-    assert not label_file.exists()
+    assert not annotation_file.exists()
 
     win._actions.save_auto.setChecked(True)
     draw_and_commit_polygon(
@@ -137,9 +137,9 @@ def test_enabling_auto_save_on_dirty_annotation_clears_dirty_state(
         vertices=_VERTICES,
     )
 
-    qtbot.waitUntil(label_file.exists)
+    qtbot.waitUntil(annotation_file.exists)
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
-    with open(label_file) as f:
+    with open(annotation_file) as f:
         saved_labels = [shape["label"] for shape in json.load(f)["shapes"]]
     assert "auto-saved" in saved_labels
     assert not win._is_changed
@@ -162,7 +162,7 @@ def test_auto_save_on_undo(
     tmp_path: Path,
     pause: bool,
 ) -> None:
-    label_file = tmp_path / Path(_TEST_FILE_NAME).name
+    annotation_file = tmp_path / Path(_TEST_FILE_NAME).name
 
     canvas = _auto_save_win._canvas_widgets.canvas
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
@@ -172,7 +172,7 @@ def test_auto_save_on_undo(
 
     qtbot.keyPress(canvas, Qt.Key.Key_Right)
     qtbot.keyRelease(canvas, Qt.Key.Key_Right)
-    qtbot.waitUntil(label_file.exists)
+    qtbot.waitUntil(annotation_file.exists)
 
     _auto_save_win.undo_shape_edit()
     qtbot.waitUntil(lambda: not _auto_save_win._save_writer.is_busy)
@@ -180,11 +180,11 @@ def test_auto_save_on_undo(
     restored_center = _shape_bounds(shape=canvas.shapes[0]).center()
     assert abs(restored_center.x() - original_center.x()) < 1.0
 
-    with open(label_file) as f:
+    with open(annotation_file) as f:
         saved_xs = [x for x, _ in json.load(f)["shapes"][0]["points"]]
     assert abs(min(saved_xs) - min(x for x, _ in original_points)) < 1.0
 
-    assert_labelfile_sanity(str(label_file))
+    assert_annotation_file_sanity(str(annotation_file))
 
     close_or_pause(qtbot=qtbot, widget=_auto_save_win, pause=pause)
 
@@ -196,7 +196,7 @@ def test_auto_save_on_undo_of_first_shape(
     tmp_path: Path,
     pause: bool,
 ) -> None:
-    label_file = tmp_path / f"{Path(_RAW_FILE_NAME).stem}.json"
+    annotation_file = tmp_path / f"{Path(_RAW_FILE_NAME).stem}.json"
     canvas = _raw_auto_save_win._canvas_widgets.canvas
 
     draw_and_commit_polygon(
@@ -208,7 +208,7 @@ def test_auto_save_on_undo_of_first_shape(
 
     assert _raw_auto_save_win._actions.undo.isEnabled()
     qtbot.waitUntil(lambda: not _raw_auto_save_win._save_writer.is_busy)
-    with label_file.open() as f:
+    with annotation_file.open() as f:
         assert len(json.load(f)["shapes"]) == 1
 
     _raw_auto_save_win._actions.undo.trigger()
@@ -218,7 +218,7 @@ def test_auto_save_on_undo_of_first_shape(
     assert not canvas.can_restore_shape
     assert not _raw_auto_save_win._actions.undo.isEnabled()
     qtbot.waitUntil(lambda: not _raw_auto_save_win._save_writer.is_busy)
-    with label_file.open() as f:
+    with annotation_file.open() as f:
         assert json.load(f)["shapes"] == []
 
     close_or_pause(qtbot=qtbot, widget=_raw_auto_save_win, pause=pause)
@@ -232,8 +232,8 @@ def test_failed_auto_save_keeps_annotation_dirty_and_allows_manual_retry(
     tmp_path: Path,
     pause: bool,
 ) -> None:
-    label_file = tmp_path / f"{Path(_RAW_FILE_NAME).stem}.json"
-    assert not label_file.exists()
+    annotation_file = tmp_path / f"{Path(_RAW_FILE_NAME).stem}.json"
+    assert not annotation_file.exists()
     qtbot.waitUntil(lambda: not _raw_auto_save_win._save_writer.is_busy)
     assert not _raw_auto_save_win.windowTitle().endswith("*")
 
@@ -247,13 +247,13 @@ def test_failed_auto_save_keeps_annotation_dirty_and_allows_manual_retry(
 
     monkeypatch.setattr(QMessageBox, "critical", _record_critical)
 
-    original_write_label_file = labelme._core._save_request.write_label_file
+    original_write_annotation_file = labelme._core._save_request.write_annotation_file
 
     def _raise_permission_error(*_args: object, **_kwargs: object) -> None:
         raise PermissionError("read-only output directory")
 
     monkeypatch.setattr(
-        labelme._core._save_request, "write_label_file", _raise_permission_error
+        labelme._core._save_request, "write_annotation_file", _raise_permission_error
     )
 
     draw_and_commit_polygon(
@@ -298,17 +298,19 @@ def test_failed_auto_save_keeps_annotation_dirty_and_allows_manual_retry(
     assert _raw_auto_save_win.isVisible()
 
     monkeypatch.setattr(
-        labelme._core._save_request, "write_label_file", original_write_label_file
+        labelme._core._save_request,
+        "write_annotation_file",
+        original_write_annotation_file,
     )
     monkeypatch.setattr(
-        _raw_auto_save_win, "prompt_save_file_path", lambda: str(label_file)
+        _raw_auto_save_win, "prompt_save_file_path", lambda: str(annotation_file)
     )
     _raw_auto_save_win._status_bar.retry.click()
 
-    qtbot.waitUntil(label_file.exists, timeout=3000)
+    qtbot.waitUntil(annotation_file.exists, timeout=3000)
     qtbot.waitUntil(lambda: not _raw_auto_save_win._save_writer.is_busy)
-    assert_labelfile_sanity(str(label_file))
-    with open(label_file) as f:
+    assert_annotation_file_sanity(str(annotation_file))
+    with open(annotation_file) as f:
         saved_shapes = json.load(f)["shapes"]
     assert len(saved_shapes) == 1
     assert saved_shapes[0]["label"] == "cat"
@@ -317,7 +319,7 @@ def test_failed_auto_save_keeps_annotation_dirty_and_allows_manual_retry(
     assert not _raw_auto_save_win._actions.save.isEnabled()
 
     monkeypatch.setattr(
-        labelme._core._save_request, "write_label_file", _raise_permission_error
+        labelme._core._save_request, "write_annotation_file", _raise_permission_error
     )
     qtbot.keyPress(canvas, Qt.Key.Key_Right)
     qtbot.keyRelease(canvas, Qt.Key.Key_Right)
@@ -353,7 +355,7 @@ def test_failed_auto_save_stays_nonmodal_after_target_changes(
         raise PermissionError("read-only output directory")
 
     monkeypatch.setattr(
-        labelme._core._save_request, "write_label_file", _raise_permission_error
+        labelme._core._save_request, "write_annotation_file", _raise_permission_error
     )
 
     draw_and_commit_polygon(
@@ -421,7 +423,7 @@ def test_auto_save_checks_the_existing_file_off_the_gui_thread(
     win = _auto_save_win
     win.mark_dirty()
     qtbot.waitUntil(lambda: not win._is_changed)
-    original = labelme._core._save_request.label_file_belongs_to_image
+    original = labelme._core._save_request.annotation_file_belongs_to_image
     on_gui_thread: list[bool] = []
 
     def record(*, label_path: Path, image_path: str, cached: bool) -> bool:
@@ -430,7 +432,7 @@ def test_auto_save_checks_the_existing_file_off_the_gui_thread(
 
     # The check parses the whole Annotation File, embedded image included.
     monkeypatch.setattr(
-        labelme._core._save_request, "label_file_belongs_to_image", record
+        labelme._core._save_request, "annotation_file_belongs_to_image", record
     )
 
     win.mark_dirty()
@@ -446,7 +448,7 @@ def test_auto_save_keeps_a_file_replaced_with_another_images_annotations(
     win.mark_dirty()
     qtbot.waitUntil(lambda: not win._is_changed)
     assert win._document is not None
-    label_path = Path(win.current_label_file_path())
+    label_path = Path(win.current_annotation_file_path())
     # Another program replaces the file with another Image's annotations.
     other_image = label_path.with_name("other.jpg")
     other_image.write_bytes(Path(open_document(win).image_path).read_bytes())

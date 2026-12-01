@@ -76,3 +76,10 @@ The Qt binding is now PySide6, not PyQt5. `Shape` lives in the
 `labelme/_core/_shape/` package (`_model.py`), not `_shape.py`. The headless
 example scripts listed above no longer import labelme, because `examples/`
 is self-contained.
+
+## Amendment (2026-12): the codec is named after the Annotation File
+
+The codec module is now `labelme/_core/_annotation_file.py`, tested by
+`tests/unit/_annotation_file_test.py`. Its entry points are
+`read_annotation_file` / `write_annotation_file` and the `AnnotationFileError`
+hierarchy. The names above are the ones in use when each decision was made.

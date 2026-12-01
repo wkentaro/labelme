@@ -133,9 +133,9 @@ def test_delete_shapes_without_confirmation_and_undo(
     canvas.shapes[0].description = "Restore this annotation"
     canvas.shapes[0].flags = {"reviewed": True}
     win._commit_shapes(shapes=canvas.shapes)
-    label_file = tmp_path / Path(ANNOTATED_FILE_NAME).name
+    annotation_file = tmp_path / Path(ANNOTATED_FILE_NAME).name
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
-    with open(label_file) as f:
+    with open(annotation_file) as f:
         saved_shapes = json.load(f)["shapes"]
     labels = [shape.label for shape in canvas.shapes]
     rows = _get_shape_list_labels(win=win)
@@ -159,7 +159,7 @@ def test_delete_shapes_without_confirmation_and_undo(
     )
 
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
-    with open(label_file) as f:
+    with open(annotation_file) as f:
         assert json.load(f)["shapes"] == saved_shapes[delete_count:]
 
     assert win._actions.undo.isEnabled()
@@ -169,7 +169,7 @@ def test_delete_shapes_without_confirmation_and_undo(
     assert [shape.label for shape in canvas.shapes] == labels
     assert _get_shape_list_labels(win=win) == rows
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
-    with open(label_file) as f:
+    with open(annotation_file) as f:
         assert json.load(f)["shapes"] == saved_shapes
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)

@@ -13,11 +13,11 @@ from hypothesis import strategies as st
 from hypothesis.extra.numpy import array_shapes
 from hypothesis.extra.numpy import arrays
 
+from labelme._core._annotation_file import _RESERVED_TOP_LEVEL_KEYS
+from labelme._core._annotation_file import Annotation
+from labelme._core._annotation_file import read_annotation_file
+from labelme._core._annotation_file import write_annotation_file
 from labelme._core._image_codec import img_arr_to_data
-from labelme._core._label_file import _RESERVED_TOP_LEVEL_KEYS
-from labelme._core._label_file import Annotation
-from labelme._core._label_file import read_label_file
-from labelme._core._label_file import write_label_file
 from labelme._core._shape import CIRCLE_POINT_COUNT
 from labelme._core._shape import LINE_POINT_COUNT
 from labelme._core._shape import MIN_LINESTRIP_POINT_COUNT
@@ -104,7 +104,7 @@ def _comparable(*, shapes: list[ShapeDict]) -> list[dict[str, Any]]:
     height=st.integers(min_value=1, max_value=32),
     data=st.data(),
 )
-def test_read_label_file_returns_what_write_label_file_wrote(
+def test_read_annotation_file_returns_what_write_annotation_file_wrote(
     *, width: int, height: int, data: st.DataObject
 ) -> None:
     annotation = Annotation(
@@ -125,14 +125,14 @@ def test_read_label_file_returns_what_write_label_file_wrote(
 
     with tempfile.TemporaryDirectory() as directory:
         filename = str(Path(directory) / "annotation.json")
-        write_label_file(
+        write_annotation_file(
             filename=filename,
             annotation=annotation,
             image_height=height,
             image_width=width,
             save_image_data=True,
         )
-        loaded = read_label_file(filename=filename)
+        loaded = read_annotation_file(filename=filename)
 
     assert loaded.image_path == PureWindowsPath(annotation.image_path).as_posix()
     assert loaded.image_data == annotation.image_data

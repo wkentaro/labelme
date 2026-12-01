@@ -28,7 +28,7 @@ from . import _config
 from . import _locale
 from ._app import MainWindow
 from ._core import _yaml
-from ._core._label_file import is_label_file_path
+from ._core._annotation_file import is_annotation_file_path
 from ._utils import apply_color_theme
 from ._utils import new_icon
 
@@ -412,7 +412,7 @@ def main() -> None:
 
     output_dir = None
     if output is not None:
-        if is_label_file_path(filename=output):
+        if is_annotation_file_path(filename=output):
             parser.error(
                 f"--output expects a folder path, but '{output}' looks like a file."
                 " Remove the .json extension or provide a folder path."

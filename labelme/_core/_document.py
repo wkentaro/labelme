@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._label_file import Annotation
+from ._annotation_file import Annotation
 from ._shape import ShapeDict
 
 
