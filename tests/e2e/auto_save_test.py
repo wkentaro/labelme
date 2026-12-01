@@ -479,9 +479,11 @@ def test_auto_save_keeps_an_edit_in_its_own_image_file_across_navigation(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     assert open_document(win).image_path == str(folder / "2011_000003.jpg")
     canvas = win._canvas_widgets.canvas
+    loaded_points = canvas.shapes[0].points.copy()
 
     nudge_shape_right(qtbot=qtbot, win=win)
     edited_points = canvas.shapes[0].points.copy()
+    assert not np.allclose(edited_points, loaded_points)
     win._actions.open_next_img.trigger()
     qtbot.waitUntil(
         lambda: open_document(win).image_path == str(folder / "2011_000006.jpg")

@@ -198,6 +198,7 @@ def test_undo_after_an_edit_undoes_the_later_hide(
     nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
     nudged_points = canvas.shapes[0].points.copy()
     label_list[1].setCheckState(Qt.CheckState.Unchecked)
+    assert not canvas.shapes[1].visible
 
     win._actions.undo.trigger()
 

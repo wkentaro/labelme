@@ -470,22 +470,26 @@ def test_undo_while_an_auto_save_writes_saves_the_undone_shapes(
     entered = threading.Event()
     release = threading.Event()
     original = labelme._save_writer.write_save_request
+    written_points: list[list[list[float]]] = []
 
     def write(*, request: SaveRequest) -> None:
         if not entered.is_set():
             entered.set()
             assert release.wait(5), "test did not release the writer"
         original(request=request)
+        written_points.append(json.loads(label_file.read_text())["shapes"][0]["points"])
 
     monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
     nudge_shape_right(qtbot=qtbot, win=win)
+    nudged_points = win._canvas_widgets.canvas.shapes[0].points.copy()
     qtbot.waitUntil(entered.is_set)
 
     win._actions.undo.trigger()
     release.set()
 
     qtbot.waitUntil(lambda: win._status_bar.save.text() == "Saved")
-    saved_points = json.loads(label_file.read_text())["shapes"][0]["points"]
-    assert np.allclose(saved_points, loaded_points)
+    assert len(written_points) == 2
+    assert np.allclose(written_points[0], nudged_points)
+    assert np.allclose(written_points[1], loaded_points)
     assert np.allclose(win._canvas_widgets.canvas.shapes[0].points, loaded_points)
     assert not has_unsaved_changes(win)

@@ -159,6 +159,7 @@ def test_undo_skips_an_image_flag_toggle(
     loaded_points = canvas.shapes[0].points.copy()
     flag = win._docks.flag_list.item(0)
     nudge_shape_right(qtbot=qtbot, win=win)
+    assert not np.array_equal(canvas.shapes[0].points, loaded_points)
     flag.setCheckState(Qt.CheckState.Checked)
 
     win._actions.undo.trigger()
