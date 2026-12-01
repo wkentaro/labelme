@@ -167,7 +167,7 @@ def test_drag_right_after_unlock_is_recorded(
     )
 
     # No pointer move before the press, so the canvas has no hovered shape.
-    with qtbot.waitSignal(canvas.shape_moved, timeout=1000):
+    with qtbot.waitSignal(canvas.edited, timeout=1000):
         drag_canvas(
             qtbot=qtbot,
             canvas=canvas,

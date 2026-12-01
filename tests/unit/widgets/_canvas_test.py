@@ -836,36 +836,6 @@ def _make_rectangle(*, label: str | None) -> Shape:
     )
 
 
-def test_set_last_label_applies_only_to_trailing_unlabeled_run(
-    *,
-    canvas: Canvas,
-) -> None:
-    # After the label dialog is accepted, _app labels the batch of just-drawn
-    # shapes via set_last_label. Those are the trailing run of still-unlabeled
-    # shapes; the backward scan must stop at the nearest labeled shape, leaving
-    # both it and any unlabeled shape before it untouched.
-    stale = _make_rectangle(label=None)
-    labeled = _make_rectangle(label="old")
-    fresh_a = _make_rectangle(label=None)
-    fresh_b = _make_rectangle(label=None)
-    canvas.load_shapes(shapes=[stale, labeled, fresh_a, fresh_b])
-
-    updated = canvas.set_last_label(text="new", flags={"occluded": True})
-
-    assert updated == [fresh_a, fresh_b]
-    assert stale.label is None
-    assert labeled.label == "old"
-    assert fresh_a.label == "new"
-    assert fresh_b.label == "new"
-    assert fresh_a.flags == {"occluded": True}
-    assert fresh_b.flags == {"occluded": True}
-
-
-def test_set_last_label_rejects_empty_text(*, canvas: Canvas) -> None:
-    with pytest.raises(ValueError, match="text must not be empty"):
-        canvas.set_last_label(text="", flags={})
-
-
 def test_finalize_with_empty_inference_resets_state_and_notifies(
     *, canvas: Canvas, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1044,7 +1014,7 @@ def test_delete_selected_keeps_hidden_shape(*, canvas: Canvas) -> None:
     canvas.load_shapes(shapes=[shown, hidden])
     canvas.selected_shapes = [shown, hidden]
 
-    assert canvas.delete_selected() == [shown]
+    canvas.delete_selected()
 
     assert canvas.shapes == [hidden]
     assert canvas.selected_shapes == [hidden]
@@ -1117,7 +1087,7 @@ def ai_existing_shape_highlight_harness(
     )
     new_shape_emissions: list[None] = []
     no_shapes_emissions: list[None] = []
-    canvas.new_shape.connect(lambda: new_shape_emissions.append(None))
+    canvas.edited.connect(lambda _shapes: new_shape_emissions.append(None))
     canvas.inference_produced_no_shapes.connect(
         lambda: no_shapes_emissions.append(None)
     )
@@ -1232,9 +1202,6 @@ def test_finalize_paints_new_shape_before_notifying(
     monkeypatch: pytest.MonkeyPatch,
     create_mode: str,
 ) -> None:
-    # new_shape's handler blocks on the modal label dialog, so the committed
-    # shape must already be on screen when it fires. Point and AI-Segment can
-    # finalize without first painting a matching preview.
     inferred = Shape(
         shape_type="polygon",
         points=np.array([(1, 1), (9, 1), (9, 9)], dtype=np.float64),
@@ -1260,7 +1227,12 @@ def test_finalize_paints_new_shape_before_notifying(
 
     monkeypatch.setattr(canvas, "_render_canvas", record_then_render)
     counts_when_notified: list[int] = []
-    canvas.new_shape.connect(lambda: counts_when_notified.extend(painted_shape_counts))
+
+    def label(_shapes: list[Shape]) -> bool:
+        counts_when_notified.extend(painted_shape_counts)
+        return True
+
+    canvas.label_new_shapes = label
 
     canvas.create_mode = create_mode
     if create_mode == "point":
@@ -2226,11 +2198,11 @@ def test_cancelled_label_after_a_key_closes_a_held_stroke_prompts_once(
     canvas.set_editing(value=False, create_mode="polygon")
     label_prompts: list[None] = []
 
-    def cancel_label() -> None:
+    def cancel_label(_shapes: list[Shape]) -> bool:
         label_prompts.append(None)
-        canvas.undo_last_line()
+        return False
 
-    canvas.new_shape.connect(cancel_label)
+    canvas.label_new_shapes = cancel_label
     qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(20, 20))
     for x, y in [(60, 20), (60, 40), (21, 21)]:
         _send_drag_move(canvas=canvas, x=x, y=y)
@@ -2340,7 +2312,7 @@ def test_polygon_drag_shows_origin_close_target_and_release_closes(
     assert canvas.grab().toImage().pixelColor(20, 12) == QtGui.QColor("white")
 
     new_shape_emissions: list[None] = []
-    canvas.new_shape.connect(lambda: new_shape_emissions.append(None))
+    canvas.edited.connect(lambda _shapes: new_shape_emissions.append(None))
     qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(21, 21))
     assert canvas._current is None
     assert len(canvas.shapes) == 1
@@ -2377,11 +2349,11 @@ def test_cancelled_polygon_label_does_not_finalize_again_on_click_release(
     )
     label_prompts: list[None] = []
 
-    def cancel_label() -> None:
+    def cancel_label(_shapes: list[Shape]) -> bool:
         label_prompts.append(None)
-        canvas.undo_last_line()
+        return False
 
-    canvas.new_shape.connect(cancel_label)
+    canvas.label_new_shapes = cancel_label
     qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(20, 20))
 
     assert label_prompts == [None]
@@ -3125,16 +3097,13 @@ def test_remove_selected_point_is_its_own_undo_step(*, canvas: Canvas) -> None:
     canvas.load_shapes(shapes=[_make_polygon()])
     shape = canvas.shapes[0]
     canvas._last_hover = _Hover(shape=shape, vertex=1)
-    moved = Mock()
-    canvas.shape_moved.connect(moved)
+    edits: list[list[Shape]] = []
+    canvas.edited.connect(edits.append)
 
     canvas.remove_selected_point()
 
-    # A shortcut has no mouse release, so the snapshot cannot wait for one.
-    moved.assert_called_once()
+    assert [[len(s.points) for s in shapes] for shapes in edits] == [[3]]
     assert not canvas.is_interacting
-    canvas.restore_last_shape()
-    assert len(canvas.shapes[0].points) == 4
 
 
 def test_load_shapes_forgets_the_last_hovered_shape(*, canvas: Canvas) -> None:
@@ -3902,8 +3871,8 @@ def test_dragging_point_inside_box_commits_move(*, editing_canvas: Canvas) -> No
     )
     point = Shape(shape_type="point", points=np.array([(40, 25)], dtype=np.float64))
     canvas.load_shapes(shapes=[box, point])
-    moved = Mock()
-    canvas.shape_moved.connect(moved)
+    edits: list[list[Shape]] = []
+    canvas.edited.connect(edits.append)
 
     move = QtCore.QEvent.Type.MouseMove
     no_button = Qt.MouseButton.NoButton
@@ -3942,8 +3911,7 @@ def test_dragging_point_inside_box_commits_move(*, editing_canvas: Canvas) -> No
     )
 
     np.testing.assert_array_equal(point.points, [[90, 40]])
-    moved.assert_called_once()
-    np.testing.assert_array_equal(canvas.shape_backups[-1][1].points, [[90, 40]])
+    assert edits == [[box, point]]
 
 
 @pytest.mark.parametrize(
@@ -4160,7 +4128,8 @@ def test_deleting_a_rectangle_ranked_by_a_derived_corner_hover_forgets_it(
             buttons=Qt.MouseButton.NoButton,
         )
     )
-    assert editing_canvas.delete_selected() == [front]
+    editing_canvas.delete_selected()
+    assert editing_canvas.shapes == [back, dot]
 
     _hover_and_drag(canvas=editing_canvas, start=QPointF(33, 8), end=QPointF(25, 4))
 
@@ -4415,7 +4384,7 @@ def test_ai_finalize_ignores_input_until_the_result_lands(
 ) -> None:
     draft = _start_ai_box_finalize(canvas=canvas)
     new_shapes: list[None] = []
-    canvas.new_shape.connect(lambda: new_shapes.append(None))
+    canvas.edited.connect(lambda _shapes: new_shapes.append(None))
 
     qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(50, 50))
 

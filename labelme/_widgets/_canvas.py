@@ -336,6 +336,7 @@ class Canvas(QtWidgets.QWidget):
     get_ai_find_all_thresholds: Callable[[], tuple[float, float]]
     # The AI-Find All query, which an example box detects together with.
     get_ai_find_all_query: Callable[[], str]
+    label_new_shapes: Callable[[list[Shape]], bool]
 
     pixmap: QtGui.QPixmap
     _cursor: CursorRole
@@ -357,7 +358,6 @@ class Canvas(QtWidgets.QWidget):
     zoom_request = QtCore.Signal(int, QPointF)
     scroll_request = QtCore.Signal(int, Qt.Orientation)
     pan_request = QtCore.Signal(QPoint)
-    new_shape = QtCore.Signal()
     inference_produced_no_shapes = QtCore.Signal()
     inference_failed = QtCore.Signal(str)
     example_box_unsupported = QtCore.Signal()
@@ -367,7 +367,7 @@ class Canvas(QtWidgets.QWidget):
     degenerate_shape_rejected = QtCore.Signal()
     selection_changed = QtCore.Signal(list)
     shape_double_clicked = QtCore.Signal()
-    shape_moved = QtCore.Signal()
+    edited = QtCore.Signal(list)
     # Emitted when is_busy or is_drawing may have changed.
     busy_changed = QtCore.Signal()
     vertex_selected = QtCore.Signal(bool)
@@ -492,6 +492,7 @@ class Canvas(QtWidgets.QWidget):
         self._ai_find_all_pending = []
         self._conversion_preview = []
         self.ensure_ai_model_ready = lambda _model_name: False
+        self.label_new_shapes = lambda _shapes: True
         self._ai_inference_failed = False
         self._ai_suppress_existing_shape_matches = False
         self._ai_existing_shape_highlights = []
@@ -1116,6 +1117,10 @@ class Canvas(QtWidgets.QWidget):
         self._drag_anchor = None
         self.update()
 
+    def _commit_edit(self) -> None:
+        self.backup_shapes()
+        self.edited.emit(self.shapes)
+
     @override
     def enterEvent(self, _a0: QtCore.QEvent, /) -> None:
         self._apply_cursor(role=self._cursor)
@@ -1728,9 +1733,7 @@ class Canvas(QtWidgets.QWidget):
         self.deselect_shape()
         self._hover = _Hover(shape=shape)
         self._last_hover = _Hover(shape=shape)
-        # Snapshot now: a shortcut has no mouse release to commit on.
-        self.backup_shapes()
-        self.shape_moved.emit()
+        self._commit_edit()
         # Repaint now; otherwise the edit is invisible until the next mouse move.
         self.update()
         return True
@@ -2169,8 +2172,7 @@ class Canvas(QtWidgets.QWidget):
             not np.array_equal(before.points, after.points)
             for before, after in zip(backup, self.shapes)
         ):
-            self.backup_shapes()
-            self.shape_moved.emit()
+            self._commit_edit()
 
     def _can_close_shape(self) -> bool:
         if self.mode != _CanvasMode.CREATE:
@@ -2419,17 +2421,16 @@ class Canvas(QtWidgets.QWidget):
         if self._last_hover.shape in shapes:
             self._last_hover = _Hover()
 
-    def delete_selected(self) -> list[Shape]:
+    def delete_selected(self) -> None:
         removed = self._movable_selected_shapes()
         if not removed:
-            return []
+            return
         self.shapes = [s for s in self.shapes if s not in removed]
         self._forget_hover(shapes=removed)
-        self.backup_shapes()
         self.selected_shapes = [s for s in self.selected_shapes if s not in removed]
         self._set_ai_existing_shape_highlights(shapes=[])
+        self._commit_edit()
         self.update()
-        return removed
 
     @override
     def paintEvent(self, a0: QtGui.QPaintEvent, /) -> None:
@@ -3101,17 +3102,13 @@ class Canvas(QtWidgets.QWidget):
 
     def _commit_new_shapes(self, *, new_shapes: list[Shape]) -> None:
         self.shapes.extend(new_shapes)
-        self.backup_shapes()
-        self._reset_after_shape_creation()
-
-    def _reset_after_shape_creation(self) -> None:
         self._stroke_press = None
         self._current = None
-        # new_shape's handler blocks on the modal label dialog, so paint the
-        # committed shape synchronously first. Some modes, including point and
-        # AI-Segment, can finalize without a matching preview on screen.
         self.repaint()
-        self.new_shape.emit()
+        if self.label_new_shapes(new_shapes):
+            self._commit_edit()
+        else:
+            self.undo_last_line()
         self.update()
 
     def _cancel_current_shape(self) -> None:
@@ -3263,20 +3260,6 @@ class Canvas(QtWidgets.QWidget):
             if self._is_moving_shape and self._movable_selected_shapes():
                 self._commit_pending_shape_move()
                 self._drag_anchor = None
-
-    def set_last_label(self, *, text: str, flags: dict[str, bool]) -> list[Shape]:
-        if not text:
-            raise ValueError("text must not be empty")
-        shapes = []
-        for shape in reversed(self.shapes):
-            if shape.label is not None:
-                break
-            shapes.append(shape)
-        shapes.reverse()
-        for shape in shapes:
-            shape.label = text
-            shape.flags = flags
-        return shapes
 
     def undo_last_line(self) -> None:
         if self.create_mode in _AI_CREATE_MODES:

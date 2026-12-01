@@ -91,7 +91,6 @@ def test_labeling_ai_lands_preserves_generated_group(
     canvas = win._canvas_widgets.canvas
     shapes = [Shape(group_id=1), Shape(group_id=1)]
     canvas.load_shapes(shapes=shapes)
-    canvas.backup_shapes()
     monkeypatch.setattr(
         win._label_dialog,
         "popup",
@@ -100,7 +99,7 @@ def test_labeling_ai_lands_preserves_generated_group(
         ),
     )
 
-    win._on_new_shape()
+    assert win._label_new_shapes(shapes)
 
     assert [shape.label for shape in shapes] == ["land", "land"]
     assert [shape.group_id for shape in shapes] == [1, 1]

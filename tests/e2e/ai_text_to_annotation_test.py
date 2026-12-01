@@ -627,12 +627,10 @@ def test_text_result_waits_for_the_label_dialog(
         return LabelDialogEntry(label="manual", flags={}, group_id=None, description="")
 
     monkeypatch.setattr(win._label_dialog, "popup", popup)
-    canvas.shapes.append(
-        Shape(shape_type="rectangle", points=np.array([(0.0, 0.0), (10.0, 10.0)]))
-    )
-    canvas.backup_shapes()
+    drawn = Shape(shape_type="rectangle", points=np.array([(0.0, 0.0), (10.0, 10.0)]))
+    canvas.shapes.append(drawn)
 
-    win._on_new_shape()
+    assert win._label_new_shapes([drawn])
 
     qtbot.waitUntil(lambda: len(canvas.shapes) == 3)
     assert [s.label for s in canvas.shapes] == ["manual", "person", "person"]

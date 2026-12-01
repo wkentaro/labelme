@@ -459,6 +459,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._ai_status_timer.timeout.connect(self._on_ai_activity_changed)
         self._model_manager.changed.connect(self._refresh_model_availability)
         self._canvas_widgets.canvas.ensure_ai_model_ready = self._ensure_ai_model_ready
+        self._canvas_widgets.canvas.label_new_shapes = self._label_new_shapes
         self._ai_annotation.manage_models_requested.connect(self._open_models)
         for widget in (self._ai_annotation, self._ai_text):
             widget.download_requested.connect(
@@ -1545,7 +1546,7 @@ class MainWindow(QtWidgets.QMainWindow):
         canvas.scroll_request.connect(self._on_scroll_request)
         canvas.pan_request.connect(self._on_pan_request)
 
-        canvas.new_shape.connect(self._on_new_shape)
+        canvas.edited.connect(self._on_canvas_edited)
         canvas.ai_find_all_draft_committed.connect(self._on_ai_find_all_draft_committed)
         canvas.inference_produced_no_shapes.connect(
             self._on_inference_produced_no_shapes
@@ -1563,9 +1564,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 message=self.tr("Shape had no area; nothing created."), delay=5000
             )
         )
-        canvas.shape_moved.connect(self.mark_dirty)
         canvas.selection_changed.connect(self._on_shape_selection_changed)
-        canvas.shape_moved.connect(self._cancel_deferred_fit_selection)
         canvas.shape_double_clicked.connect(self._edit_label)
         canvas.busy_changed.connect(self._sync_edit_actions)
 
@@ -2991,19 +2990,27 @@ class MainWindow(QtWidgets.QMainWindow):
 
     # Callback functions:
 
-    def _on_new_shape(self) -> None:
+    def _on_canvas_edited(self, shapes: list[Shape], /) -> None:
+        self._cancel_deferred_fit_selection()
+        kept = set(shapes)
+        self.remove_labels(
+            shapes=[
+                s
+                for item in self._docks.label_list
+                if (s := item.shape()) is not None and s not in kept
+            ]
+        )
+        self.mark_dirty()
+
+    def _label_new_shapes(self, shapes: list[Shape], /) -> bool:
         entry = self._ask_new_shape_entry(query="")
         if entry is None:
-            # Drop the snapshot first so the busy_changed handler that
-            # undo_last_line triggers sees the Undo state without it.
-            self._canvas_widgets.canvas.shape_backups.pop()
-            self._canvas_widgets.canvas.undo_last_line()
-            return
+            return False
 
         self._docks.label_list.clearSelection()
-        shapes = self._canvas_widgets.canvas.set_last_label(
-            text=entry.label, flags=entry.flags
-        )
+        for shape in shapes:
+            shape.label = entry.label
+            shape.flags = entry.flags
         _label_flags.apply_default_flags(
             shapes=shapes, label_flags=self._config["label_flags"]
         )
@@ -3012,12 +3019,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 shape.group_id = entry.group_id
             shape.description = entry.description
             self.add_label(shape=shape)
-        # The draft snapshot was taken before the dialog ran, so retake it now
-        # or undo would strip the group id and description along with the
-        # next change.
-        self._canvas_widgets.canvas.shape_backups.pop()
-        self._canvas_widgets.canvas.backup_shapes()
-        self.mark_dirty()
+        return True
 
     def _ask_new_shape_entry(self, *, query: str) -> LabelDialogEntry | None:
         # One entry labels every Shape one action made. An AI-Find All query is
@@ -3708,8 +3710,6 @@ class MainWindow(QtWidgets.QMainWindow):
                 # that only delays the next fit by the timer interval.
                 QtCore.QTimer.singleShot(0, self._end_canvas_pointer_activity)
                 if self._is_fit_selection_deferred:
-                    # The timer fires after the canvas handles this release,
-                    # which reports a finished move through shape_moved.
                     self._fit_selection_timer.start()
         if (
             watched is self._canvas_widgets.scroll_area
@@ -4573,8 +4573,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return str(Path(self._document.image_path).parent)
 
     def delete_selected_shapes(self) -> None:
-        self.remove_labels(shapes=self._canvas_widgets.canvas.delete_selected())
-        self.mark_dirty()
+        self._canvas_widgets.canvas.delete_selected()
 
     def _load_from_file_or_dir(self, *, file_or_dir: str) -> None:
         if not file_or_dir:
