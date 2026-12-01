@@ -643,3 +643,38 @@ def test_recoloring_a_mixed_selection_keeps_each_visibility(
     assert [shape.visible for shape in canvas.shapes[:2]] == [True, False]
 
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
+
+
+def _select_hidden_shape(*, win: MainWindow, index: int) -> None:
+    label_list = win._docks.label_list
+    label_list[index].setCheckState(Qt.CheckState.Unchecked)
+    label_list.clearSelection()
+    label_list.select_item(item=label_list[index])
+    canvas = win._canvas_widgets.canvas
+    assert canvas.selected_shapes == [canvas.shapes[index]]
+    assert not canvas.shapes[index].visible
+
+
+def test_duplicating_a_hidden_shape_keeps_the_copy_hidden(
+    *, annotated_win: MainWindow
+) -> None:
+    _select_hidden_shape(win=annotated_win, index=1)
+
+    annotated_win._actions.duplicate.trigger()
+
+    label_list = annotated_win._docks.label_list
+    assert _visibility(win=annotated_win)[-1] is False
+    assert label_list[len(label_list) - 1].checkState() == Qt.CheckState.Unchecked
+
+
+def test_pasting_a_hidden_shape_keeps_the_copy_hidden(
+    *, annotated_win: MainWindow
+) -> None:
+    _select_hidden_shape(win=annotated_win, index=1)
+
+    annotated_win._actions.copy.trigger()
+    annotated_win._actions.paste.trigger()
+
+    label_list = annotated_win._docks.label_list
+    assert _visibility(win=annotated_win)[-1] is False
+    assert label_list[len(label_list) - 1].checkState() == Qt.CheckState.Unchecked
