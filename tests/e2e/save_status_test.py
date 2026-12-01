@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+import numpy as np
+import pytest
+from PySide6 import QtWidgets
+from pytestqt.qtbot import QtBot
+
+import labelme._core._save_request
+import labelme._save_writer
+from labelme._app import MainWindow
+from labelme._core._save_request import SaveRequest
+from labelme._core._shape import Shape
+
+from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
+from .conftest import show_window_and_wait_for_imagedata
+
+
+def _status(*, win: MainWindow) -> tuple[str, str, bool]:
+    return (
+        win._status_bar.save.text(),
+        win._status_bar.save.toolTip(),
+        win._status_bar.retry.isVisible(),
+    )
+
+
+def _edit(*, win: MainWindow, x: float) -> None:
+    win._commit_shapes(
+        shapes=[Shape(label="object", points=np.array([[x, 10], [20, 10], [20, 20]]))]
+    )
+
+
+def test_status_bar_follows_a_failed_auto_save_through_retry(
+    *, raw_win: MainWindow, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = labelme._save_writer.write_save_request
+    failing = threading.Event()
+    failing.set()
+    entered = threading.Event()
+    release = threading.Event()
+
+    def write(*, request: SaveRequest) -> None:
+        if failing.is_set():
+            raise PermissionError("read-only output")
+        entered.set()
+        assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    raw_win._actions.save_auto.setChecked(True)
+    path = raw_win.current_annotation_file_path()
+
+    _edit(win=raw_win, x=1)
+    qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
+    assert _status(win=raw_win) == ("Save failed", f"{path}\nread-only output", True)
+
+    failing.clear()
+    raw_win._status_bar.retry.click()
+    qtbot.waitUntil(entered.is_set)
+    assert _status(win=raw_win) == ("Saving…", path, False)
+
+    release.set()
+    qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
+    assert _status(win=raw_win) == ("Saved", path, False)
+    assert Path(path).exists()
+
+
+def test_status_bar_after_delete_file_drops_a_failed_save(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "critical",
+        lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Ok,
+    )
+    monkeypatch.setattr(win, "_confirm_deletion", lambda **_kwargs: True)
+    original = labelme._core._save_request.write_annotation_file
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("read-only output")
+
+    monkeypatch.setattr(labelme._core._save_request, "write_annotation_file", fail)
+    _edit(win=win, x=1)
+    assert _status(win=win)[::2] == ("Unsaved changes", False)
+    win._actions.save.trigger()
+    assert _status(win=win) == ("Save failed", f"{label_file}\nread-only output", True)
+
+    monkeypatch.setattr(labelme._core._save_request, "write_annotation_file", original)
+    win._actions.delete_file.trigger()
+    assert not label_file.exists()
+    assert _status(win=win)[::2] == ("", False)
+
+    _edit(win=win, x=2)
+    assert _status(win=win)[::2] == ("Unsaved changes", False)
+    win._actions.save.trigger()
+    assert _status(win=win) == ("Saved", str(label_file), False)
+    assert label_file.exists()
+
+
+def test_status_bar_after_opening_another_image_drops_a_failed_save(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated"), config_overrides={"auto_save": False}
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(
+        QtWidgets.QMessageBox,
+        "critical",
+        lambda *_a, **_k: QtWidgets.QMessageBox.StandardButton.Ok,
+    )
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("read-only output")
+
+    monkeypatch.setattr(labelme._core._save_request, "write_annotation_file", fail)
+    _edit(win=win, x=1)
+    win._actions.save.trigger()
+    assert _status(win=win)[::2] == ("Save failed", True)
+
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+    win._open_next_image()
+    qtbot.waitUntil(lambda: win._document is not None and not win._image.isNull())
+    assert _status(win=win)[::2] == ("", False)
+
+    _edit(win=win, x=2)
+    assert _status(win=win)[::2] == ("Unsaved changes", False)
