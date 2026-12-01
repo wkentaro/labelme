@@ -1351,6 +1351,40 @@ def test_slow_finalize_rings_last_point_and_esc_drops_its_result(
     assert canvas.shapes == []
 
 
+@pytest.mark.parametrize(
+    ("change", "n_new_requests"),
+    [
+        pytest.param(
+            {"label": "renamed", "group_id": 7, "locked": True}, 0, id="label"
+        ),
+        pytest.param({"points": np.array([[1.0, 1.0], [9.0, 9.0]])}, 2, id="points"),
+        pytest.param({"shape_type": "circle"}, 2, id="shape_type"),
+    ],
+)
+def test_ai_segment_prompt_runs_again_only_when_shape_geometry_changes(
+    *, canvas: Canvas, change: dict[str, object], n_new_requests: int
+) -> None:
+    shape = Shape(
+        label="a", shape_type="rectangle", points=np.array([[0.0, 0.0], [8.0, 8.0]])
+    )
+    canvas.load_shapes(shapes=[shape])
+    canvas.set_editing(value=False, create_mode="ai_segment")
+    canvas._current = _DraftShape(
+        shape_type="points", points=(QPointF(5, 5),), point_labels=(1,)
+    )
+    canvas._line = _DraftShape(
+        shape_type="points", points=(QPointF(6, 6),), point_labels=(1,)
+    )
+    canvas._refresh_ai_segment_preview()
+    requests = _worker(canvas=canvas).requests
+    n_requests = len(requests)
+
+    canvas.replace_shapes(shapes=[dataclasses.replace(shape, **change)])
+    canvas._refresh_ai_segment_preview()
+
+    assert len(requests) == n_requests + n_new_requests
+
+
 def test_slow_ai_segment_result_rings_last_placed_point(
     *, canvas: Canvas, qtbot: QtBot
 ) -> None:
