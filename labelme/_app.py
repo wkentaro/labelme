@@ -4108,8 +4108,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return msg_box.clickedButton() is delete_button
 
     def delete_file(self) -> None:
-        # An in-flight first save may not have created the file yet; the
-        # deletion below resolves the path again after waiting for it.
+        self._wait_for_save()
         label_path = self._own_annotation_file_path()
         if label_path is None:
             msg = self.tr("Delete the annotation file? You can't undo this.")
@@ -4117,13 +4116,7 @@ class MainWindow(QtWidgets.QMainWindow):
             msg = self.tr('Delete "{}"? You can\'t undo this.').format(
                 Path(label_path).name
             )
-        if not self._confirm_deletion(message=msg):
-            return
-
-        self._save_writer.discard_pending()
-        self._wait_for_save()
-        label_path = self._own_annotation_file_path()
-        if label_path is None:
+        if not self._confirm_deletion(message=msg) or label_path is None:
             return
         annotation_path = Path(label_path)
         try:
