@@ -828,3 +828,49 @@ def test_delete_file_after_a_queued_save_fails_removes_the_file_written_before(
     assert messages == [f'Delete "{copy.name}"? You can\'t undo this.']
     assert not copy.exists()
     assert source.exists()
+
+
+def test_an_older_write_that_succeeds_keeps_a_newer_capture_failure(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output = tmp_path / "output"
+    output.mkdir()
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        output_dir=output,
+        config_overrides={"auto_save": True},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Discard
+    )
+    entered = threading.Event()
+    release = threading.Event()
+    original = labelme._save_writer.write_save_request
+
+    def write(*, request: SaveRequest) -> None:
+        entered.set()
+        assert release.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=0)
+    qtbot.waitUntil(entered.is_set)
+
+    def capture(*, label_path: str) -> SaveRequest:
+        raise OSError(f"cannot read the Image for {label_path}")
+
+    monkeypatch.setattr(win, "_capture_save_request", capture)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    assert win._status_bar.save.text() == "Save failed"
+    release.set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+
+    assert win._status_bar.save.text() == "Save failed"
+    assert win._status_bar.retry.isVisible()
+    assert has_unsaved_changes(win)
