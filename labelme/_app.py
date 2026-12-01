@@ -680,7 +680,9 @@ class MainWindow(QtWidgets.QMainWindow):
             text=self.tr("Duplicate Shapes"),
             toolbar_text=self.tr("Duplicate", "toolbar"),
             slot=lambda: self._insert_shapes(
-                shapes=[s.copy() for s in self._canvas_widgets.canvas.selected_shapes]
+                shapes=[
+                    s.duplicate() for s in self._canvas_widgets.canvas.selected_shapes
+                ]
             ),
             shortcut=shortcuts["duplicate_shape"],
             icon="phosphor/copy.svg",

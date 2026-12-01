@@ -60,6 +60,17 @@ def test_store_preserves_all_shapes_in_order() -> None:
     assert pasted[1] is not second
 
 
+def test_each_paste_gets_new_shape_ids() -> None:
+    source = _make_polygon()
+    clipboard = ShapeClipboard()
+    clipboard.store(shapes=[source])
+
+    (first,) = clipboard.paste()
+    (second,) = clipboard.paste()
+
+    assert len({source.id, first.id, second.id}) == 3  # noqa: PLR2004
+
+
 @pytest.mark.parametrize(
     ("prior_count", "new_count", "expected_emissions"),
     [

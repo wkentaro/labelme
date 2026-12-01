@@ -625,3 +625,28 @@ def test_oriented_rectangle_arrow_points_for_non_cardinal_direction() -> None:
         [[4.88, 3.66], [6.5, 8.0], [1.88, 7.66], [-1.5, 2.0]], dtype=np.float64
     )
     assert arrow == pytest.approx(expected)
+
+
+def test_new_shapes_get_distinct_ids() -> None:
+    assert Shape().id != Shape().id
+
+
+def test_copy_keeps_the_id_after_an_edit() -> None:
+    shape = _make_rectangle(points=[(0.0, 0.0), (4.0, 4.0)])
+    snapshot = shape.copy()
+
+    shape.move_vertex(i=0, pos=(1.0, 1.0))
+    shape.label = "cat"
+
+    assert snapshot.id == shape.id
+
+
+def test_duplicate_gets_a_new_id_and_the_same_content() -> None:
+    shape = _make_rectangle(points=[(0.0, 0.0), (4.0, 4.0)])
+    shape.label = "cat"
+
+    duplicate = shape.duplicate()
+
+    assert duplicate.id != shape.id
+    assert duplicate.label == "cat"
+    assert np.array_equal(duplicate.points, shape.points)

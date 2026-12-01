@@ -139,6 +139,50 @@ def test_duplicate_shape(
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 
+def test_shape_ids_survive_edits_and_undo_and_stay_out_of_the_file(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    pause: bool,
+) -> None:
+    source = data_path / "annotated/2011_000003.json"
+    win, canvas = _open_and_select_shape(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        config_overrides=dict(auto_save=False),
+        output_dir=str(tmp_path),
+    )
+    loaded_ids = [s.id for s in canvas.shapes]
+    assert len(set(loaded_ids)) == len(loaded_ids)
+
+    points_before = canvas.shapes[0].points.copy()
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    assert not np.array_equal(canvas.shapes[0].points, points_before)
+    assert [s.id for s in canvas.shapes] == loaded_ids
+
+    win.undo_shape_edit()
+    assert np.array_equal(canvas.shapes[0].points, points_before)
+    assert [s.id for s in canvas.shapes] == loaded_ids
+
+    canvas.select_shapes(shapes=canvas.shapes[:1])
+    win._actions.duplicate.trigger()
+    win._actions.copy.trigger()
+    win._actions.paste.trigger()
+    *kept, duplicated, pasted = (s.id for s in canvas.shapes)
+    assert kept == loaded_ids
+    assert len({*loaded_ids, duplicated, pasted}) == len(loaded_ids) + 2
+
+    win._save_annotation_file(save_as=False)
+    saved = json.loads((tmp_path / "2011_000003.json").read_text())
+    shape_keys = set(json.loads(source.read_text())["shapes"][0])
+    assert all(set(shape) == shape_keys for shape in saved["shapes"])
+
+    close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
 @pytest.mark.parametrize("coordinate_offset", [0, 1.5])
 def test_merge_mask_shapes(
     *,

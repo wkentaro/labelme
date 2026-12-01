@@ -199,11 +199,12 @@ def _polygons_from_mask(
     assert detail is not None
     # A detail that drops every land would delete the shape; its exact
     # outline (detail 100) keeps it.
-    polygons: list[Shape] = []
-    for points in _mask_outlines(
+    outlines = _mask_outlines(
         shape=shape, detail=detail, image_size=image_size
-    ) or _mask_outlines(shape=shape, detail=100, image_size=image_size):
-        polygon = converted.copy()
+    ) or _mask_outlines(shape=shape, detail=100, image_size=image_size)
+    polygons: list[Shape] = []
+    for points in outlines:
+        polygon = converted.copy() if len(outlines) == 1 else converted.duplicate()
         polygon.points = points
         polygon.point_labels = np.ones(len(points), dtype=np.int_)
         polygons.append(polygon)
