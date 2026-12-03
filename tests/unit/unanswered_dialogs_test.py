@@ -349,3 +349,19 @@ def test_uncaught_slot_error_under_labelme_hook_fails_its_test(
             "FileNotFoundError: ?Errno 2? No such file or directory: ''",
         ]
     )
+
+
+def test_combo_popup_left_open_is_named_by_its_combo_box(
+    *, parent: QtWidgets.QWidget
+) -> None:
+    combo = QtWidgets.QComboBox(parent)
+    combo.setAccessibleName("Shape Color Mode")
+    combo.addItems(["Auto", "Manual"])
+    combo.showPopup()
+    unanswered = _UnansweredDialogs(deadline_s=10.0)
+
+    unanswered.end_left_open()
+
+    assert unanswered.failures == [
+        "QFrame('Shape Color Mode', 'Auto') was left open at the end of the test"
+    ]

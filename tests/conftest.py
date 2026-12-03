@@ -78,10 +78,12 @@ def _describe(*, widget: QWidget) -> str:
         texts.append(widget.text())
     if isinstance(widget, QtWidgets.QProgressDialog):
         texts.append(widget.labelText())
+    opener = widget.parentWidget()
+    if isinstance(opener, QtWidgets.QAbstractButton):
+        texts += [opener.text(), opener.accessibleName()]
+    if isinstance(opener, QtWidgets.QComboBox):
+        texts += [opener.accessibleName(), opener.currentText()]
     if isinstance(widget, QtWidgets.QMenu):
-        opener = widget.parentWidget()
-        if isinstance(opener, QtWidgets.QAbstractButton):
-            texts += [opener.text(), opener.accessibleName()]
         texts += [widget.title(), *(action.text() for action in widget.actions())]
         texts += [label.text() for label in widget.findChildren(QtWidgets.QLabel)]
     return f"{type(widget).__name__}{tuple(filter(None, texts))[:4]!r}"
