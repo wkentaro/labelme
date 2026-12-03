@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from typing import Any
 
 import numpy as np
 import pytest
@@ -703,50 +702,3 @@ def test_duplicate_gets_a_new_id_and_the_same_content() -> None:
     assert duplicate.id != shape.id
     assert duplicate.label == "cat"
     assert np.array_equal(duplicate.points, shape.points)
-
-
-def _make_full_shape() -> Shape:
-    return Shape(
-        label="cat",
-        group_id=1,
-        shape_type="mask",
-        flags={"occluded": True},
-        description="note",
-        mask=np.array([[True, False], [False, True]]),
-        points=np.array([(0.0, 0.0), (1.0, 1.0)], dtype=np.float64),
-        other_data={"score": 0.5},
-        locked=True,
-    )
-
-
-def test_shapes_equal_for_same_content_and_id() -> None:
-    shape = _make_full_shape()
-
-    assert _shape.equal(a=shape, b=dataclasses.replace(shape))
-
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"label": "dog"},
-        {"group_id": 2},
-        {"flags": {"occluded": False}},
-        {"description": "other"},
-        {"locked": False},
-        {"other_data": {"score": 0.6}},
-        {"points": np.array([(0.0, 0.0), (1.0, 2.0)], dtype=np.float64)},
-        {"mask": np.array([[True, True], [False, True]])},
-        {"mask": None},
-    ],
-    ids=lambda changes: next(iter(changes)),
-)
-def test_shapes_equal_detects_each_field_change(*, changes: dict[str, Any]) -> None:
-    shape = _make_full_shape()
-
-    assert not _shape.equal(a=shape, b=dataclasses.replace(shape, **changes))
-
-
-def test_shapes_equal_tells_duplicates_apart_by_id() -> None:
-    shape = _make_full_shape()
-
-    assert not _shape.equal(a=shape, b=_shape.duplicate(shape=shape))

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import dataclasses
 from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
+import pytest
 
 from labelme._core import _document
 from labelme._core import _history
@@ -274,6 +276,50 @@ def test_document_a_shape_with_a_new_id_is_an_edit() -> None:
 
     assert _document.can_undo(document=replaced)
     assert _document.has_unsaved_changes(document=replaced)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"label": "dog"},
+        {"group_id": 2},
+        {"flags": {"occluded": False}},
+        {"description": "other"},
+        {"locked": False},
+        {"other_data": {"score": 0.6}},
+        {"points": np.array([(0.0, 0.0), (1.0, 2.0)], dtype=np.float64)},
+        {"mask": np.array([[True, True], [False, True]])},
+        {"mask": None},
+    ],
+    ids=lambda changes: next(iter(changes)),
+)
+def test_document_a_change_to_any_shape_field_is_an_edit(
+    *, changes: dict[str, Any]
+) -> None:
+    document = _loaded(
+        Shape(
+            label="cat",
+            group_id=1,
+            shape_type="mask",
+            flags={"occluded": True},
+            description="note",
+            mask=np.array([[True, False], [False, True]]),
+            points=np.array([(0.0, 0.0), (1.0, 1.0)], dtype=np.float64),
+            other_data={"score": 0.5},
+            locked=True,
+        )
+    )
+    (shape,) = _document.annotation(document=document).shapes
+
+    edited = _document.apply(
+        document=document,
+        annotation=_with_shapes(
+            document=document, shapes=[dataclasses.replace(shape, **changes)]
+        ),
+    )
+
+    assert _document.can_undo(document=edited)
+    assert _document.has_unsaved_changes(document=edited)
 
 
 def test_document_apply_shares_unchanged_shapes_between_entries() -> None:

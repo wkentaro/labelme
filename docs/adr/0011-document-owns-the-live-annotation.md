@@ -73,8 +73,8 @@ history.
     from `label_flags`) and may carry image data, so neither the Annotation
     as read nor an empty Annotation is a correct baseline.
   - `Shape` holds NumPy arrays and sets `eq=False`, so `==` compares Shapes
-    by identity. A content comparison has to go through the hand-written
-    `_shape.equal`.
+    by identity. Telling an edit from a no-op has to go through the
+    Document's own Shape check, which compares ids and contents.
 
   A revision mark answers each case from one rule. The tests in
   `tests/unit/_document_test.py` and the e2e tests in
