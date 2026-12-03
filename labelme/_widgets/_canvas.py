@@ -39,6 +39,11 @@ from .._core._shape import RECTANGLE_POINT_COUNT
 from .._core._shape import Shape
 from .._core._shape import ShapeId
 from .._core._shape import ShapeType
+from .._core._shape import can_remove_point
+from .._core._shape import shape_vertices
+from .._core._shape import with_point_inserted
+from .._core._shape import with_point_removed
+from .._core._shape import with_vertex_moved
 from .._osam_worker import InferenceRequest
 from .._osam_worker import InferenceResult
 from .._osam_worker import OsamWorker
@@ -1666,7 +1671,7 @@ class Canvas(QtWidgets.QWidget):
             self._highlight_vertex(index=target.index, mode="move")
             self._apply_cursor(role=CursorRole.HANDLE)
             status_messages.append(self.tr("Click & drag to move point"))
-            if target.shape.can_remove_point():
+            if can_remove_point(shape=target.shape):
                 status_messages.append(
                     self.tr("Hold %s and click to delete the point")
                     % _utils.modifier_text(
@@ -1712,7 +1717,7 @@ class Canvas(QtWidgets.QWidget):
         point = self._prev_move_point
         if shape is None or index is None or shape.locked:
             return
-        shape = shape.with_point_inserted(i=index, point=(point.x(), point.y()))
+        shape = with_point_inserted(shape=shape, i=index, point=(point.x(), point.y()))
         self._replace_shapes(edited=[shape])
         self._highlight_vertex(index=index, mode="move")
         self._hover = _Hover(shape=shape, vertex=index)
@@ -1727,10 +1732,10 @@ class Canvas(QtWidgets.QWidget):
             shape is None
             or index is None
             or shape.locked
-            or not shape.can_remove_point()
+            or not can_remove_point(shape=shape)
         ):
             return False
-        shape = shape.with_point_removed(i=index)
+        shape = with_point_removed(shape=shape, i=index)
         self._replace_shapes(edited=[shape])
         self._clear_highlight_state()
         # Drop the hovered vertex and selection so the press that deleted the
@@ -2323,7 +2328,7 @@ class Canvas(QtWidgets.QWidget):
         pos: QPointF,
         is_shift_pressed: bool,
     ) -> Shape:
-        vertices = shape.vertices()
+        vertices = shape_vertices(shape=shape)
         if vertex_index >= len(vertices):
             logger.warning(
                 "vertex_index is out of range: vertex_index={:d}, len(vertices)={:d}",
@@ -2350,7 +2355,7 @@ class Canvas(QtWidgets.QWidget):
                 opposite_vertex=QPointF(*vertices[(vertex_index + 2) % len(vertices)]),
             )
 
-        return shape.with_vertex_moved(i=vertex_index, pos=(pos.x(), pos.y()))
+        return with_vertex_moved(shape=shape, i=vertex_index, pos=(pos.x(), pos.y()))
 
     def _bounded_move_oriented_rectangle_vertex(
         self, *, shape: Shape, vertex_index: int, pos: QPointF

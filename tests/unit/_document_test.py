@@ -29,6 +29,8 @@ from labelme._core._document import write_failed
 from labelme._core._document import write_succeeded
 from labelme._core._document import writes_settled
 from labelme._core._shape import Shape
+from labelme._core._shape import duplicate_shape
+from labelme._core._shape import with_vertex_moved
 
 
 def test_history_starts_at_its_value_with_nothing_to_undo() -> None:
@@ -386,7 +388,9 @@ def test_document_a_shape_with_a_new_id_is_an_edit() -> None:
 
     replaced = apply_annotation(
         document=document,
-        annotation=_with_shapes(document=document, shapes=[shape.duplicate()]),
+        annotation=_with_shapes(
+            document=document, shapes=[duplicate_shape(shape=shape)]
+        ),
     )
 
     assert can_undo_document(document=replaced)
@@ -401,7 +405,7 @@ def test_document_apply_shares_unchanged_shapes_between_entries() -> None:
         document=document,
         annotation=_with_shapes(
             document=document,
-            shapes=[kept, moved.with_vertex_moved(i=0, pos=(6.0, 0.0))],
+            shapes=[kept, with_vertex_moved(shape=moved, i=0, pos=(6.0, 0.0))],
         ),
     )
 

@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core._shape import can_add_point
 from labelme._widgets._canvas import Canvas
 
 from ..conftest import close_or_pause
@@ -197,7 +198,7 @@ def test_oriented_rectangle_disallows_add_and_remove_point(
     # Hovering over an edge midpoint enables `add_point_to_edge` for polygons,
     # but oriented_rectangle's `can_add_point()` is False so the canvas must
     # leave the action disabled.
-    assert shape.can_add_point() is False
+    assert can_add_point(shape=shape) is False
     p0, p1 = shape.points[0], shape.points[1]
     edge_midpoint = QPointF(
         (float(p0[0]) + float(p1[0])) / 2, (float(p0[1]) + float(p1[1])) / 2

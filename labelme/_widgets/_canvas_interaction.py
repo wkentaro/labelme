@@ -10,6 +10,7 @@ import numpy.typing as npt
 from PySide6.QtCore import Qt
 
 from .._core._shape import Shape
+from .._core._shape import can_add_point
 from .._core._shape import image_extent
 from .._core._shape import nearest_edge_index
 from .._core._shape import nearest_rotation_point_index
@@ -112,7 +113,7 @@ def find_hover_target(
 
     # Pass 4: edge proximity (only shapes that support adding a point)
     for shape in editable:
-        if not shape.can_add_point():
+        if not can_add_point(shape=shape):
             continue
         idx = nearest_edge_index(shape=shape, point=point, image_epsilon=image_epsilon)
         if idx is not None:

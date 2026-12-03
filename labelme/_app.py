@@ -89,6 +89,7 @@ from ._core._shape import ConvertTarget
 from ._core._shape import MergeBlocker
 from ._core._shape import Shape
 from ._core._shape import ShapeId
+from ._core._shape import duplicate_shape
 from ._image_prefetcher import ImagePrefetcher
 from ._model_manager import ModelManager
 from ._osam_worker import InferenceRequest
@@ -697,7 +698,7 @@ class MainWindow(QtWidgets.QMainWindow):
             toolbar_text=self.tr("Duplicate", "toolbar"),
             slot=lambda: self._insert_shapes(
                 copies=[
-                    (s.duplicate(), s.id in self._hidden_shape_ids)
+                    (duplicate_shape(shape=s), s.id in self._hidden_shape_ids)
                     for s in self._canvas_widgets.canvas.selected_shapes
                 ]
             ),

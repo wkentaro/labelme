@@ -9,6 +9,7 @@ from PySide6 import QtCore
 from PySide6 import QtGui
 
 from labelme._core._shape import Shape
+from labelme._core._shape import with_vertex_moved
 from labelme._widgets import _shape_render as render
 
 
@@ -192,7 +193,7 @@ def test_polygon_paths_reuse_content_across_copies_and_undo(
         cache=cache,
     )
     assert build.call_count == 1
-    shape = shape.with_vertex_moved(i=0, pos=[28.0, 30.0])
+    shape = with_vertex_moved(shape=shape, i=0, pos=[28.0, 30.0])
     _paint(shape=shape, context=context, cache=cache)
     assert build.call_count == 2
     _paint(shape=dataclasses.replace(original), context=context, cache=cache)

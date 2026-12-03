@@ -11,6 +11,7 @@ from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 from labelme._core._shape import Shape
+from labelme._core._shape import duplicate_shape
 from labelme._widgets import LabelDialogEntry
 
 from .conftest import MainWinFactory
@@ -110,7 +111,7 @@ def test_paste_mid_draw_keeps_the_unfinished_shape(
     n_shapes = len(canvas.shapes)
     _start_polygon(win=win, qtbot=qtbot)
 
-    win._insert_shapes(copies=[(canvas.shapes[0].duplicate(), False)])
+    win._insert_shapes(copies=[(duplicate_shape(shape=canvas.shapes[0]), False)])
 
     assert canvas.is_drawing
     assert len(canvas.shapes) == n_shapes

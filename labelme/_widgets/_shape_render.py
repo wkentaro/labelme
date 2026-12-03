@@ -23,6 +23,8 @@ from .._core._shape import get_rotation_handle
 from .._core._shape import image_extent
 from .._core._shape import nearest_edge_index
 from .._core._shape import oriented_rectangle_arrow_points
+from .._core._shape import shape_vertices
+from .._core._shape import vertex_pick_order
 
 MarkerKind = Literal["vertex", "rotation"]
 _MarkerGroup = Literal["vertices", "rotations", "hovered", "negatives"]
@@ -704,7 +706,7 @@ def _resolve_vertex_style(
 
 def _marker_centers(*, shape: Shape, layer: _MarkerLayer) -> npt.NDArray[np.float64]:
     if layer.kind == "vertex":
-        return shape.vertices()[layer.indices]
+        return shape_vertices(shape=shape)[layer.indices]
     return np.array(
         [get_rotation_handle(shape=shape, index=int(i)) for i in layer.indices]
     ).reshape(-1, 2)
@@ -824,7 +826,8 @@ def _marker_layers(*, shape: Shape, context: ShapeRenderContext) -> list[_Marker
         return []
     hovered = (
         highlight.index
-        if highlight is not None and 0 <= highlight.index < len(shape.vertices())
+        if highlight is not None
+        and 0 <= highlight.index < len(shape_vertices(shape=shape))
         else None
     )
     if not show_vertices:
@@ -836,7 +839,7 @@ def _marker_layers(*, shape: Shape, context: ShapeRenderContext) -> list[_Marker
                 painted.setdefault(tuple(points[i]), i)
         corners = np.array(list(painted.values()), dtype=np.intp)
     else:
-        order = shape.vertex_pick_order()
+        order = vertex_pick_order(shape=shape)
         corners = order[order != hovered]
     layers = [_MarkerLayer(group="vertices", kind="vertex", indices=corners)]
     hovered_handle = None

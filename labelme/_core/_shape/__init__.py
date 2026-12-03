@@ -22,8 +22,16 @@ from ._model import RECTANGLE_POINT_COUNT
 from ._model import Shape
 from ._model import ShapeId
 from ._model import ShapeType
+from ._model import can_add_point
+from ._model import can_remove_point
+from ._model import duplicate_shape
 from ._model import geometries_equal
+from ._model import shape_vertices
 from ._model import shapes_equal
+from ._model import vertex_pick_order
+from ._model import with_point_inserted
+from ._model import with_point_removed
+from ._model import with_vertex_moved
 from ._oriented_rectangle import get_rotation_handle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
 from ._oriented_rectangle import oriented_rectangle_center
@@ -43,10 +51,13 @@ __all__ = [
     "Shape",
     "ShapeId",
     "ShapeType",
+    "can_add_point",
     "can_merge_shapes",
+    "can_remove_point",
     "conversion_needs_detail",
     "convert_blocker",
     "convert_shape",
+    "duplicate_shape",
     "geometries_equal",
     "get_rotation_handle",
     "image_extent",
@@ -59,5 +70,10 @@ __all__ = [
     "oriented_rectangle_arrow_points",
     "oriented_rectangle_center",
     "rotate",
+    "shape_vertices",
     "shapes_equal",
+    "vertex_pick_order",
+    "with_point_inserted",
+    "with_point_removed",
+    "with_vertex_moved",
 ]
