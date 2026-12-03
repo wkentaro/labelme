@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import io
 import json
 import os
 import shutil
@@ -461,6 +463,92 @@ def test_saving_before_opening_reads_again_without_asking_again(
     assert np.allclose(saved["shapes"][0]["points"], edited)
     assert open_document(win).annotation_file_path == str(relinked)
     assert json.loads(relinked.read_text())["imagePath"] == "located.png"
+    assert not has_unsaved_changes(win)
+
+
+def _write_embedded_annotation(*, path: Path, image_path: str) -> None:
+    image_data = io.BytesIO()
+    PIL.Image.new("RGB", (800, 600)).save(image_data, format="PNG")
+    path.write_text(
+        json.dumps(
+            dict(
+                version="6.0.0",
+                imagePath=image_path,
+                imageData=base64.b64encode(image_data.getvalue()).decode(),
+                imageWidth=800,
+                imageHeight=600,
+                flags={},
+                shapes=[],
+            )
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "route", ["open_file", "change_annotation_folder", "clear_annotation_folder"]
+)
+def test_saving_before_opening_an_embedded_large_image_confirms_it_once(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    set_allocation_limit: Callable[[int], None],
+    route: str,
+) -> None:
+    image = _copy_annotated_image(data_path=data_path, folder=tmp_path / "src")
+    output_dir = tmp_path / "output"
+    if route == "clear_annotation_folder":
+        output_dir.mkdir()
+        shutil.move(image.with_suffix(".json"), output_dir)
+        _write_embedded_annotation(
+            path=image.with_suffix(".json"), image_path=image.name
+        )
+    win = main_win(
+        file_or_dir=str(image),
+        config_overrides={"auto_save": False},
+        output_dir=str(output_dir) if route == "clear_annotation_folder" else None,
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    edited = win._canvas_widgets.canvas.shapes[0].points.copy()
+    embedded = tmp_path / "embedded.json"
+    _write_embedded_annotation(path=embedded, image_path="embedded.png")
+    new_folder = tmp_path / "new"
+    new_folder.mkdir()
+    _write_embedded_annotation(
+        path=new_folder / "2011_000003.json", image_path="../src/2011_000003.jpg"
+    )
+    _pick_files(monkeypatch=monkeypatch, paths=[embedded])
+    _pick_folder(monkeypatch=monkeypatch, folder=new_folder)
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Save
+    )
+    confirmed: list[object] = []
+
+    def confirm(**kwargs: object) -> bool:
+        confirmed.append(kwargs["limit_mb"])
+        return True
+
+    monkeypatch.setattr(win, "_confirm_large_image_open", confirm)
+    set_allocation_limit(1)
+
+    match route:
+        case "open_file":
+            win._actions.open.trigger()
+        case "change_annotation_folder":
+            win._actions.change_output_dir.trigger()
+        case "clear_annotation_folder":
+            win._clear_output_dir()
+    win._wait_for_save()
+
+    assert confirmed == [1]
+    assert len(prompts) == 1
+    saved_folder = output_dir if route == "clear_annotation_folder" else image.parent
+    saved = json.loads((saved_folder / "2011_000003.json").read_text())
+    assert np.allclose(saved["shapes"][0]["points"], edited)
+    assert win._image.width() == 800
     assert not has_unsaved_changes(win)
 
 
