@@ -48,53 +48,60 @@ class SaveState:
     status: SaveStatus = Idle()
     requests: int = 0
 
-    @property
-    def failure(self) -> Failed | None:
-        match self.status:
-            case Failed():
-                return self.status
-            case Unsaved(failure=failure) | Saving(failure=failure):
-                return failure
-            case Idle() | Saved():
-                return None
 
-    @property
-    def retry_path(self) -> str | None:
-        failure = self.failure
-        if failure is None or isinstance(self.status, Saving):
+def save_failure(*, save_state: SaveState) -> Failed | None:
+    match save_state.status:
+        case Failed():
+            return save_state.status
+        case Unsaved(failure=failure) | Saving(failure=failure):
+            return failure
+        case Idle() | Saved():
             return None
-        return failure.path
 
-    def cleared(self) -> SaveState:
-        return dataclasses.replace(self, status=Idle())
 
-    def edited(self) -> SaveState:
-        return dataclasses.replace(self, status=Unsaved(failure=self.failure))
+def retry_path(*, save_state: SaveState) -> str | None:
+    failure = save_failure(save_state=save_state)
+    if failure is None or isinstance(save_state.status, Saving):
+        return None
+    return failure.path
 
-    def saving(self, *, path: str) -> SaveState:
-        return dataclasses.replace(
-            self,
-            status=Saving(path=path, failure=self.failure),
-            requests=self.requests + 1,
-        )
 
-    def saved(self, *, path: str) -> SaveState:
-        return dataclasses.replace(self, status=Saved(path=path))
+def save_cleared(*, save_state: SaveState) -> SaveState:
+    return dataclasses.replace(save_state, status=Idle())
 
-    def wrote(self, *, request_number: int) -> SaveState:
-        failure = self.failure
-        if failure is None or request_number <= failure.requests:
-            return self
-        match self.status:
-            case Unsaved() | Saving():
-                return dataclasses.replace(
-                    self, status=dataclasses.replace(self.status, failure=None)
-                )
-            case Idle() | Saved() | Failed():
-                return self
 
-    def failed(self, *, path: str, error: str) -> SaveState:
-        return dataclasses.replace(
-            self,
-            status=Failed(path=path, error=error, requests=self.requests),
-        )
+def save_edited(*, save_state: SaveState) -> SaveState:
+    return dataclasses.replace(
+        save_state, status=Unsaved(failure=save_failure(save_state=save_state))
+    )
+
+
+def save_started(*, save_state: SaveState, path: str) -> SaveState:
+    return dataclasses.replace(
+        save_state,
+        status=Saving(path=path, failure=save_failure(save_state=save_state)),
+        requests=save_state.requests + 1,
+    )
+
+
+def save_succeeded(*, save_state: SaveState, path: str) -> SaveState:
+    return dataclasses.replace(save_state, status=Saved(path=path))
+
+
+def save_written(*, save_state: SaveState, request_number: int) -> SaveState:
+    failure = save_failure(save_state=save_state)
+    if failure is None or request_number <= failure.requests:
+        return save_state
+    match save_state.status:
+        case Unsaved() | Saving():
+            status = dataclasses.replace(save_state.status, failure=None)
+            return dataclasses.replace(save_state, status=status)
+        case Idle() | Saved() | Failed():
+            return save_state
+
+
+def save_failed(*, save_state: SaveState, path: str, error: str) -> SaveState:
+    return dataclasses.replace(
+        save_state,
+        status=Failed(path=path, error=error, requests=save_state.requests),
+    )

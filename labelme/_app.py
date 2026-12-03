@@ -77,6 +77,13 @@ from ._core._save_state import SaveState
 from ._core._save_state import SaveTarget
 from ._core._save_state import Saving
 from ._core._save_state import Unsaved
+from ._core._save_state import retry_path
+from ._core._save_state import save_cleared
+from ._core._save_state import save_edited
+from ._core._save_state import save_failed
+from ._core._save_state import save_started
+from ._core._save_state import save_succeeded
+from ._core._save_state import save_written
 from ._core._shape import ConvertBlocker
 from ._core._shape import ConvertTarget
 from ._core._shape import MergeBlocker
@@ -1864,11 +1871,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_revision_changed(self) -> None:
         if not self._has_unsaved_changes():
-            self._save_state = self._save_state.cleared()
+            self._save_state = save_cleared(save_state=self._save_state)
         elif self._actions.save_auto.isChecked():
             self._queue_auto_save(label_path=self._save_destination())
         else:
-            self._save_state = self._save_state.edited()
+            self._save_state = save_edited(save_state=self._save_state)
         self._sync_unsaved_changes()
 
     def _queue_auto_save(self, *, label_path: str) -> None:
@@ -1880,7 +1887,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self._show_save_failure(label_path=label_path, error=error)
             return
         self._document = start_write(document=self._document)
-        self._save_state = self._save_state.saving(path=label_path)
+        self._save_state = save_started(save_state=self._save_state, path=label_path)
         self._save_writer.submit(
             request=request,
             revision=document_revision(document=self._document),
@@ -1900,7 +1907,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self._document = write_succeeded(
                 document=self._document, path=request.filename, revision=revision
             )
-            self._save_state = self._save_state.wrote(request_number=request_number)
+            self._save_state = save_written(
+                save_state=self._save_state, request_number=request_number
+            )
         else:
             self._document = write_failed(document=self._document)
         if self._save_writer.is_busy:
@@ -2828,7 +2837,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _record_saved_annotation(self, *, label_path: str) -> None:
         self._refresh_image_list_checkmarks(label_path=label_path)
-        self._save_state = self._save_state.saved(path=label_path)
+        self._save_state = save_succeeded(save_state=self._save_state, path=label_path)
         self._actions.delete_file.setEnabled(True)
         self._sync_unsaved_changes()
 
@@ -2841,13 +2850,15 @@ class MainWindow(QtWidgets.QMainWindow):
         return str(error)
 
     def _show_save_failure(self, *, label_path: str, error: BaseException) -> None:
-        self._save_state = self._save_state.failed(
-            path=label_path, error=self._save_error_text(error=error)
+        self._save_state = save_failed(
+            save_state=self._save_state,
+            path=label_path,
+            error=self._save_error_text(error=error),
         )
         self._sync_unsaved_changes()
 
     def _retry_save(self) -> None:
-        if (path := self._save_state.retry_path) is not None:
+        if (path := retry_path(save_state=self._save_state)) is not None:
             self._queue_auto_save(label_path=path)
 
     def save_labels(self, *, label_path: str) -> bool:
@@ -4068,7 +4079,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 text, tooltip = self.tr("Save failed"), f"{path}\n{error}"
         self._status_bar.save.setText(text)
         self._status_bar.save.setToolTip(tooltip)
-        self._status_bar.retry.setVisible(value.retry_path is not None)
+        self._status_bar.retry.setVisible(retry_path(save_state=value) is not None)
 
     @property
     def _opened_folder(self) -> _OpenedFolder:
@@ -4198,7 +4209,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 title=self.tr("Error Deleting Annotation File"), message=str(error)
             )
             return
-        self._save_state = self._save_state.cleared()
+        self._save_state = save_cleared(save_state=self._save_state)
         logger.info(f"Label file is removed: {annotation_path}")
 
         self._refresh_image_list_checkmarks(label_path=str(annotation_path))
