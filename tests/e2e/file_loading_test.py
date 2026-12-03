@@ -21,12 +21,16 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core import _document
 from labelme._core._annotation_file import read_annotation_file
 
 from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import has_unsaved_changes
+from .conftest import nudge_shape_right
 from .conftest import open_document
+from .conftest import relabel_first_shape
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -93,9 +97,12 @@ def test_MainWindow_open_dir(
     assert Path(open_document(win).image_path).name == first_image_name
     assert "[1/3]" in win.windowTitle()
 
-    annotation_before = open_document(win).annotation
+    annotation_before = _document.annotation(document=open_document(win))
     win._load_from_file_or_dir(file_or_dir=directory)
-    qtbot.waitUntil(lambda: open_document(win).annotation is not annotation_before)
+    qtbot.waitUntil(
+        lambda: _document.annotation(document=open_document(win))
+        is not annotation_before
+    )
     assert win._docks.file_list.currentRow() == 0
 
     win._open_prev_image()
@@ -141,7 +148,7 @@ def test_reopening_directory_preserves_session_when_first_image_fails(
     current_image = create_annotated_session_image
     win = main_win(file_or_dir=current_image.parent)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    annotation_before = open_document(win).annotation
+    annotation_before = _document.annotation(document=open_document(win))
     current_item_before = win._docks.file_list.currentItem()
     assert current_item_before is not None
     current_path_before = current_item_before.data(Qt.ItemDataRole.UserRole)
@@ -150,7 +157,7 @@ def test_reopening_directory_preserves_session_when_first_image_fails(
     win._load_from_file_or_dir(file_or_dir=str(current_image.parent))
 
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
-    assert open_document(win).annotation is annotation_before
+    assert _document.annotation(document=open_document(win)) is annotation_before
     current_item = win._docks.file_list.currentItem()
     assert current_item is not None
     assert current_item.data(Qt.ItemDataRole.UserRole) == current_path_before
@@ -180,7 +187,7 @@ def test_MainWindow_prompts_when_image_exceeds_decode_limit(
     assert image.save(str(image_path))
 
     set_allocation_limit(1)
-    annotation_before = open_document(raw_win).annotation
+    annotation_before = _document.annotation(document=open_document(raw_win))
     image_path_before = open_document(raw_win).image_path
     prompts: list[tuple[str, list[str], str | None]] = []
 
@@ -222,7 +229,9 @@ def test_MainWindow_prompts_when_image_exceeds_decode_limit(
     if expected_loaded:
         assert open_document(raw_win).image_path == str(image_path)
     else:
-        assert open_document(raw_win).annotation is annotation_before
+        assert (
+            _document.annotation(document=open_document(raw_win)) is annotation_before
+        )
         assert open_document(raw_win).image_path == image_path_before
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
@@ -262,7 +271,7 @@ def test_MainWindow_rejects_oversized_image_from_header_instantly(
             json.dumps({"imagePath": image_path.name, "imageData": None, "shapes": []})
         )
 
-    annotation_before = open_document(raw_win).annotation
+    annotation_before = _document.annotation(document=open_document(raw_win))
     image_path_before = open_document(raw_win).image_path
 
     loaded = raw_win._load_file(image_or_label_path=str(open_path))
@@ -272,7 +281,7 @@ def test_MainWindow_rejects_oversized_image_from_header_instantly(
     assert "37296x49319" in critical_messages[0]
     assert "32767" in critical_messages[0]
     assert "gdal_retile.py" in critical_messages[0]
-    assert open_document(raw_win).annotation is annotation_before
+    assert _document.annotation(document=open_document(raw_win)) is annotation_before
     assert open_document(raw_win).image_path == image_path_before
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
@@ -460,7 +469,7 @@ def test_failed_navigation_preserves_current_session(
         next_image.unlink()
 
     canvas = win._canvas_widgets.canvas
-    annotation_before = open_document(win).annotation
+    annotation_before = _document.annotation(document=open_document(win))
     image_cache_key_before = win._image.cacheKey()
     pixmap_cache_key_before = canvas.pixmap.cacheKey()
     shapes_before = canvas.shapes[:]
@@ -474,7 +483,7 @@ def test_failed_navigation_preserves_current_session(
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert open_document(win).image_path == str(current_image)
     assert open_document(win).annotation_file_path == str(current_annotation)
-    assert open_document(win).annotation is annotation_before
+    assert _document.annotation(document=open_document(win)) is annotation_before
     assert win._image.cacheKey() == image_cache_key_before
     assert canvas.pixmap.cacheKey() == pixmap_cache_key_before
     assert len(canvas.shapes) == len(shapes_before)
@@ -550,8 +559,7 @@ def test_auto_save_uses_source_image_when_embedded_path_differs(
     item = win._docks.file_list.currentItem()
     assert item is not None
     item.setCheckState(Qt.CheckState.Unchecked)
-    win._canvas_widgets.canvas.shapes[0].label = "updated"
-    win.mark_dirty()
+    relabel_first_shape(win, label="updated")
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
 
     assert json.loads(label_path.read_text())["shapes"][0]["label"] == "updated"
@@ -648,7 +656,7 @@ def test_failed_navigation_refreshes_title_after_saving(
         config_overrides={"auto_save": False},
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    win.mark_dirty()
+    nudge_shape_right(qtbot=qtbot, win=win)
     monkeypatch.setattr(
         QtWidgets.QMessageBox,
         "question",
@@ -685,7 +693,7 @@ def test_prompt_output_dir_rejects_corrupt_annotation(
     if hide_active_image:
         win._docks.file_search.setText(r"does-not-match$")
 
-    annotation_before = open_document(win).annotation
+    annotation_before = _document.annotation(document=open_document(win))
     pixmap_cache_key_before = win._canvas_widgets.canvas.pixmap.cacheKey()
     title_before = win.windowTitle()
     current_item_before = win._docks.file_list.currentItem()
@@ -693,7 +701,7 @@ def test_prompt_output_dir_rejects_corrupt_annotation(
 
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert win._opened_folder.output_dir is None
-    assert open_document(win).annotation is annotation_before
+    assert _document.annotation(document=open_document(win)) is annotation_before
     assert win._canvas_widgets.canvas.pixmap.cacheKey() == pixmap_cache_key_before
     assert open_document(win).annotation_file_path == str(
         current_image.with_suffix(".json")
@@ -702,7 +710,7 @@ def test_prompt_output_dir_rejects_corrupt_annotation(
     assert win.windowTitle() == title_before
     assert candidate_annotation.read_text() == "{"
 
-    win.mark_dirty()
+    nudge_shape_right(qtbot=qtbot, win=win)
     assert candidate_annotation.read_text() == "{"
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
@@ -736,7 +744,10 @@ def test_prompt_output_dir_loads_candidate_before_committing(
 
     assert win._opened_folder.output_dir == candidate_dir
     assert open_document(win).annotation_file_path == str(candidate_annotation)
-    assert open_document(win).annotation.other_data["candidateMarker"] is True
+    assert (
+        _document.annotation(document=open_document(win)).other_data["candidateMarker"]
+        is True
+    )
     current_item = win._docks.file_list.currentItem()
     assert current_item is not None
     assert current_item.checkState() == Qt.CheckState.Checked
@@ -764,7 +775,7 @@ def test_failed_load_of_dropped_image_preserves_current_session(
 
     win = main_win(file_or_dir=session_dir)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    annotation_before = open_document(win).annotation
+    annotation_before = _document.annotation(document=open_document(win))
 
     win.import_dropped_image_files(image_files=[str(existing_image)])
     assert open_document(win).image_path == str(current_image)
@@ -775,7 +786,7 @@ def test_failed_load_of_dropped_image_preserves_current_session(
 
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert open_document(win).image_path == str(current_image)
-    assert open_document(win).annotation is annotation_before
+    assert _document.annotation(document=open_document(win)) is annotation_before
     assert win._canvas_widgets.canvas.isEnabled()
     assert win._docks.file_list.currentRow() == 0
     assert str(corrupt_image) in critical_messages[0]
@@ -830,7 +841,7 @@ def test_open_dir_with_failing_first_image_keeps_other_images_reachable(
 
     win = main_win(file_or_dir=session_dir)
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    annotation_before = open_document(win).annotation
+    annotation_before = _document.annotation(document=open_document(win))
 
     win._load_from_file_or_dir(file_or_dir=str(other_dir))
 
@@ -838,7 +849,7 @@ def test_open_dir_with_failing_first_image_keeps_other_images_reachable(
     # The directory swap itself succeeds; the previous session stays alive
     # until a load succeeds, and the remaining images stay reachable.
     assert win.image_list == [str(corrupt_image), str(valid_image)]
-    assert open_document(win).annotation is annotation_before
+    assert _document.annotation(document=open_document(win)) is annotation_before
     assert win._docks.file_list.currentItem() is None
 
     win._docks.file_list.setCurrentRow(1)
@@ -873,26 +884,26 @@ def test_image_flags_survive_save_and_navigation(
         else [("file_only", True), ("shared", True), ("unchecked", False)]
     )
     assert list(win._read_flag_dock_states().items()) == expected
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
     item = win._docks.flag_list.item(0)
     assert item is not None
     item.setCheckState(Qt.CheckState.Checked if configured else Qt.CheckState.Unchecked)
     expected[0] = (expected[0][0], bool(configured))
-    assert win._is_changed
+    assert has_unsaved_changes(win)
     win._save_annotation_file(save_as=False)
     assert list(json.loads(label_path.read_text())["flags"].items()) == expected
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
     win._open_next_image()
     assert open_document(win).image_path == str(next_image)
     assert list(win._read_flag_dock_states().items()) == (
         [("new", False), ("shared", False)] if configured else []
     )
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
     win._open_prev_image()
     assert list(win._read_flag_dock_states().items()) == expected
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
 
 def test_opening_one_image_prefetches_its_folder_neighbors(
@@ -942,7 +953,7 @@ def test_image_opens_with_annotation_recording_a_stale_image_path(
 
     assert open_document(win).annotation_file_path == str(annotation)
     assert len(win._canvas_widgets.canvas.shapes) == len(annotation_data["shapes"])
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
     assert annotation.read_bytes() == original_bytes
 
     win._save_annotation_file(save_as=False)
@@ -1015,7 +1026,7 @@ def test_MainWindow_cancel_on_large_tiff_prompts_before_decoding(
     path = tmp_path / "big.tif"
     tifffile.imwrite(str(path), np.zeros((600, 600), dtype=np.float32))
     set_allocation_limit(1)
-    annotation_before = open_document(raw_win).annotation
+    annotation_before = _document.annotation(document=open_document(raw_win))
     monkeypatch.setattr(
         tifffile.TiffPageSeries, "asarray", lambda _self: pytest.fail("decoded pixels")
     )
@@ -1027,7 +1038,7 @@ def test_MainWindow_cancel_on_large_tiff_prompts_before_decoding(
     assert critical_messages == []
     assert prompts == ["Large image requires more memory"]
     assert loaded is False
-    assert open_document(raw_win).annotation is annotation_before
+    assert _document.annotation(document=open_document(raw_win)) is annotation_before
 
 
 def test_MainWindow_open_anyway_on_large_tiff_prompts_once(
@@ -1111,8 +1122,8 @@ def test_auto_save_keeps_embedded_image_without_an_image_file(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
 
-    win.mark_dirty()
-    qtbot.waitUntil(lambda: not win._is_changed)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    qtbot.waitUntil(lambda: not has_unsaved_changes(win))
 
     # The Annotation File holds the only copy of its Image.
     assert json.loads(label_path.read_text())["imageData"] == image_data

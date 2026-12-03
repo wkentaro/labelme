@@ -18,6 +18,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
 from .conftest import draw_triangle
+from .conftest import has_unsaved_changes
 from .conftest import open_document
 from .conftest import schedule_on_dialog
 from .conftest import select_shape
@@ -217,7 +218,7 @@ def test_navigation_disables_undo_for_clean_image_history(
     )
 
     assert not win._actions.undo.isEnabled()
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 

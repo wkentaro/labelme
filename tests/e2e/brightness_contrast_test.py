@@ -10,6 +10,7 @@ from PySide6.QtCore import QPointF
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core import _document
 from labelme._core import _image_codec
 from labelme._widgets._brightness_contrast_dialog import BrightnessContrastDialog
 
@@ -54,7 +55,9 @@ def test_brightness_contrast_dialog(
 
     dialog = BrightnessContrastDialog(
         img=_image_codec.img_data_to_pil(
-            img_data=open_document(annotated_win).annotation.image_data
+            img_data=_document.annotation(
+                document=open_document(annotated_win)
+            ).image_data
         ),
         callback=annotated_win._on_brightness_contrast_changed,
         parent=annotated_win,

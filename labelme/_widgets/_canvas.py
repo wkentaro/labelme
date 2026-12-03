@@ -37,6 +37,7 @@ from .._core._shape import ORIENTED_RECTANGLE_POINT_COUNT
 from .._core._shape import POLYLINE_SHAPE_TYPES
 from .._core._shape import RECTANGLE_POINT_COUNT
 from .._core._shape import Shape
+from .._core._shape import ShapeId
 from .._core._shape import ShapeType
 from .._osam_worker import InferenceRequest
 from .._osam_worker import InferenceResult
@@ -113,29 +114,33 @@ class _DragAnchor:
     bounds: QRectF
     origin: QPointF
     last_cursor: QPointF
-    sources: dict[Shape, np.ndarray]
+    sources: dict[ShapeId, np.ndarray]
     limits: tuple[QtCore.QSize, bool]
     requested_cursor: tuple[float, float] | None = None
 
     def is_current(self, *, shapes: list[Shape], cursor: QPointF) -> bool:
-        if self.sources.keys() != set(shapes):
+        if self.sources.keys() != {shape.id for shape in shapes}:
             return False
         if (cursor.x(), cursor.y()) != (self.last_cursor.x(), self.last_cursor.y()):
             return False
         offset = self.last_cursor - self.origin
         # Bounds alone miss interior vertex edits and replacement geometry.
         return all(
-            np.array_equal(shape.points, source + (offset.x(), offset.y()))
-            for shape, source in self.sources.items()
+            np.array_equal(
+                shape.points, self.sources[shape.id] + (offset.x(), offset.y())
+            )
+            for shape in shapes
         )
 
-    def place(self, *, cursor: QPointF) -> None:
+    def place(self, *, shapes: list[Shape], cursor: QPointF) -> list[Shape]:
         offset = cursor - self.origin
-        for shape, source in self.sources.items():
-            points = source + (offset.x(), offset.y())
-            if not np.array_equal(shape.points, points):
-                shape.points = points
         self.last_cursor = QPointF(cursor)
+        placed: list[Shape] = []
+        for shape in shapes:
+            points = self.sources[shape.id] + (offset.x(), offset.y())
+            if not np.array_equal(shape.points, points):
+                placed.append(dataclasses.replace(shape, points=points))
+        return placed
 
 
 @dataclasses.dataclass(frozen=True)
@@ -180,17 +185,22 @@ def _draft_to_shape(*, draft: _DraftShape) -> Shape:
     return Shape(
         shape_type=draft.shape_type,
         points=np.array([[p.x(), p.y()] for p in draft.points], dtype=np.float64),
-        point_labels=np.array(draft.point_labels, dtype=np.int_),
-        closed=draft.closed,
     )
 
 
-def _shape_to_draft(*, shape: Shape) -> _DraftShape:
+def _with_draft_outline(
+    *, context: ShapeRenderContext, draft: _DraftShape
+) -> ShapeRenderContext:
+    return dataclasses.replace(
+        context, closed=draft.closed, point_labels=draft.point_labels
+    )
+
+
+def _open_draft_of(*, shape: Shape) -> _DraftShape:
     return _DraftShape(
         shape_type=shape.shape_type,
         points=tuple(QPointF(*point) for point in shape.points),
-        point_labels=tuple(int(label) for label in shape.point_labels),
-        closed=shape.closed,
+        point_labels=(1,) * len(shape.points),
     )
 
 
@@ -241,6 +251,19 @@ class _AiJob:
     preview_key: object = None
     # The AI-Find All query sent with an example box; it labels the results.
     query: str = ""
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
+class _ShapeGeometries:
+    shapes: tuple[Shape, ...]
+
+    def __eq__(self, other: object, /) -> bool:
+        if not isinstance(other, _ShapeGeometries):
+            return NotImplemented
+        return len(self.shapes) == len(other.shapes) and all(
+            _shape.geometries_equal(a=a, b=b)
+            for a, b in zip(self.shapes, other.shapes, strict=True)
+        )
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
@@ -334,15 +357,16 @@ class Canvas(QtWidgets.QWidget):
     get_ai_find_all_thresholds: Callable[[], tuple[float, float]]
     # The AI-Find All query, which an example box detects together with.
     get_ai_find_all_query: Callable[[], str]
-    label_new_shapes: Callable[[list[Shape]], bool]
+    label_new_shapes: Callable[[list[Shape]], list[Shape] | None]
 
     pixmap: QtGui.QPixmap
     _cursor: CursorRole
     shapes: list[Shape]
+    _hidden_shape_ids: frozenset[ShapeId]
     shape_context_menu: QtWidgets.QMenu
     canvas_context_menu: QtWidgets.QMenu
     context_menu_origin: QtCore.QPoint | None
-    _right_click_shape: Shape | None
+    _right_click_shape_id: ShapeId | None
     _is_moving_shape: bool
     _is_pointer_held: bool
     selected_shapes: list[Shape]
@@ -457,6 +481,7 @@ class Canvas(QtWidgets.QWidget):
         self._ai_preview_timer.timeout.connect(self._refresh_ai_segment_preview)
         self._cursor = CursorRole.DEFAULT
         self._render_cache = ShapeRenderCache()
+        self._hidden_shape_ids = frozenset()
         self.reset_state()
 
         # self._line represents:
@@ -488,7 +513,7 @@ class Canvas(QtWidgets.QWidget):
         self._ai_find_all_pending = []
         self._conversion_preview = []
         self.ensure_ai_model_ready = lambda _model_name: False
-        self.label_new_shapes = lambda _shapes: True
+        self.label_new_shapes = lambda shapes: shapes
         self._ai_inference_failed = False
         self._ai_suppress_existing_shape_matches = False
         self._ai_existing_shape_highlights = []
@@ -505,7 +530,7 @@ class Canvas(QtWidgets.QWidget):
         self.shape_context_menu = QtWidgets.QMenu()
         self.canvas_context_menu = QtWidgets.QMenu()
         self.context_menu_origin = None
-        self._right_click_shape = None
+        self._right_click_shape_id = None
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.WheelFocus)
 
@@ -783,10 +808,9 @@ class Canvas(QtWidgets.QWidget):
                 if shape.label == label and shape.shape_type == output_format
             ]
         ).new_shapes
-        _automation.assign_available_group_ids(
+        return _automation.assign_available_group_ids(
             shapes=shapes, existing_shapes=self.shapes
         )
-        return shapes
 
     def set_conversion_preview(self, *, shapes: list[Shape]) -> None:
         self._conversion_preview = shapes
@@ -1014,11 +1038,13 @@ class Canvas(QtWidgets.QWidget):
                 else []
             ),
         )
-        _automation.assign_available_group_ids(
-            shapes=proposal.new_shapes,
-            existing_shapes=self.shapes,
+        return dataclasses.replace(
+            proposal,
+            new_shapes=_automation.assign_available_group_ids(
+                shapes=proposal.new_shapes,
+                existing_shapes=self.shapes,
+            ),
         )
-        return proposal
 
     def _take_ai_job(self, *, job: object) -> _AiJob | None:
         # Frees the slot the job held; returns it only if its result applies.
@@ -1530,11 +1556,15 @@ class Canvas(QtWidgets.QWidget):
     def _drag_hovered_vertex(self, *, pos: QPointF, is_shift_pressed: bool) -> None:
         assert self._hover.vertex is not None
         assert self._hover.shape is not None
-        self._bounded_move_vertex(
-            shape=self._hover.shape,
-            vertex_index=self._hover.vertex,
-            pos=pos,
-            is_shift_pressed=is_shift_pressed,
+        self._replace_shapes(
+            edited=[
+                self._bounded_move_vertex(
+                    shape=self._hover.shape,
+                    vertex_index=self._hover.vertex,
+                    pos=pos,
+                    is_shift_pressed=is_shift_pressed,
+                )
+            ]
         )
         self.update()
         self._is_moving_shape = True
@@ -1547,18 +1577,17 @@ class Canvas(QtWidgets.QWidget):
         current_angle = _utils.direction_angle(
             start=self._rotation_center, end=(pos.x(), pos.y())
         )
-        accepted = self._hover.shape.points.copy()
-        _shape.rotate(
+        rotated = _shape.rotate(
             shape=self._hover.shape,
             center=self._rotation_center,
             angle=current_angle - self._rotation_initial_angle,
             source_points=self._rotation_original_points,
         )
         if self._rotation_stays_in_image and _points_leave_image(
-            points=self._hover.shape.points, image_size=self.pixmap.size()
+            points=rotated.points, image_size=self.pixmap.size()
         ):
-            self._hover.shape.points = accepted
             return
+        self._replace_shapes(edited=[rotated])
         self.update()
         self._is_moving_shape = True
 
@@ -1574,7 +1603,7 @@ class Canvas(QtWidgets.QWidget):
         self._rotation_initial_angle = _utils.direction_angle(
             start=self._rotation_center, end=handle
         )
-        self._rotation_original_points = self._hover.shape.points.copy()
+        self._rotation_original_points = self._hover.shape.points
         # A rectangle already outside, e.g. from a file, must stay rotatable.
         self._rotation_stays_in_image = (
             not self._allow_out_of_bounds_points
@@ -1588,7 +1617,7 @@ class Canvas(QtWidgets.QWidget):
         return [
             shape
             for shape in self.selected_shapes
-            if shape.visible and not shape.locked
+            if self._is_visible(shape=shape) and not shape.locked
         ]
 
     def _drag_selected_shapes(self, *, pos: QPointF) -> None:
@@ -1612,7 +1641,7 @@ class Canvas(QtWidgets.QWidget):
             )
         )
         target = _canvas_interaction.find_hover_target(
-            shapes=self.shapes,
+            shapes=self._visible_shapes(),
             point=np.array([pos.x(), pos.y()]),
             pixel_center=np.array([pixel_center.x(), pixel_center.y()]),
             context=lambda shape: self._render_context(
@@ -1637,7 +1666,7 @@ class Canvas(QtWidgets.QWidget):
             self._highlight_vertex(index=target.index, mode="move")
             self._apply_cursor(role=CursorRole.HANDLE)
             status_messages.append(self.tr("Click & drag to move point"))
-            if target.shape.can_remove_point():
+            if _shape.can_remove_point(shape=target.shape):
                 status_messages.append(
                     self.tr("Hold %s and click to delete the point")
                     % _utils.modifier_text(
@@ -1683,7 +1712,10 @@ class Canvas(QtWidgets.QWidget):
         point = self._prev_move_point
         if shape is None or index is None or shape.locked:
             return
-        shape.insert_point(i=index, point=(point.x(), point.y()))
+        shape = _shape.with_point_inserted(
+            shape=shape, i=index, point=(point.x(), point.y())
+        )
+        self._replace_shapes(edited=[shape])
         self._highlight_vertex(index=index, mode="move")
         self._hover = _Hover(shape=shape, vertex=index)
         self._is_moving_shape = True
@@ -1697,10 +1729,11 @@ class Canvas(QtWidgets.QWidget):
             shape is None
             or index is None
             or shape.locked
-            or not shape.can_remove_point()
+            or not _shape.can_remove_point(shape=shape)
         ):
             return False
-        shape.remove_point(i=index)
+        shape = _shape.with_point_removed(shape=shape, i=index)
+        self._replace_shapes(edited=[shape])
         self._clear_highlight_state()
         # Drop the hovered vertex and selection so the press that deleted the
         # point cannot also drag the adjacent vertex (#968) or the whole shape.
@@ -1986,7 +2019,7 @@ class Canvas(QtWidgets.QWidget):
 
     def _press_right(self, *, pos: QPointF, event: QtGui.QMouseEvent) -> None:
         shape = self._find_pointed_shape(point=pos)
-        self._right_click_shape = shape
+        self._right_click_shape_id = None if shape is None else shape.id
         if shape is not None and shape not in self.selected_shapes:
             is_adding = event.modifiers() == Qt.KeyboardModifier.ControlModifier
             self.select_shapes(
@@ -2080,11 +2113,12 @@ class Canvas(QtWidgets.QWidget):
         self._release_cursor()
         self.context_menu_origin = self.mapToGlobal(event.position().toPoint())
         # An empty press is a canvas gesture even if it ends over a shape.
-        shape = self._right_click_shape
-        self._right_click_shape = None
+        shape_id = self._right_click_shape_id
+        self._right_click_shape_id = None
         menu = (
             self.shape_context_menu
-            if self.mode == _CanvasMode.EDIT and shape in self.selected_shapes
+            if self.mode == _CanvasMode.EDIT
+            and any(shape.id == shape_id for shape in self.selected_shapes)
             else self.canvas_context_menu
         )
         try:
@@ -2190,8 +2224,8 @@ class Canvas(QtWidgets.QWidget):
         # image's top-left corner is selected instead.
         candidates = [
             shape
-            for shape in self.shapes
-            if shape.visible and shape not in self.selected_shapes
+            for shape in self._visible_shapes()
+            if shape not in self.selected_shapes
         ]
         if not self.selected_shapes:
             if candidates:
@@ -2261,7 +2295,7 @@ class Canvas(QtWidgets.QWidget):
         ):
             return hover.shape
         return _canvas_interaction.find_shape_at(
-            shapes=self.shapes,
+            shapes=self._visible_shapes(),
             point=np.array([point.x(), point.y()]),
             scale=self.scale,
             point_size=self._point_size,
@@ -2273,9 +2307,7 @@ class Canvas(QtWidgets.QWidget):
             self._drag_anchor = None
             return
         bounds = _compute_shapes_bounds(shapes=shapes)
-        sources = {shape: shape.points.copy() for shape in shapes}
-        for source in sources.values():
-            source.setflags(write=False)
+        sources = {shape.id: shape.points for shape in shapes}
         self._drag_anchor = _DragAnchor(
             rel_tl=bounds.topLeft() - click,
             bounds=bounds,
@@ -2292,21 +2324,20 @@ class Canvas(QtWidgets.QWidget):
         vertex_index: int,
         pos: QPointF,
         is_shift_pressed: bool,
-    ) -> None:
-        vertices = shape.vertices()
+    ) -> Shape:
+        vertices = _shape.vertices(shape=shape)
         if vertex_index >= len(vertices):
             logger.warning(
                 "vertex_index is out of range: vertex_index={:d}, len(vertices)={:d}",
                 vertex_index,
                 len(vertices),
             )
-            return
+            return shape
 
         if shape.shape_type == "oriented_rectangle":
-            self._bounded_move_oriented_rectangle_vertex(
+            return self._bounded_move_oriented_rectangle_vertex(
                 shape=shape, vertex_index=vertex_index, pos=pos
             )
-            return
 
         if self._should_constrain_to_pixmap(point=pos):
             pos = _compute_intersection_edges_image(
@@ -2321,11 +2352,13 @@ class Canvas(QtWidgets.QWidget):
                 opposite_vertex=QPointF(*vertices[(vertex_index + 2) % len(vertices)]),
             )
 
-        shape.move_vertex(i=vertex_index, pos=(pos.x(), pos.y()))
+        return _shape.with_vertex_moved(
+            shape=shape, i=vertex_index, pos=(pos.x(), pos.y())
+        )
 
     def _bounded_move_oriented_rectangle_vertex(
         self, *, shape: Shape, vertex_index: int, pos: QPointF
-    ) -> None:
+    ) -> Shape:
         assert len(shape.points) == ORIENTED_RECTANGLE_POINT_COUNT
         corners = tuple(QPointF(*point) for point in shape.points)
         new_corners = _reproject_oriented_rectangle_corners(
@@ -2335,8 +2368,10 @@ class Canvas(QtWidgets.QWidget):
             image_size=self.pixmap.size(),
             allow_out_of_bounds=self._allow_out_of_bounds_points,
         )
-        for i, corner in enumerate(new_corners):
-            shape.move_vertex(i=i, pos=(corner.x(), corner.y()))
+        return dataclasses.replace(
+            shape,
+            points=np.array([(corner.x(), corner.y()) for corner in new_corners]),
+        )
 
     def _drag_shapes(
         self, *, shapes: list[Shape], cursor: QPointF, constrain_cursor: bool
@@ -2371,7 +2406,9 @@ class Canvas(QtWidgets.QWidget):
             target.setY(min(max(target.y(), min_y), max_y))
 
         self._prev_point = target - rel_tl
-        anchor.place(cursor=self._prev_point)
+        self._replace_shapes(
+            edited=anchor.place(shapes=shapes, cursor=self._prev_point)
+        )
         anchor.requested_cursor = (cursor.x(), cursor.y())
 
     def deselect_shape(self) -> bool:
@@ -2381,6 +2418,38 @@ class Canvas(QtWidgets.QWidget):
         self._hovered_shape_is_selected = False
         return True
 
+    def _replace_shapes(self, *, edited: list[Shape]) -> None:
+        replacements = {shape.id: shape for shape in edited}
+        if not replacements:
+            return
+
+        def latest(shape: Shape) -> Shape:
+            return replacements.get(shape.id, shape)
+
+        self.shapes = [latest(shape) for shape in self.shapes]
+        self.selected_shapes = [latest(shape) for shape in self.selected_shapes]
+        self._ai_existing_shape_highlights = [
+            latest(shape) for shape in self._ai_existing_shape_highlights
+        ]
+        if self._hover.shape is not None:
+            self._hover = dataclasses.replace(
+                self._hover, shape=latest(self._hover.shape)
+            )
+        if self._last_hover.shape is not None:
+            self._last_hover = dataclasses.replace(
+                self._last_hover, shape=latest(self._last_hover.shape)
+            )
+
+    def replace_shapes(self, *, shapes: list[Shape]) -> None:
+        self._replace_shapes(edited=shapes)
+        self.update()
+
+    def _is_visible(self, *, shape: Shape) -> bool:
+        return shape.id not in self._hidden_shape_ids
+
+    def _visible_shapes(self) -> list[Shape]:
+        return [shape for shape in self.shapes if self._is_visible(shape=shape)]
+
     def _forget_hover(self, *, shapes: list[Shape]) -> None:
         # A removed or hidden Shape must not stay a hover or edit target.
         if self._hover.shape in shapes:
@@ -2388,16 +2457,17 @@ class Canvas(QtWidgets.QWidget):
         if self._last_hover.shape in shapes:
             self._last_hover = _Hover()
 
-    def delete_selected(self) -> None:
+    def delete_selected(self) -> bool:
         removed = self._movable_selected_shapes()
         if not removed:
-            return
+            return False
         self.shapes = [s for s in self.shapes if s not in removed]
         self._forget_hover(shapes=removed)
         self.selected_shapes = [s for s in self.selected_shapes if s not in removed]
         self._set_ai_existing_shape_highlights(shapes=[])
         self._commit_edit()
         self.update()
+        return True
 
     @override
     def paintEvent(self, a0: QtGui.QPaintEvent, /) -> None:
@@ -2586,16 +2656,13 @@ class Canvas(QtWidgets.QWidget):
         self, painter: QtGui.QPainter, center: QPointF, /, *, label: int = 1
     ) -> None:
         # The prompt point itself, as the canvas draws it at any zoom.
-        point = Shape(
-            shape_type="points",
-            points=np.array([[center.x(), center.y()]]),
-            point_labels=np.array([label]),
-        )
+        point = Shape(shape_type="points", points=np.array([[center.x(), center.y()]]))
         context = dataclasses.replace(
             self._draft_render_context(
                 selected=False, fill=False, highlight=None, rotation_highlight=None
             ),
             scale=1.0,
+            point_labels=(label,),
         )
         render_shape(painter=painter, shape=point, context=context)
 
@@ -2654,9 +2721,7 @@ class Canvas(QtWidgets.QWidget):
             else painter.transform().inverted()[0].mapRect(QRectF(visible))
         )
         contexts: dict[Shape, ShapeRenderContext] = {}
-        for shape in self.shapes:
-            if not shape.visible:
-                continue
+        for shape in self._visible_shapes():
             context = self._render_context(
                 shape=shape, highlighted=shape is self._hover.shape
             )
@@ -2702,7 +2767,7 @@ class Canvas(QtWidgets.QWidget):
         if self.create_mode == "ai_segment":
             self._draw_ai_segment_proposals(painter=painter)
             return
-        previews = self._build_preview_shapes()
+        previews = self._build_preview_drafts()
         if not previews:
             return
         context = self._draft_render_context(
@@ -2712,7 +2777,11 @@ class Canvas(QtWidgets.QWidget):
             rotation_highlight=None,
         )
         for preview in previews:
-            render_shape(painter=painter, shape=preview, context=context)
+            render_shape(
+                painter=painter,
+                shape=_draft_to_shape(draft=preview),
+                context=_with_draft_outline(context=context, draft=preview),
+            )
 
     def _draw_conversion_preview_layer(self, painter: QtGui.QPainter, /) -> None:
         # The selected style, as the shapes being converted are selected.
@@ -2787,11 +2856,14 @@ class Canvas(QtWidgets.QWidget):
         self, *, painter: QtGui.QPainter, draft: _DraftShape, highlighted: bool
     ) -> None:
         shape = _draft_to_shape(draft=draft)
-        context = self._draft_render_context(
-            selected=False,
-            fill=False,
-            highlight=self._highlight if highlighted else None,
-            rotation_highlight=self._rotation_highlight if highlighted else None,
+        context = _with_draft_outline(
+            context=self._draft_render_context(
+                selected=False,
+                fill=False,
+                highlight=self._highlight if highlighted else None,
+                rotation_highlight=self._rotation_highlight if highlighted else None,
+            ),
+            draft=draft,
         )
         if self.create_mode in _AI_CREATE_MODES and draft.shape_type == "rectangle":
             # A prompt box never becomes a shape, so it is a dashed guide.
@@ -2822,21 +2894,21 @@ class Canvas(QtWidgets.QWidget):
         for shape in self._ai_segment_result:
             render_shape(painter=painter, shape=shape, context=context)
 
-    def _build_preview_shapes(self) -> list[Shape]:
+    def _build_preview_drafts(self) -> list[_DraftShape]:
         if self._current is None:
             return []
         if self.create_mode == "polygon":
             return [self._build_polygon_preview(current=self._current)]
         return []
 
-    def _build_polygon_preview(self, *, current: _DraftShape) -> Shape:
+    def _build_polygon_preview(self, *, current: _DraftShape) -> _DraftShape:
         # The cursor closes the shape, so previewing a fill needs one fewer point.
         MIN_POINTS_FOR_FILL_PREVIEW: Final = 2
 
         preview = current
         if self._fill_drawing and len(preview.points) >= MIN_POINTS_FOR_FILL_PREVIEW:
             preview = preview.add_point(point=self._line.points[1], autoclose=True)
-        return _draft_to_shape(draft=preview)
+        return preview
 
     def _refresh_ai_segment_preview(self) -> None:
         if self.is_ai_finalizing:
@@ -2855,7 +2927,7 @@ class Canvas(QtWidgets.QWidget):
             self._ai_suppress_existing_shape_matches,
             self._allow_out_of_bounds_points,
             self.pixmap.cacheKey(),
-            tuple(self.shapes),
+            _ShapeGeometries(shapes=tuple(self.shapes)),
         )
         # The guess is always a mask (see _ai_proposer). Only whether the
         # output is one changes what it matches, so the rest of the output
@@ -3072,10 +3144,12 @@ class Canvas(QtWidgets.QWidget):
         self._stroke_press = None
         self._current = None
         self.repaint()
-        if self.label_new_shapes(new_shapes):
-            self._commit_edit()
-        else:
+        labeled = self.label_new_shapes(new_shapes)
+        if labeled is None:
             self.undo_last_line()
+        else:
+            self._replace_shapes(edited=labeled)
+            self._commit_edit()
         self.update()
 
     def _cancel_current_shape(self) -> None:
@@ -3212,9 +3286,7 @@ class Canvas(QtWidgets.QWidget):
             if direction is not None:
                 self._move_by_keyboard(offset=direction * MOVE_SPEED)
             elif a0.matches(QtGui.QKeySequence.StandardKey.SelectAll):
-                self.select_shapes(
-                    shapes=[shape for shape in self.shapes if shape.visible]
-                )
+                self.select_shapes(shapes=self._visible_shapes())
         self._update_status(extra_messages=None)
 
     @override
@@ -3241,7 +3313,7 @@ class Canvas(QtWidgets.QWidget):
             self.shapes.pop()
             self._cancel_current_shape()
             return
-        self._current = _shape_to_draft(shape=self.shapes.pop()).open()
+        self._current = _open_draft_of(shape=self.shapes.pop())
         if self.create_mode in POLYLINE_SHAPE_TYPES:
             self._line = dataclasses.replace(
                 self._line,
@@ -3348,12 +3420,13 @@ class Canvas(QtWidgets.QWidget):
         self._reset_interaction_state()
         self.update()
 
-    def set_shape_visible(self, *, shape: Shape, value: bool) -> None:
-        if shape.visible == value:
+    def set_hidden_shape_ids(self, *, shape_ids: frozenset[ShapeId]) -> None:
+        if shape_ids == self._hidden_shape_ids:
             return
-        shape.visible = value
-        if not value:
-            self._forget_hover(shapes=[shape])
+        self._hidden_shape_ids = shape_ids
+        self._forget_hover(
+            shapes=[shape for shape in self.shapes if not self._is_visible(shape=shape)]
+        )
         self.update()
 
     def _apply_cursor(self, *, role: CursorRole) -> None:

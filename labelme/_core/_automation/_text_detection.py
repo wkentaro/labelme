@@ -131,11 +131,10 @@ def propose_shapes_from_texts(
         polygon_detail=polygon_detail,
         scale_to_image=scale_to_image,
     )
-    assign_available_group_ids(
+    return assign_available_group_ids(
         shapes=shapes,
         existing_shapes=existing_shapes,
     )
-    return shapes
 
 
 def get_bboxes_from_texts(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from typing import Final
 
 import numpy as np
@@ -60,7 +61,7 @@ def rotate(
     center: npt.NDArray[np.float64],
     angle: float,
     source_points: npt.NDArray[np.float64] | None = None,
-) -> None:
+) -> Shape:
     if shape.shape_type != "oriented_rectangle":
         raise ValueError(
             "Shape rotation is only supported for oriented rectangles, "
@@ -75,7 +76,9 @@ def rotate(
             "Shape rotation requires 4 points, got "
             f"len(source_points)={len(points)}, len(shape.points)={len(shape.points)}"
         )
-    shape.points = _rotate_points(points=points - center, angle=angle) + center
+    return dataclasses.replace(
+        shape, points=_rotate_points(points=points - center, angle=angle) + center
+    )
 
 
 # The arrow is drawn nose-first along +x, then rotated to the rectangle's

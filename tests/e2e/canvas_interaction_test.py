@@ -27,7 +27,9 @@ from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
+from .conftest import current_shape
 from .conftest import drag_canvas
+from .conftest import has_unsaved_changes
 from .conftest import hover_widget_pos
 from .conftest import image_to_widget_pos
 from .conftest import schedule_on_dialog
@@ -131,7 +133,9 @@ def test_move_shape_by_drag(
         end_image_pos=center + offset,
     )
 
-    for orig, moved in zip(original_points, shape.points):
+    for orig, moved in zip(
+        original_points, current_shape(canvas=canvas, shape=shape).points
+    ):
         assert float(moved[0]) != orig.x() or float(moved[1]) != orig.y()
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
@@ -157,9 +161,10 @@ def test_move_vertex_by_drag(
         end_image_pos=target_pos,
     )
 
+    moved = current_shape(canvas=canvas, shape=shape)
     assert (
-        float(shape.points[0][0]) != vertex_pos.x()
-        or float(shape.points[0][1]) != vertex_pos.y()
+        float(moved.points[0][0]) != vertex_pos.x()
+        or float(moved.points[0][1]) != vertex_pos.y()
     )
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
@@ -192,7 +197,7 @@ def test_move_shape_by_arrow_key(
     qtbot.keyPress(canvas, key)
     qtbot.keyRelease(canvas, key)
 
-    new_center = _shape_bounds(shape=shape).center()
+    new_center = _shape_bounds(shape=current_shape(canvas=canvas, shape=shape)).center()
     assert abs((new_center.x() - original_center.x()) - expected_dx) < 1.0
     assert abs((new_center.y() - original_center.y()) - expected_dy) < 1.0
 
@@ -262,7 +267,8 @@ def test_add_point_on_edge(
         pos=mid_widget,
     )
 
-    assert len(shape.points) == num_points_before + 1
+    inserted = current_shape(canvas=canvas, shape=shape)
+    assert len(inserted.points) == num_points_before + 1
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
@@ -304,7 +310,8 @@ def test_linestrip_only_adds_points_on_drawn_edges(
         Qt.KeyboardModifier.AltModifier,
         pos=diagonal_pos,
     )
-    np.testing.assert_array_equal(shape.points, original)
+    untouched = current_shape(canvas=canvas, shape=shape)
+    np.testing.assert_array_equal(untouched.points, original)
 
     # A real segment must still support both insertion entry points. Visiting
     # it also checks that the negative assertion is not a disabled edit mode.
@@ -322,8 +329,9 @@ def test_linestrip_only_adds_points_on_drawn_edges(
             Qt.KeyboardModifier.AltModifier,
             pos=edge_pos,
         )
-    assert len(shape.points) == 4
-    np.testing.assert_array_equal(shape.points[[0, 2, 3]], original)
+    inserted = current_shape(canvas=canvas, shape=shape)
+    assert len(inserted.points) == 4
+    np.testing.assert_array_equal(inserted.points[[0, 2, 3]], original)
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 
 
@@ -350,9 +358,8 @@ def test_right_click_just_outside_polygon_can_insert_edge_point(
         label="polygon",
         shape_type="polygon",
         points=np.array([(30, 60), (170, 60), (170, 120), (30, 120)], dtype=np.float64),
-        closed=True,
     )
-    annotated_win._load_shapes(shapes=[shape], replace=True)
+    annotated_win._commit_shapes(shapes=[shape])
     edge = image_to_widget_pos(canvas=canvas, image_pos=QPointF(100, 60))
     outside = edge - QPoint(0, 2)
     hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=outside)
@@ -368,7 +375,7 @@ def test_right_click_just_outside_polygon_can_insert_edge_point(
     assert action.isEnabled()
     action.trigger()
 
-    assert len(shape.points) == 5
+    assert len(current_shape(canvas=canvas, shape=shape).points) == 5
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
@@ -390,7 +397,8 @@ def test_remove_point_from_shape(
         vertex=QPointF(float(shape.points[0][0]), float(shape.points[0][1])),
     )
 
-    assert len(shape.points) == original_num_points - 1
+    removed = current_shape(canvas=canvas, shape=shape)
+    assert len(removed.points) == original_num_points - 1
 
     _save_and_check(win=annotated_win, tmp_path=tmp_path)
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
@@ -428,8 +436,9 @@ def test_remove_point_does_not_drag_adjacent(
     )
 
     expected = original[:remove_index] + original[remove_index + 1 :]
-    assert len(shape.points) == len(expected)
-    for point, want in zip(shape.points, expected):
+    remaining = current_shape(canvas=canvas, shape=shape).points
+    assert len(remaining) == len(expected)
+    for point, want in zip(remaining, expected):
         assert float(point[0]) == want.x()
         assert float(point[1]) == want.y()
 
@@ -500,7 +509,7 @@ def test_cancel_drawing_with_escape(
 
     assert canvas._current is None
     assert not raw_win._actions.undo.isEnabled()
-    assert not raw_win._is_changed
+    assert not has_unsaved_changes(raw_win)
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 
@@ -1001,6 +1010,186 @@ def test_right_click_on_empty_canvas_opens_canvas_context_menu_keeping_selection
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
 
+def test_right_click_held_through_an_arrow_key_nudge_opens_shape_context_menu(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    opened = _record_context_menus(canvas=canvas, monkeypatch=monkeypatch)
+    shape = canvas.shapes[_SHAPE_INDEX]
+    pos = image_to_widget_pos(
+        canvas=canvas, image_pos=_shape_bounds(shape=shape).center()
+    )
+    qtbot.mouseMove(canvas, pos=pos)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.RightButton, pos=pos)
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.RightButton, pos=pos)
+
+    assert opened == ["shape"]
+
+
+def test_right_click_held_through_undo_and_select_all_opens_shape_context_menu(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    opened = _record_context_menus(canvas=canvas, monkeypatch=monkeypatch)
+    shape = canvas.shapes[_SHAPE_INDEX]
+    points_before = shape.points.copy()
+    canvas.select_shapes(shapes=[shape])
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    pos = image_to_widget_pos(
+        canvas=canvas,
+        image_pos=_shape_bounds(
+            shape=current_shape(canvas=canvas, shape=shape)
+        ).center(),
+    )
+    hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=pos)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.RightButton, pos=pos)
+    annotated_win._actions.undo.trigger()
+    qtbot.keyClick(
+        annotated_win._docks.label_list,
+        Qt.Key.Key_A,
+        Qt.KeyboardModifier.ControlModifier,
+    )
+    qtbot.mouseRelease(canvas, Qt.MouseButton.RightButton, pos=pos)
+
+    np.testing.assert_array_equal(
+        current_shape(canvas=canvas, shape=shape).points, points_before
+    )
+    assert len(canvas.selected_shapes) == len(canvas.shapes)
+    assert opened == ["shape"]
+
+
+def test_right_click_held_through_a_conversion_opens_shape_context_menu(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    opened = _record_context_menus(canvas=canvas, monkeypatch=monkeypatch)
+    shape = canvas.shapes[_SHAPE_INDEX]
+    assert shape.shape_type == "polygon"
+    pos = image_to_widget_pos(
+        canvas=canvas, image_pos=_shape_bounds(shape=shape).center()
+    )
+    hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=pos)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.RightButton, pos=pos)
+    annotated_win._actions.convert["rectangle"].trigger()
+    qtbot.mouseRelease(canvas, Qt.MouseButton.RightButton, pos=pos)
+
+    assert canvas.shapes[_SHAPE_INDEX].shape_type == "rectangle"
+    assert canvas.selected_shapes == [canvas.shapes[_SHAPE_INDEX]]
+    assert opened == ["shape"]
+
+
+def test_delete_point_after_an_arrow_key_nudge_keeps_the_nudge(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    shape = canvas.shapes[_SHAPE_INDEX]
+    points_before = shape.points.copy()
+    canvas.select_shapes(shapes=[shape])
+    hover_widget_pos(
+        qtbot=qtbot,
+        canvas=canvas,
+        pos=image_to_widget_pos(canvas=canvas, image_pos=QPointF(*points_before[1])),
+    )
+    assert canvas._hover.vertex == 1
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    nudged_points = current_shape(canvas=canvas, shape=shape).points.copy()
+    delete_point = next(
+        action
+        for action in canvas.shape_context_menu.actions()
+        if action.text() == annotated_win.tr("Delete Selected Point")
+    )
+    delete_point.trigger()
+
+    assert not np.array_equal(nudged_points, points_before)
+    np.testing.assert_array_equal(
+        current_shape(canvas=canvas, shape=shape).points,
+        np.delete(nudged_points, 1, axis=0),
+    )
+
+
+def test_click_held_through_an_arrow_key_nudge_deselects_the_clicked_shape(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    clicked, other = canvas.shapes[:2]
+    points_before = clicked.points.copy()
+    canvas.select_shapes(shapes=[clicked, other])
+    pos = image_to_widget_pos(
+        canvas=canvas, image_pos=_shape_bounds(shape=clicked).center()
+    )
+    hover_widget_pos(qtbot=qtbot, canvas=canvas, pos=pos)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=pos)
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=pos)
+
+    assert not np.array_equal(
+        current_shape(canvas=canvas, shape=clicked).points, points_before
+    )
+    assert canvas.selected_shapes == [current_shape(canvas=canvas, shape=other)]
+
+
+def test_an_edit_shares_unchanged_shapes_with_the_previous_history_entry(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    moved = canvas.shapes[_SHAPE_INDEX]
+    canvas.select_shapes(shapes=[moved])
+
+    qtbot.keyClick(canvas, Qt.Key.Key_Right)
+
+    assert annotated_win._document is not None
+    (_, before), (_, after) = annotated_win._document.history.entries[-2:]
+    unchanged = [
+        (a, b)
+        for a, b in zip(before.shapes, after.shapes, strict=True)
+        if a.id != moved.id
+    ]
+    assert len(unchanged) == len(canvas.shapes) - 1
+    assert all(b is a for a, b in unchanged)
+
+
+def test_locking_shares_unchanged_shapes_with_the_previous_history_entry(
+    *,
+    annotated_win: MainWindow,
+) -> None:
+    canvas = annotated_win._canvas_widgets.canvas
+    locked = canvas.shapes[_SHAPE_INDEX]
+    canvas.select_shapes(shapes=[locked])
+
+    annotated_win._actions.lock.trigger()
+
+    assert annotated_win._document is not None
+    (_, before), (_, after) = annotated_win._document.history.entries[-2:]
+    unchanged = [
+        (a, b)
+        for a, b in zip(before.shapes, after.shapes, strict=True)
+        if a.id != locked.id
+    ]
+    assert len(unchanged) == len(canvas.shapes) - 1
+    assert all(b is a for a, b in unchanged)
+
+
 def test_double_click_on_shape_edits_label(
     *,
     qtbot: QtBot,
@@ -1021,12 +1210,14 @@ def test_double_click_on_shape_edits_label(
     qtbot.mouseDClick(canvas, Qt.MouseButton.LeftButton, pos=pos)
     qtbot.waitUntil(lambda: not label_dialog.isVisible(), timeout=3000)
 
-    assert shape.label == new_label
-    assert canvas.selected_shapes == [shape]
-    item = annotated_win._docks.label_list.find_item_by_shape(shape=shape)
+    edited = canvas.shapes[_SHAPE_INDEX]
+    assert edited.id == shape.id
+    assert edited.label == new_label
+    assert canvas.selected_shapes == [edited]
+    item = annotated_win._docks.label_list.find_item(shape_id=shape.id)
     assert item is not None
     assert item.text() == new_label
-    assert annotated_win._is_changed
+    assert has_unsaved_changes(annotated_win)
 
     annotated_win.mark_clean()
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)

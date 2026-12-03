@@ -24,6 +24,7 @@ from labelme import _osam_worker
 from labelme._ai_models import osam_client
 from labelme._core._automation import AiOutputFormat
 from labelme._core._shape import Shape
+from labelme._core._shape import ShapeId
 from labelme._osam_worker import InferenceRequest
 from labelme._osam_worker import InferenceResult
 from labelme._osam_worker import OsamWorker
@@ -34,6 +35,7 @@ from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
+from .conftest import current_shape
 from .conftest import image_to_widget_pos
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -629,7 +631,9 @@ def test_text_result_waits_for_the_label_dialog(
     drawn = Shape(shape_type="rectangle", points=np.array([(0.0, 0.0), (10.0, 10.0)]))
     canvas.shapes.append(drawn)
 
-    assert win._label_new_shapes([drawn])
+    labeled = win._label_new_shapes([drawn])
+    assert labeled is not None
+    canvas.replace_shapes(shapes=labeled)
 
     qtbot.waitUntil(lambda: len(canvas.shapes) == 3)
     assert [s.label for s in canvas.shapes] == ["manual", "person", "person"]
@@ -717,7 +721,7 @@ def test_text_result_waits_for_a_drag(
         shape_type="rectangle",
         points=np.array([(400.0, 20.0), (460.0, 80.0)]),
     )
-    win._load_shapes(shapes=[box], replace=True)
+    win._commit_shapes(shapes=[box])
     deliver = _hold_text_results(
         win=win, monkeypatch=monkeypatch, create_mode="rectangle"
     )
@@ -762,7 +766,7 @@ def test_text_result_waits_for_a_held_vertex(
         shape_type="rectangle",
         points=np.array([(400.0, 20.0), (460.0, 80.0)]),
     )
-    win._load_shapes(shapes=[box], replace=True)
+    win._commit_shapes(shapes=[box])
     deliver = _hold_text_results(
         win=win, monkeypatch=monkeypatch, create_mode="rectangle"
     )
@@ -800,7 +804,7 @@ def test_text_result_keeps_the_selection_editable(
         shape_type="rectangle",
         points=np.array([(400.0, 20.0), (460.0, 80.0)]),
     )
-    win._load_shapes(shapes=[box], replace=True)
+    win._commit_shapes(shapes=[box])
     deliver = _hold_text_results(
         win=win, monkeypatch=monkeypatch, create_mode="rectangle"
     )
@@ -811,7 +815,7 @@ def test_text_result_keeps_the_selection_editable(
 
     assert len(canvas.shapes) == 3
     assert canvas.selected_shapes == [box]
-    assert [i.shape() for i in win._docks.label_list.selected_items()] == [box]
+    assert [i.shape_id() for i in win._docks.label_list.selected_items()] == [box.id]
     monkeypatch.setattr(
         win._label_dialog,
         "popup",
@@ -820,7 +824,7 @@ def test_text_result_keeps_the_selection_editable(
         ),
     )
     win._actions.edit.trigger()
-    assert box.label == "renamed"
+    assert current_shape(canvas=canvas, shape=box).label == "renamed"
 
 
 def test_empty_text_prompt_asks_for_a_prompt(
@@ -993,7 +997,10 @@ def test_one_dialog_labels_the_whole_batch(
     assert shown == [2]
     assert not canvas._ai_find_all_pending
     assert [s.label for s in win._canvas_widgets.canvas.shapes] == labels
-    assert [s.label for i in win._docks.label_list if (s := i.shape())] == labels
+    labels_by_id: dict[ShapeId | None, str | None] = {
+        s.id: s.label for s in win._canvas_widgets.canvas.shapes
+    }
+    assert [labels_by_id.get(i.shape_id()) for i in win._docks.label_list] == labels
     if chosen is None:
         assert win._actions.undo.isEnabled() == undo_enabled  # No undo step.
 
@@ -1024,7 +1031,7 @@ def test_batch_skips_what_shapes_with_its_label_cover(
         shape_type="rectangle",
         points=np.array([(50.0, 30.0), (200.0, 300.0)]),
     )
-    win._load_shapes(shapes=[dog], replace=True)
+    win._commit_shapes(shapes=[dog])
     _install_mock_session(
         monkeypatch=monkeypatch,
         response_fn=lambda *, texts: _make_response(
@@ -1178,7 +1185,7 @@ def test_example_box_batch_skips_and_reports_like_a_query(
         Shape(label="dog", shape_type="rectangle", points=np.array(box, dtype=float))
         for box in ([(50, 30), (200, 300)], [(220, 40), (350, 290)])
     ]
-    win._load_shapes(shapes=dogs[:existing], replace=True)
+    win._commit_shapes(shapes=dogs[:existing])
     monkeypatch.setattr(
         win._label_dialog,
         "popup",

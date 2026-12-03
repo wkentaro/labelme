@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import sys
@@ -31,6 +32,7 @@ from labelme._ai_models import AI_ASSIST_MODEL_OPTIONS
 from labelme._ai_models import AI_TEXT_MODEL_OPTIONS
 from labelme._app import MainWindow
 from labelme._core._document import Document
+from labelme._core._shape import Shape
 from labelme._utils._image import img_qt_to_arr
 from labelme._widgets._canvas import Canvas
 from labelme._widgets._label_dialog import LabelDialog
@@ -364,6 +366,15 @@ def has_unsaved_changes(win: MainWindow, /) -> bool:
     unsaved = win.windowTitle().endswith("*")
     assert win._actions.save.isEnabled() == unsaved
     return unsaved
+
+
+def current_shape(*, canvas: Canvas, shape: Shape) -> Shape:
+    return next(s for s in canvas.shapes if s.id == shape.id)
+
+
+def relabel_first_shape(win: MainWindow, /, *, label: str) -> None:
+    first, *rest = win._canvas_widgets.canvas.shapes
+    win._commit_shapes(shapes=[dataclasses.replace(first, label=label), *rest])
 
 
 def answer_unsaved_changes_prompt(

@@ -13,16 +13,13 @@ import numpy.typing as npt
 from PySide6 import QtCore
 from PySide6 import QtGui
 
+from .._core import _shape
 from .._core._automation import find_mask_contours
 from .._core._shape import CIRCLE_POINT_COUNT
 from .._core._shape import LINE_POINT_COUNT
 from .._core._shape import ORIENTED_RECTANGLE_POINT_COUNT
 from .._core._shape import RECTANGLE_POINT_COUNT
 from .._core._shape import Shape
-from .._core._shape import get_rotation_handle
-from .._core._shape import image_extent
-from .._core._shape import nearest_edge_index
-from .._core._shape import oriented_rectangle_arrow_points
 
 MarkerKind = Literal["vertex", "rotation"]
 _MarkerGroup = Literal["vertices", "rotations", "hovered", "negatives"]
@@ -102,6 +99,8 @@ class ShapeRenderContext:
     fill_mask: bool = True
     # False draws the fill alone, with no edge or vertex markers.
     outline: bool = True
+    closed: bool = True
+    point_labels: tuple[int, ...] | None = None
 
 
 # Shapes are stroked in widget space, so the outline keeps this many screen
@@ -245,12 +244,7 @@ def find_drawn_marker(
         shape_context = context(shape)
         if not shape_context.outline or len(shape.points) == 0:
             continue
-        layers = _marker_layers(
-            shape=shape,
-            highlight=shape_context.highlight,
-            rotation_highlight=shape_context.rotation_highlight,
-            show_vertices=shape_context.show_vertices,
-        )
+        layers = _marker_layers(shape=shape, context=shape_context)
         for group in reversed(typing.get_args(_MarkerGroup)):
             hits = [
                 hit
@@ -360,7 +354,7 @@ def intersects_rect(
     if len(points) == 0:
         return True
     anchor = points.min(axis=0)
-    lo, hi = image_extent(shape=shape)
+    lo, hi = _shape.image_extent(shape=shape)
     pad = marker_reach(point_size=context.point_size)
     left, top = lo * context.scale - pad
     right, bottom = hi * context.scale + pad
@@ -528,7 +522,7 @@ def _shape_paths(
             shape.points.shape,
             shape.points.dtype.str,
             shape.points.tobytes(),
-            shape.closed,
+            context.closed,
             context.scale,
             context.point_size,
             context.point_type,
@@ -707,9 +701,9 @@ def _resolve_vertex_style(
 
 def _marker_centers(*, shape: Shape, layer: _MarkerLayer) -> npt.NDArray[np.float64]:
     if layer.kind == "vertex":
-        return shape.vertices()[layer.indices]
+        return _shape.vertices(shape=shape)[layer.indices]
     return np.array(
-        [get_rotation_handle(shape=shape, index=int(i)) for i in layer.indices]
+        [_shape.get_rotation_handle(shape=shape, index=int(i)) for i in layer.indices]
     ).reshape(-1, 2)
 
 
@@ -729,7 +723,7 @@ def _append_vertex(
 def _build_shape_oriented_rectangle_arrow_path(
     *, path: QtGui.QPainterPath, shape: Shape, scale: float
 ) -> None:
-    points = oriented_rectangle_arrow_points(shape=shape)
+    points = _shape.oriented_rectangle_arrow_points(shape=shape)
     head_right, tip, head_left, tail = (QtCore.QPointF(*(p * scale)) for p in points)
     path.moveTo(head_right)
     path.lineTo(tip)
@@ -748,22 +742,17 @@ def _build_shape_points_paths(
         assert len(points) in [1, 2]
     elif shape.shape_type == "oriented_rectangle":
         assert len(points) in [1, 2, 4]
-    elif shape.shape_type == "points":
-        assert len(points) == len(shape.point_labels)
+    elif shape.shape_type == "points" and context.point_labels is not None:
+        assert len(points) == len(context.point_labels)
 
     paths = _ShapePaths()
     if shape.shape_type != "points":
         paths.line.addPath(
             QtGui.QTransform.fromScale(context.scale, context.scale).map(
-                _build_outline_path(shape=shape)
+                _build_outline_path(shape=shape, closed=context.closed)
             )
         )
-    for layer in _marker_layers(
-        shape=shape,
-        highlight=context.highlight,
-        rotation_highlight=context.rotation_highlight,
-        show_vertices=context.show_vertices,
-    ):
+    for layer in _marker_layers(shape=shape, context=context):
         highlight = (
             context.highlight if layer.kind == "vertex" else context.rotation_highlight
         )
@@ -805,16 +794,17 @@ class _MarkerLayer:
     indices: npt.NDArray[np.intp]
 
 
-def _marker_layers(
-    *,
-    shape: Shape,
-    highlight: VertexHighlight | None,
-    rotation_highlight: VertexHighlight | None,
-    show_vertices: bool,
-) -> list[_MarkerLayer]:
+def _marker_layers(*, shape: Shape, context: ShapeRenderContext) -> list[_MarkerLayer]:
+    highlight = context.highlight
+    rotation_highlight = context.rotation_highlight
+    show_vertices = context.show_vertices
     points = shape.points
     if shape.shape_type == "points":
-        positive = np.asarray(shape.point_labels) == 1
+        positive = (
+            np.ones(len(points), dtype=bool)
+            if context.point_labels is None
+            else np.asarray(context.point_labels) == 1
+        )
         return [
             _MarkerLayer(
                 group="vertices", kind="vertex", indices=np.flatnonzero(positive)
@@ -831,7 +821,8 @@ def _marker_layers(
         return []
     hovered = (
         highlight.index
-        if highlight is not None and 0 <= highlight.index < len(shape.vertices())
+        if highlight is not None
+        and 0 <= highlight.index < len(_shape.vertices(shape=shape))
         else None
     )
     if not show_vertices:
@@ -843,7 +834,7 @@ def _marker_layers(
                 painted.setdefault(tuple(points[i]), i)
         corners = np.array(list(painted.values()), dtype=np.intp)
     else:
-        order = shape.vertex_pick_order()
+        order = _shape.vertex_pick_order(shape=shape)
         corners = order[order != hovered]
     layers = [_MarkerLayer(group="vertices", kind="vertex", indices=corners)]
     hovered_handle = None
@@ -896,7 +887,9 @@ def is_hit_by_point(
 ) -> bool:
     if shape.shape_type in ("line", "linestrip"):
         return (
-            nearest_edge_index(shape=shape, point=point, image_epsilon=epsilon / scale)
+            _shape.nearest_edge_index(
+                shape=shape, point=point, image_epsilon=epsilon / scale
+            )
             is not None
         )
     if shape.shape_type == "points":
@@ -914,7 +907,7 @@ def bounds(*, shape: Shape) -> QtCore.QRectF:
     return _build_outline_path(shape=shape).boundingRect()
 
 
-def _build_outline_path(*, shape: Shape) -> QtGui.QPainterPath:
+def _build_outline_path(*, shape: Shape, closed: bool = True) -> QtGui.QPainterPath:
     # The single image-space outline behind painting, hit-testing and bounds,
     # so a shape is picked exactly where it is drawn.
     points = shape.points
@@ -933,14 +926,10 @@ def _build_outline_path(*, shape: Shape) -> QtGui.QPainterPath:
         path.moveTo(QtCore.QPointF(*points[0]))
         for point in points[1:]:
             path.lineTo(QtCore.QPointF(*point))
-        # An oriented rectangle is a loop exactly when finished, whatever its
-        # flag says (a preview inherits the flag from the previous mode). A
-        # linestrip is flagged closed on commit like every shape, yet stays
-        # open by definition.
         if shape.shape_type == "oriented_rectangle":
             is_loop = len(points) == ORIENTED_RECTANGLE_POINT_COUNT
         else:
-            is_loop = shape.closed and shape.shape_type != "linestrip"
+            is_loop = closed and shape.shape_type != "linestrip"
         if is_loop:
             path.lineTo(QtCore.QPointF(*points[0]))
     return path

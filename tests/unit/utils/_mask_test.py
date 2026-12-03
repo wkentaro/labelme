@@ -1,10 +1,10 @@
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-
-from labelme._core._shape import ShapeDict
 
 from ... import mask_utils as mask_module
 from .util import get_img_and_data
@@ -26,7 +26,7 @@ def test_shapes_to_label() -> None:
 
 
 def test_shapes_to_label_raises_clear_error_for_unknown_label() -> None:
-    shape = ShapeDict(
+    shape = dict(
         label="car",
         points=[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]],
         shape_type="polygon",
@@ -49,7 +49,7 @@ def test_shapes_to_label_places_mask_shape_at_its_bbox() -> None:
     # the bbox upper bound inclusive. mask is indexed [row=y, col=x].
     patch = np.ones((3, 7), dtype=bool)
     patch[0, 0] = False  # cleared cell proves the patch content drives the fill
-    shape = ShapeDict(
+    shape = dict(
         label="car",
         points=[[2.0, 3.0], [8.0, 5.0]],  # x in [2, 8], y in [3, 5]
         shape_type="mask",
@@ -72,7 +72,7 @@ def test_shapes_to_label_places_mask_shape_at_its_bbox() -> None:
 
 
 def test_shapes_to_label_raises_when_mask_shape_has_no_ndarray() -> None:
-    shape = ShapeDict(
+    shape = dict(
         label="car",
         points=[[0.0, 0.0], [3.0, 3.0]],
         shape_type="mask",
@@ -90,8 +90,8 @@ def test_shapes_to_label_raises_when_mask_shape_has_no_ndarray() -> None:
 
 
 def test_shapes_to_label_groups_instances_by_label_and_group_id() -> None:
-    def _rectangle(points: list[list[float]], group_id: int) -> ShapeDict:
-        return ShapeDict(
+    def _rectangle(points: list[list[float]], group_id: int) -> dict[str, Any]:
+        return dict(
             label="car",
             points=points,
             shape_type="rectangle",
@@ -119,8 +119,10 @@ def test_shapes_to_label_groups_instances_by_label_and_group_id() -> None:
     assert ins[17, 17] == 1  # same (label, group_id) as the first -> same instance
 
 
-def _mask_shape(*, points: list[list[float]], mask: NDArray[np.bool_]) -> ShapeDict:
-    return ShapeDict(
+def _mask_shape(
+    *, points: list[list[float]], mask: NDArray[np.bool_]
+) -> dict[str, Any]:
+    return dict(
         label="car",
         points=points,
         shape_type="mask",

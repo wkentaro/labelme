@@ -117,6 +117,39 @@ def test_discarding_for_an_empty_folder_keeps_the_edits_shown_without_unsaved_ch
     assert not (tmp_path / "output/2011_000003.json").exists()
 
 
+def test_undo_to_the_edits_discarded_for_an_empty_folder_has_unsaved_changes(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = main_win(
+        file_or_dir=str(data_path / "annotated/2011_000003.json"),
+        config_overrides={"auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    nudge_shape_right(qtbot=qtbot, win=win)
+    empty_folder = tmp_path / "empty"
+    empty_folder.mkdir()
+    monkeypatch.setattr(
+        QFileDialog, "getExistingDirectory", lambda *_a, **_k: str(empty_folder)
+    )
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    win._actions.open_dir.trigger()
+    assert not has_unsaved_changes(win)
+    qtbot.keyClick(win._canvas_widgets.canvas, Qt.Key.Key_Right)
+
+    win._actions.undo.trigger()
+
+    assert has_unsaved_changes(win)
+    _close(qtbot=qtbot, win=win)
+    assert len(prompts) == 2
+
+
 def test_undo_back_to_the_opened_annotation_with_configured_flags_is_clean(
     *,
     main_win: MainWinFactory,

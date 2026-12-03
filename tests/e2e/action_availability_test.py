@@ -10,11 +10,13 @@ from PySide6.QtWidgets import QFileDialog
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core import _shape
 from labelme._core._shape import Shape
 from labelme._widgets import LabelDialogEntry
 
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
+from .conftest import has_unsaved_changes
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -74,7 +76,7 @@ def test_canceling_a_point_label_restores_select_and_undo(
     assert not win._canvas_widgets.canvas.shapes
     assert win._actions.edit_mode.isEnabled()
     assert not win._actions.undo.isEnabled()
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
 
 def _open_annotated(
@@ -109,7 +111,7 @@ def test_paste_mid_draw_keeps_the_unfinished_shape(
     n_shapes = len(canvas.shapes)
     _start_polygon(win=win, qtbot=qtbot)
 
-    win._insert_shapes(shapes=[canvas.shapes[0].copy()])
+    win._insert_shapes(copies=[(_shape.duplicate(shape=canvas.shapes[0]), False)])
 
     assert canvas.is_drawing
     assert len(canvas.shapes) == n_shapes
@@ -139,6 +141,44 @@ def test_canceling_a_draft_keeps_delete_disabled_without_selection(
 
     assert not win._canvas_widgets.canvas.selected_shapes
     assert not win._actions.delete.isEnabled()
+
+
+@pytest.mark.parametrize("n_deleted", [1, 2])
+def test_deleting_the_selection_disables_copy_and_keeps_the_clipboard(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    n_deleted: int,
+) -> None:
+    win = _open_annotated(main_win=main_win, qtbot=qtbot, data_path=data_path)
+    monkeypatch.setattr(win, "_can_continue", lambda: True)
+    canvas = win._canvas_widgets.canvas
+    copied, *rest = canvas.shapes
+    deleted = rest[:n_deleted]
+    canvas.select_shapes(shapes=[copied])
+    win._actions.copy.trigger()
+    canvas.select_shapes(shapes=deleted)
+
+    win._actions.delete.trigger()
+
+    selection_actions = (
+        win._actions.copy,
+        win._actions.duplicate,
+        win._actions.edit,
+        win._actions.lock,
+        win._actions.delete,
+    )
+    assert [action.isEnabled() for action in selection_actions] == [False] * 5
+    assert win._docks.label_list.selected_items() == []
+
+    win._actions.copy.trigger()
+    win._actions.paste.trigger()
+
+    labels = [copied.label, *(s.label for s in rest[n_deleted:]), copied.label]
+    assert sorted(s.label for s in canvas.shapes) == sorted(labels)
+    assert len(win._docks.label_list) == len(labels)
 
 
 def test_editing_a_label_enables_undo(
@@ -220,7 +260,7 @@ def test_visibility_actions_follow_last_shape_and_restore(
         win._actions.toggle_all,
     )
     shape = Shape(label="point", shape_type="point", points=np.array([[20.0, 20.0]]))
-    win._insert_shapes(shapes=[shape])
+    win._insert_shapes(copies=[(shape, False)])
     win.mark_clean()
     assert all(action.isEnabled() for action in visibility_actions)
 
@@ -237,16 +277,17 @@ def test_visibility_actions_follow_last_shape_and_restore(
     if clear_by == "delete":
         win._actions.undo.trigger()
     else:
-        win._insert_shapes(shapes=[shape])
+        win._insert_shapes(copies=[(shape, False)])
     win.mark_clean()
     assert len(win._docks.label_list) == 1
     assert all(action.isEnabled() for action in visibility_actions)
+    canvas = win._canvas_widgets.canvas
     win._actions.hide_all.trigger()
-    assert not win._canvas_widgets.canvas.shapes[0].visible
+    assert not canvas._is_visible(shape=canvas.shapes[0])
     win._actions.show_all.trigger()
-    assert win._canvas_widgets.canvas.shapes[0].visible
+    assert canvas._is_visible(shape=canvas.shapes[0])
     win._actions.toggle_all.trigger()
-    assert not win._canvas_widgets.canvas.shapes[0].visible
+    assert not canvas._is_visible(shape=canvas.shapes[0])
     win.mark_clean()
 
 
@@ -331,8 +372,13 @@ def test_delete_file_enables_after_first_auto_save(
     win = main_win(file_or_dir=image_path, config_overrides={"auto_save": True})
     assert not win._actions.delete_file.isEnabled()
     win._insert_shapes(
-        shapes=[
-            Shape(label="point", shape_type="point", points=np.array([[20.0, 20.0]]))
+        copies=[
+            (
+                Shape(
+                    label="point", shape_type="point", points=np.array([[20.0, 20.0]])
+                ),
+                False,
+            )
         ]
     )
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)

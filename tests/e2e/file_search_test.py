@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 import labelme._app
+from labelme._core import _document
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
@@ -56,7 +57,7 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
     assert win.windowTitle().endswith("*")
 
     active_image_path = open_document(win).image_path
-    active_annotation = open_document(win).annotation
+    active_annotation = _document.annotation(document=open_document(win))
     active_shape_ids = [id(shape) for shape in win._canvas_widgets.canvas.shapes]
     continue_checks: list[bool] = []
     load_calls: list[str] = []
@@ -87,7 +88,7 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
     assert [Path(path).name for path in win.image_list] == ["2011_000006.jpg"]
     assert win._docks.file_list.currentItem() is None
     assert open_document(win).image_path == active_image_path
-    assert open_document(win).annotation is active_annotation
+    assert _document.annotation(document=open_document(win)) is active_annotation
     assert [
         id(shape) for shape in win._canvas_widgets.canvas.shapes
     ] == active_shape_ids
@@ -101,7 +102,7 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
 
     assert win.image_list == []
     assert open_document(win).image_path == active_image_path
-    assert open_document(win).annotation is active_annotation
+    assert _document.annotation(document=open_document(win)) is active_annotation
     assert scan_calls == [str(image_dir)]
     assert continue_checks == []
     assert load_calls == []
@@ -114,7 +115,7 @@ def test_file_search_filters_loaded_images_without_changing_active_annotation(
     assert current_item is not None
     assert current_item.data(Qt.ItemDataRole.UserRole) == active_image_path
     assert open_document(win).image_path == active_image_path
-    assert open_document(win).annotation is active_annotation
+    assert _document.annotation(document=open_document(win)) is active_annotation
     assert [
         id(shape) for shape in win._canvas_widgets.canvas.shapes
     ] == active_shape_ids

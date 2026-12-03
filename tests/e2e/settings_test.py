@@ -14,6 +14,7 @@ from labelme import _utils
 from labelme._app import MainWindow
 from labelme._config import _writer
 from labelme._config import load_config
+from labelme._core import _document
 from labelme._core._yaml import safe_load
 from labelme._locale import TRANSLATE_DIR
 from labelme._widgets import SettingsDialog
@@ -25,11 +26,13 @@ from labelme._widgets._settings_dialog import _PlainTextEdit
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import has_unsaved_changes
+from .conftest import open_document
+from .conftest import show_window_and_wait_for_imagedata
 
 
 def _set_flag_checked(*, win: MainWindow, name: str) -> None:
     flag_list = win._docks.flag_list
-    # blockSignals avoids mark_dirty; we test only the flag refresh.
     flag_list.blockSignals(True)  # noqa: FBT003 -- Qt setter takes the flag positionally
     try:
         for i in range(flag_list.count()):
@@ -441,7 +444,7 @@ def test_flags_setting_refreshes_flag_dock_live(
     # The flag dock reflects the edit immediately, without navigating images.
     assert win._config["flags"] == ["occluded", "truncated"]
     assert win._read_flag_dock_states() == {"occluded": False, "truncated": False}
-    assert not win._is_changed  # a settings-driven refresh must not dirty the image
+    assert not has_unsaved_changes(win)
 
     _set_flag_checked(win=win, name="occluded")
     flags_editor.setPlainText("occluded\ntruncated\nblurry")
@@ -458,7 +461,7 @@ def test_flags_setting_refreshes_flag_dock_live(
         ("truncated", False),
         ("occluded", True),
     ]
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
     flags_editor.setPlainText("")
     flags_editor.commit()
@@ -467,9 +470,31 @@ def test_flags_setting_refreshes_flag_dock_live(
         ("truncated", False),
         ("occluded", True),
     ]
-    assert not win._is_changed
+    assert not has_unsaved_changes(win)
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+def test_a_flag_added_in_settings_joins_the_open_annotation(
+    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path, tmp_path: Path
+) -> None:
+    config_file = tmp_path / "labelmerc.yaml"
+    config_file.write_text("auto_save: false\nflags: [occluded]\n")
+    label_file = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(label_file), config_file=config_file)
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    flags_editor = _open_settings_dialog(win=win)._editors[("flags",)]
+    assert isinstance(flags_editor, _PlainTextEdit)
+
+    flags_editor.setPlainText("occluded\nblurry")
+    flags_editor.commit()
+
+    assert not has_unsaved_changes(win)
+    assert (
+        _document.annotation(document=open_document(win)).flags
+        == win._read_flag_dock_states()
+    )
+    assert win._read_flag_dock_states() == {"occluded": False, "blurry": False}
 
 
 def test_clearing_labels_is_rejected_when_validate_label_is_exact(

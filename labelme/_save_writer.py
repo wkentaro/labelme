@@ -22,10 +22,10 @@ def _write_and_notify(
 
 class SaveWriter(QtCore.QObject):
     _pool: QtCore.QThreadPool
-    _active: tuple[SaveRequest, int] | None
-    _pending: tuple[SaveRequest, int] | None
+    _active: tuple[SaveRequest, int, int] | None
+    _pending: tuple[SaveRequest, int, int] | None
 
-    finished = QtCore.Signal(object, int, object)
+    finished = QtCore.Signal(object, int, int, object)
     idle = QtCore.Signal()
     _completed = QtCore.Signal(object)
 
@@ -49,14 +49,16 @@ class SaveWriter(QtCore.QObject):
             return self._pending[0].filename
         return None if self._active is None else self._active[0].filename
 
-    def submit(self, *, request: SaveRequest, revision: int) -> None:
+    def submit(
+        self, *, request: SaveRequest, revision: int, request_number: int
+    ) -> None:
         if self._active is None:
-            self._active = (request, revision)
+            self._active = (request, revision, request_number)
             self._pool.start(
                 functools.partial(_write_and_notify, request, self._completed)
             )
         else:
-            self._pending = (request, revision)
+            self._pending = (request, revision, request_number)
 
     def discard_pending(self) -> None:
         self._pending = None
@@ -64,13 +66,17 @@ class SaveWriter(QtCore.QObject):
     @QtCore.Slot(object)
     def _on_finished(self, error: BaseException | None, /) -> None:
         assert self._active is not None
-        request, revision = self._active
+        request, revision, request_number = self._active
         self._active = None
         if self._pending is not None:
-            pending, pending_revision = self._pending
+            pending, pending_revision, pending_number = self._pending
             self._pending = None
-            self.submit(request=pending, revision=pending_revision)
-        self.finished.emit(request, revision, error)
+            self.submit(
+                request=pending,
+                revision=pending_revision,
+                request_number=pending_number,
+            )
+        self.finished.emit(request, revision, request_number, error)
         if self._active is None:
             self.idle.emit()
 

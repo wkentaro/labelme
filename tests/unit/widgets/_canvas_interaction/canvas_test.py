@@ -151,7 +151,6 @@ def test_cursor_is_open_hand_when_hovering_shape_body_in_edit_mode(
     shape = Shape(
         shape_type="polygon",
         points=np.array([(10, 10), (40, 10), (40, 40), (10, 40)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
     canvas.set_editing(value=True)
@@ -183,7 +182,6 @@ def test_shape_hidden_while_hovered_stops_being_hover_interactive(
     shape = Shape(
         shape_type="polygon",
         points=np.array([(10, 10), (40, 10), (40, 40), (10, 40)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
     canvas.set_editing(value=True)
@@ -194,11 +192,29 @@ def test_shape_hidden_while_hovered_stops_being_hover_interactive(
     )
     assert canvas._hover.shape is shape
 
-    canvas.set_shape_visible(shape=shape, value=False)
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({shape.id}))
 
     # Move slightly while still over the now-hidden shape body.
     canvas.mouseMoveEvent(
         _make_move_event(pos=_image_to_widget(canvas=canvas, img_x=26, img_y=26))
+    )
+
+    assert canvas._hover.shape is None
+    assert QtWidgets.QApplication.overrideCursor() is None
+
+
+def test_hidden_shape_is_not_a_hover_target(*, canvas: Canvas) -> None:
+    shape = Shape(
+        shape_type="polygon",
+        points=np.array([(10, 10), (50, 10), (50, 50), (10, 50)], dtype=np.float64),
+    )
+    canvas.load_shapes(shapes=[shape])
+    canvas.set_hidden_shape_ids(shape_ids=frozenset({shape.id}))
+    canvas.set_editing(value=True)
+    canvas.scale = 1.0
+
+    canvas.mouseMoveEvent(
+        _make_move_event(pos=_image_to_widget(canvas=canvas, img_x=25, img_y=25))
     )
 
     assert canvas._hover.shape is None
@@ -218,7 +234,6 @@ def test_cursor_is_pointing_hand_when_hovering_vertex_in_edit_mode(
     shape = Shape(
         shape_type="polygon",
         points=np.array([(10, 10), (40, 10), (40, 40), (10, 40)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
     canvas.set_editing(value=True)
@@ -247,7 +262,6 @@ def test_cursor_is_pointing_hand_when_hovering_edge_in_edit_mode(
     shape = Shape(
         shape_type="polygon",
         points=np.array([(10, 10), (90, 10), (90, 40), (10, 40)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
     canvas.set_editing(value=True)
@@ -347,7 +361,6 @@ def test_right_press_on_empty_canvas_keeps_canvas_menu_on_shape_release(
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(60, 10), (90, 30)], dtype=np.float64),
-        closed=True,
     )
     canvas.load_shapes(shapes=[shape])
     canvas.set_editing(value=True)
@@ -428,7 +441,6 @@ def _make_center_polygon() -> Shape:
             [(100, 50), (30, 30), (170, 30), (170, 70), (30, 70)],
             dtype=np.float64,
         ),
-        closed=True,
     )
 
 

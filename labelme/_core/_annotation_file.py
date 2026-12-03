@@ -27,7 +27,7 @@ from numpy.typing import NDArray
 from labelme import __version__
 
 from . import _image_codec
-from ._shape import ShapeDict
+from ._shape import Shape
 from ._shape import ShapeType
 
 PIL.Image.MAX_IMAGE_PIXELS = None
@@ -102,7 +102,7 @@ def _validate_shape_semantics(
 
 def _load_shape_json_obj(
     *, shape_json_obj: dict, image_size: tuple[int, int] | None
-) -> ShapeDict:
+) -> Shape:
     POINT_COORDINATE_COUNT: Final = 2
     MASK_PIXEL_BUDGET_FACTOR: Final = 16
     MASK_PIXEL_BUDGET_FLOOR: Final = 4096 * 4096
@@ -203,10 +203,10 @@ def _load_shape_json_obj(
 
     other_data = {k: v for k, v in shape_json_obj.items() if k not in SHAPE_KEYS}
 
-    loaded: ShapeDict = ShapeDict(
+    return Shape(
         label=label,
-        points=points,
-        shape_type=shape_type,
+        points=np.array(points, dtype=np.float64),
+        shape_type=cast(ShapeType, shape_type),
         flags=flags,
         description=description,
         group_id=group_id,
@@ -214,28 +214,24 @@ def _load_shape_json_obj(
         locked=locked,
         other_data=other_data,
     )
-    if set(loaded.keys()) != SHAPE_KEYS | {"other_data"}:
-        raise RuntimeError(
-            f"unexpected keys: {set(loaded.keys())} != {SHAPE_KEYS | {'other_data'}}"
-        )
-    return loaded
 
 
-def _dump_shape_to_json_obj(*, shape: ShapeDict) -> dict[str, Any]:
-    json_obj: dict[str, Any] = dict(shape["other_data"])
+def _dump_shape_to_json_obj(*, shape: Shape) -> dict[str, Any]:
+    assert shape.label is not None
+    json_obj: dict[str, Any] = dict(shape.other_data)
     json_obj.update(
-        label=shape["label"],
-        points=[list(point) for point in shape["points"]],
-        group_id=shape["group_id"],
-        description=shape["description"],
-        shape_type=shape["shape_type"],
-        flags=shape["flags"],
+        label=shape.label,
+        points=shape.points.tolist(),
+        group_id=shape.group_id,
+        description=shape.description or "",
+        shape_type=shape.shape_type,
+        flags=dict(shape.flags or {}),
         mask=None
-        if shape["mask"] is None
-        else _image_codec.img_arr_to_b64(img_arr=shape["mask"].astype(np.uint8)),
+        if shape.mask is None
+        else _image_codec.img_arr_to_b64(img_arr=shape.mask.astype(np.uint8)),
     )
     # Written only when set, so files without locked shapes stay unchanged.
-    if shape["locked"]:
+    if shape.locked:
         json_obj["locked"] = True
     return json_obj
 
@@ -305,7 +301,7 @@ class AnnotationFileWriteError(AnnotationFileError):
 class Annotation:
     image_path: str
     image_data: bytes
-    shapes: list[ShapeDict]
+    shapes: tuple[Shape, ...]
     flags: dict[str, bool]
     other_data: dict[str, Any]
 
@@ -457,7 +453,7 @@ def read_annotation_file(
             expected_width=raw.get("imageWidth"),
         )
         image_size = _image_codec.img_data_to_pil(img_data=image_data).size
-        shapes: list[ShapeDict] = []
+        shapes: list[Shape] = []
         for shape_index, shape_json_obj in enumerate(raw["shapes"]):
             if not isinstance(shape_json_obj, dict):
                 raise TypeError(f"shapes[{shape_index}] must be dict: {shape_json_obj}")
@@ -482,7 +478,7 @@ def read_annotation_file(
     return Annotation(
         image_path=image_path,
         image_data=image_data,
-        shapes=shapes,
+        shapes=tuple(shapes),
         flags=flags,
         other_data=other_data,
     )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from fractions import Fraction
 from typing import NamedTuple
@@ -394,10 +395,9 @@ def test_text_proposal_skips_repeated_occluded_object(*, chosen_label: str) -> N
     first = propose([])
     assert len(first) == 2
     assert first[0].group_id == first[1].group_id is not None
-    for shape in first:
-        shape.label = chosen_label
+    labeled = [dataclasses.replace(shape, label=chosen_label) for shape in first]
 
-    assert propose(first) == []
+    assert propose(labeled) == []
 
 
 def test_text_proposal_keeps_an_object_between_existing_polygon_parts() -> None:

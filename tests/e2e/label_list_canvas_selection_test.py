@@ -4,12 +4,16 @@ from pathlib import Path
 from typing import Final
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core import _document
+from labelme._core._shape import Shape
+from labelme._core._shape import ShapeId
 from labelme._widgets._canvas import Canvas
 
 from ..conftest import close_or_pause
@@ -64,7 +68,10 @@ def test_draw_shape_appears_in_label_list(
     _draw_polygon(qtbot=qtbot, win=win, canvas=canvas, label=label)
 
     assert len(label_list) == count_before + 1
-    shape_labels = [s.label for item in label_list if (s := item.shape()) is not None]
+    labels_by_id: dict[ShapeId | None, str | None] = {
+        s.id: s.label for s in canvas.shapes
+    }
+    shape_labels = [labels_by_id.get(item.shape_id()) for item in label_list]
     assert label in shape_labels
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
@@ -87,11 +94,11 @@ def test_click_label_list_entry_selects_canvas_shape(
     qtbot.waitUntil(lambda: not canvas.selected_shapes)
 
     first_item = label_list[0]
-    expected_shape = first_item.shape()
-    assert expected_shape is not None
+    expected_id = first_item.shape_id()
+    assert expected_id is not None
 
     label_list.select_item(item=first_item)
-    qtbot.waitUntil(lambda: expected_shape in canvas.selected_shapes)
+    qtbot.waitUntil(lambda: expected_id in [s.id for s in canvas.selected_shapes])
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -114,7 +121,7 @@ def test_click_canvas_shape_selects_label_list_entry(
     selected_list_items = label_list.selected_items()
 
     assert len(selected_list_items) == 1
-    assert selected_list_items[0].shape() is selected_canvas_shape
+    assert selected_list_items[0].shape_id() == selected_canvas_shape.id
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
@@ -134,8 +141,8 @@ def test_rename_via_label_dialog_updates_shape_and_list(
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
 
     first_item = label_list[0]
-    first_shape = first_item.shape()
-    assert first_shape is not None
+    first_shape = canvas.shapes[0]
+    assert first_item.shape_id() == first_shape.id
     assert first_shape.label is not None
     new_label = f"{first_shape.label}_renamed"
 
@@ -144,8 +151,7 @@ def test_rename_via_label_dialog_updates_shape_and_list(
 
     def _assert_renamed() -> None:
         item = label_list[0]
-        shape = item.shape()
-        assert shape is not None
+        shape = next(s for s in canvas.shapes if s.id == item.shape_id())
         assert shape.label == new_label
         assert new_label in item.text()
 
@@ -407,7 +413,7 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     label_list = win._docks.label_list
     label_dialog = win._label_dialog
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
-    save_revision = win._save_revision
+    revision = _document.revision(document=open_document(win))
 
     schedule_on_dialog(
         label_dialog=label_dialog,
@@ -416,7 +422,7 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     label_list.item_double_clicked.emit(label_list[0])
     qtbot.waitUntil(lambda: not label_dialog.isVisible(), timeout=3000)
 
-    assert win._save_revision == save_revision
+    assert _document.revision(document=open_document(win)) == revision
     assert not win._actions.undo.isEnabled()
 
 
@@ -446,3 +452,80 @@ def test_edit_label_records_the_new_label_and_repaints(
     assert canvas.shapes[0].label == "zebra"
     assert "zebra" in label_dialog.label_history
     update.assert_called()
+
+
+@pytest.mark.parametrize("fit_selection", [False, True])
+def test_deleting_from_a_selection_keeps_the_label_list_scroll(
+    *,
+    qtbot: QtBot,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+    fit_selection: bool,
+) -> None:
+    win = annotated_win
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    scroll_bar = label_list.verticalScrollBar()
+    win._commit_shapes(
+        shapes=[
+            *canvas.shapes,
+            *(
+                Shape(
+                    label=f"extra{i}",
+                    shape_type="rectangle",
+                    points=np.array([[i, 0], [i + 5, 5]], dtype=float),
+                )
+                for i in range(60)
+            ),
+        ]
+    )
+    deleted_id, kept_id = canvas.shapes[0].id, canvas.shapes[-1].id
+    canvas.select_shapes(shapes=[canvas.shapes[-1]])
+    win._actions.lock.trigger()
+    win.set_fit_selection_mode(fit_selection)
+    canvas.select_shapes(
+        shapes=[s for s in canvas.shapes if s.id in (kept_id, deleted_id)]
+    )
+    qtbot.waitUntil(lambda: scroll_bar.maximum() > 1)
+    scroll_bar.setValue(1)
+    monkeypatch.setattr(win, "_confirm_deletion", lambda *_args, **_kwargs: True)
+
+    win._actions.delete.trigger()
+
+    assert [s.id for s in canvas.selected_shapes] == [kept_id]
+    assert [item.text() for item in label_list.selected_items()] == ["extra59"]
+    assert win._actions.copy.isEnabled()
+    assert not win._actions.edit.isEnabled()
+    assert scroll_bar.value() == 1
+
+
+def test_clicking_a_canvas_shape_scrolls_the_label_list_to_its_row(
+    *, qtbot: QtBot, annotated_win: MainWindow
+) -> None:
+    win = annotated_win
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    scroll_bar = label_list.verticalScrollBar()
+    win._commit_shapes(
+        shapes=[
+            *canvas.shapes,
+            *(
+                Shape(
+                    label=f"extra{i}",
+                    shape_type="rectangle",
+                    points=np.array([[0, 0], [20, 20]], dtype=float),
+                )
+                for i in range(60)
+            ),
+        ]
+    )
+    canvas.deselect_shape()
+    qtbot.waitUntil(lambda: scroll_bar.maximum() > 1)
+    scroll_bar.setValue(0)
+
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=len(canvas.shapes) - 1)
+
+    [item] = label_list.selected_items()
+    assert item.text() == "extra59"
+    row = label_list.visualRect(label_list._model.indexFromItem(item))
+    assert label_list.viewport().rect().contains(row)

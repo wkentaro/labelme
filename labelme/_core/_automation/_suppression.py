@@ -11,8 +11,8 @@ import PIL.Image
 import PIL.ImageDraw
 from numpy.typing import NDArray
 
+from .. import _shape
 from .._shape import Shape
-from .._shape import mask_shape_box
 from ._geometry import round_bbox_to_int
 from ._geometry import shape_to_xyxy_bbox
 from ._scaling import UNSCALED
@@ -297,7 +297,7 @@ def _pixel_box(*, shape: Shape) -> _PixelBox | None:
     if shape.shape_type == "mask" and shape.mask is not None:
         # Corners rounded one by one can resize a mask moved by half a pixel;
         # its stored extent cannot.
-        return mask_shape_box(shape=shape)
+        return _shape.mask_box(shape=shape)
     return round_bbox_to_int(bbox=bbox)
 
 

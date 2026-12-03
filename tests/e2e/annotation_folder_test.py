@@ -17,6 +17,7 @@ from labelme._app import MainWindow
 from labelme._core import _label_path
 
 from .conftest import MainWinFactory
+from .conftest import draw_and_commit_polygon
 from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -231,7 +232,7 @@ def test_failed_folder_open_keeps_each_image_on_its_own_annotation_folder(
     win._load_from_file_or_dir(file_or_dir=str(second_images))
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert open_document(win).image_path == first_image
-    assert win._known_save_destination() == str(
+    assert win._save_destination() == str(
         first_folder / f"{Path(first_image).stem}.json"
     )
     assert win._opened_folder.output_dir == second_folder
@@ -279,7 +280,9 @@ def test_failed_folder_open_keeps_another_images_annotation_file(
     assert open_document(win).image_path == str(first_images / "a.jpg")
     assert not win.has_annotation_file()
 
-    win.mark_dirty()
+    draw_and_commit_polygon(
+        qtbot=qtbot, win=win, label="cat", vertices=((0.2, 0.2), (0.6, 0.2), (0.6, 0.6))
+    )
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     # A dirty window would block teardown on the Unsaved Changes dialog.
     win.mark_clean()
@@ -320,7 +323,7 @@ def test_failed_parent_folder_open_keeps_open_subfolder_image_destination(
     qtbot.waitUntil(lambda: len(critical_messages) == 1)
     assert open_document(win).image_path == str(image)
     assert win._opened_folder.output_dir == parent_folder
-    assert win._known_save_destination() == str(sub_folder / "02-valid.json")
+    assert win._save_destination() == str(sub_folder / "02-valid.json")
 
 
 def test_unsaved_changes_save_before_the_annotation_folder_switches(
@@ -340,7 +343,9 @@ def test_unsaved_changes_save_before_the_annotation_folder_switches(
     win = main_win(file_or_dir=images, config_overrides={"auto_save": False})
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     win._window_state.setValue(ANNOTATION_FOLDERS_KEY, {str(other): str(remembered)})
-    win.mark_dirty()
+    draw_and_commit_polygon(
+        qtbot=qtbot, win=win, label="cat", vertices=((0.2, 0.2), (0.6, 0.2), (0.6, 0.6))
+    )
 
     choices = [
         QtWidgets.QMessageBox.StandardButton.Discard,
@@ -712,7 +717,6 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
     (images / "x.png.json").write_text(taken)
     open_x_png()
     assert open_document(win).annotation_file_path is None
-    win.mark_dirty()
     # The default destination, as Auto Save and Retry use it; only a
     # destination confirmed in the Save dialog may replace another's file.
     assert not win.save_labels(label_path=win.current_annotation_file_path())

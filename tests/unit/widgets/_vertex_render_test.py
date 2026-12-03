@@ -61,7 +61,7 @@ def test_separated_vertex_pixels_match_combined_paths(
     state: Literal["normal", "selected", "near", "move", "fill", "zoom"],
 ) -> None:
     assert qapp is not None
-    shape = Shape(points=np.array([[50, 50], [250, 50], [250, 250]]), closed=True)
+    shape = Shape(points=np.array([[50, 50], [250, 50], [250, 250]]))
     context = ShapeRenderContext(
         scale=1,
         palette=Palette.from_rgb(rgb=(240, 20, 40)),
@@ -97,9 +97,7 @@ def test_overlapping_vertex_pixels_match_except_antialiased_edges(
 ) -> None:
     assert qapp is not None
     theta = np.linspace(0, 2 * np.pi, 300, endpoint=False)
-    shape = Shape(
-        points=np.c_[150 + 90 * np.cos(theta), 150 + 90 * np.sin(theta)], closed=True
-    )
+    shape = Shape(points=np.c_[150 + 90 * np.cos(theta), 150 + 90 * np.sin(theta)])
     context = ShapeRenderContext(
         scale=1,
         palette=Palette.from_rgb(rgb=(240, 20, 40)),
@@ -162,7 +160,7 @@ def test_only_idle_vertices_are_batched(
     *, qapp: QApplication, state: str, batched: bool
 ) -> None:
     assert qapp is not None
-    shape = Shape(points=np.array([[50, 50], [250, 50], [250, 250]]), closed=True)
+    shape = Shape(points=np.array([[50, 50], [250, 50], [250, 250]]))
     palette = Palette.from_rgb(rgb=(240, 20, 40))
     if state == "contrast":
         palette = dataclasses.replace(palette, vertex_fill=QtGui.QColor(0, 0, 255))
@@ -190,7 +188,7 @@ def test_translucent_vertex_fill_matches_combined_paths(
     *, qapp: QApplication, alpha: int
 ) -> None:
     assert qapp is not None
-    shape = Shape(points=np.array([[50, 50], [250, 50], [250, 250]]), closed=True)
+    shape = Shape(points=np.array([[50, 50], [250, 50], [250, 250]]))
     context = ShapeRenderContext(
         scale=1,
         palette=dataclasses.replace(
@@ -222,7 +220,7 @@ def test_zero_point_size_draws_no_markers(
         if shape_type == "polygon"
         else np.array([[150, 150], [200, 150]])
     )
-    shape = Shape(shape_type=shape_type, points=points, closed=True)
+    shape = Shape(shape_type=shape_type, points=points)
     context = ShapeRenderContext(
         scale=1,
         palette=Palette.from_rgb(rgb=(240, 20, 40)),
@@ -247,7 +245,6 @@ def test_duplicate_vertices_paint_the_union_of_their_markers(
     assert qapp is not None
     shape = Shape(
         points=np.array([[150, 150], [250, 150], [250, 250], [150, 150]]),
-        closed=True,
     )
     context = ShapeRenderContext(
         scale=1,

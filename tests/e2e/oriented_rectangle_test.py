@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core import _shape
 from labelme._widgets._canvas import Canvas
 
 from ..conftest import close_or_pause
@@ -95,6 +96,7 @@ def test_drag_rotation_handle_rotates_oriented_rectangle(
         end=target_widget,
     )
 
+    shape = next(s for s in canvas.shapes if s.id == shape.id)
     rotated_centroid = _centroid(points=shape.points)
     assert rotated_centroid.x() == pytest.approx(original_centroid.x(), abs=1.0)
     assert rotated_centroid.y() == pytest.approx(original_centroid.y(), abs=1.0)
@@ -154,6 +156,7 @@ def test_drag_vertex_out_of_pixmap_clips_oriented_rectangle(
         end=end_widget,
     )
 
+    shape = next(s for s in canvas.shapes if s.id == shape.id)
     moved = _vertex_displacements(actual=shape.points, original=original_points)
     assert max(moved) > 1.0, "Drag did not move any vertex"
 
@@ -195,7 +198,7 @@ def test_oriented_rectangle_disallows_add_and_remove_point(
     # Hovering over an edge midpoint enables `add_point_to_edge` for polygons,
     # but oriented_rectangle's `can_add_point()` is False so the canvas must
     # leave the action disabled.
-    assert shape.can_add_point() is False
+    assert _shape.can_add_point(shape=shape) is False
     p0, p1 = shape.points[0], shape.points[1]
     edge_midpoint = QPointF(
         (float(p0[0]) + float(p1[0])) / 2, (float(p0[1]) + float(p1[1])) / 2

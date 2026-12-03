@@ -10,6 +10,9 @@ from ._model import Shape
 from ._oriented_rectangle import get_rotation_handles
 from ._oriented_rectangle import is_full_oriented_rectangle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
+from ._vertices import is_full_rectangle
+from ._vertices import vertex_pick_order
+from ._vertices import vertices
 
 
 def _find_closest_index_within(
@@ -29,8 +32,8 @@ def nearest_vertex_index(
     # single point *is* the shape, not a draggable vertex; neither exposes one.
     if shape.shape_type in ("mask", "point") or len(shape.points) == 0:
         return None
-    order = shape.vertex_pick_order()
-    distances = np.linalg.norm(shape.vertices()[order] - point, axis=1)
+    order = vertex_pick_order(shape=shape)
+    distances = np.linalg.norm(vertices(shape=shape)[order] - point, axis=1)
     closest = _find_closest_index_within(
         distances=distances,
         epsilon=_vertex_reach(shape=shape, point=point, image_epsilon=image_epsilon),
@@ -41,7 +44,7 @@ def nearest_vertex_index(
 def _vertex_reach(
     *, shape: Shape, point: npt.NDArray[np.float64], image_epsilon: float
 ) -> float:
-    if not shape.is_full_rectangle():
+    if not is_full_rectangle(shape=shape):
         return image_epsilon
     lo, hi = shape.points.min(axis=0), shape.points.max(axis=0)
     if np.any(point < lo) or np.any(point > hi):
@@ -116,7 +119,7 @@ def image_extent(
     return lo, hi
 
 
-def mask_shape_box(*, shape: Shape) -> tuple[int, int, int, int]:
+def mask_box(*, shape: Shape) -> tuple[int, int, int, int]:
     assert shape.mask is not None
     xmin, ymin = (math.floor(v + 0.5) for v in shape.points[0])
     height, width = shape.mask.shape

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QFileDialog
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core import _document
 from labelme._core._annotation_file import read_annotation_file
 
 from ..conftest import close_or_pause
@@ -18,6 +19,7 @@ from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
 from .conftest import open_document
+from .conftest import relabel_first_shape
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -44,7 +46,7 @@ def test_save_through_directory_alias_reopens_source_image(
         file_or_dir=str(image_path), config_overrides={"with_image_data": False}
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    image_data = open_document(win).annotation.image_data
+    image_data = _document.annotation(document=open_document(win)).image_data
     label_path = alias / "labels" / "saved.json"
 
     assert win.save_labels(label_path=str(label_path))
@@ -54,7 +56,7 @@ def test_save_through_directory_alias_reopens_source_image(
     if use_image_alias:
         assert saved.image_path == "../image.jpg"
     assert win._load_file(image_or_label_path=str(label_path))
-    assert open_document(win).annotation.image_data == image_data
+    assert _document.annotation(document=open_document(win)).image_data == image_data
     assert Path(open_document(win).image_path).samefile(image_path)
     assert win.save_labels(label_path=str(label_path))
     assert read_annotation_file(filename=str(label_path)).image_data == image_data
@@ -95,7 +97,7 @@ def test_reopen_closed_image_from_current_row(
 ) -> None:
     win = main_win(file_or_dir=str(data_path / "annotated"))
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    n_shapes = len(open_document(win).annotation.shapes)
+    n_shapes = len(_document.annotation(document=open_document(win)).shapes)
     assert n_shapes > 0
     file_list = win._docks.file_list
     item = file_list.currentItem()
@@ -118,7 +120,7 @@ def test_reopen_closed_image_from_current_row(
 
     qtbot.waitUntil(lambda: win._document is not None)
     assert win._canvas_widgets.canvas.isEnabled()
-    assert len(open_document(win).annotation.shapes) == n_shapes
+    assert len(_document.annotation(document=open_document(win)).shapes) == n_shapes
 
 
 def test_delete_annotation_file(
@@ -177,7 +179,9 @@ def test_delete_annotation_file_drops_its_flags_and_extra_keys(
     )
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     assert win._docks.flag_list.count() == 1
-    assert open_document(win).annotation.other_data == {"reviewer": "someone"}
+    assert _document.annotation(document=open_document(win)).other_data == {
+        "reviewer": "someone"
+    }
 
     def _confirm(*, message: str) -> bool:
         del message
@@ -188,9 +192,9 @@ def test_delete_annotation_file_drops_its_flags_and_extra_keys(
 
     assert not annotation_file.exists()
     assert win._docks.flag_list.count() == 0
-    assert open_document(win).annotation.flags == {}
-    assert open_document(win).annotation.other_data == {}
-    assert not win._is_changed
+    assert _document.annotation(document=open_document(win)).flags == {}
+    assert _document.annotation(document=open_document(win)).other_data == {}
+    assert not has_unsaved_changes(win)
 
 
 def test_delete_annotation_file_keeps_image(
@@ -233,8 +237,7 @@ def test_failed_delete_preserves_annotation_and_reports_error(
     label_path = Path(annotated_win.current_annotation_file_path())
     original_bytes = label_path.read_bytes()
     annotated_win._actions.save_auto.setChecked(False)
-    annotated_win._canvas_widgets.canvas.shapes[0].label = "unsaved edit"
-    annotated_win.mark_dirty()
+    relabel_first_shape(annotated_win, label="unsaved edit")
     shapes = annotated_win._canvas_widgets.canvas.shapes[:]
     original_unlink = Path.unlink
 
@@ -249,7 +252,7 @@ def test_failed_delete_preserves_annotation_and_reports_error(
 
     assert label_path.read_bytes() == original_bytes
     assert annotated_win._canvas_widgets.canvas.shapes == shapes
-    assert annotated_win._is_changed
+    assert has_unsaved_changes(annotated_win)
     assert annotated_win._actions.delete_file.isEnabled()
     assert len(critical_messages) == 1
     assert "read-only directory" in critical_messages[0]

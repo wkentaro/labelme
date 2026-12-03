@@ -5,7 +5,7 @@ from typing import Literal
 
 import numpy as np
 
-from ._hit_testing import mask_shape_box
+from ._hit_testing import mask_box
 from ._model import Shape
 
 MergeBlocker = Literal["too_few", "not_masks", "locked", "mixed_labels"]
@@ -25,14 +25,14 @@ def merge_blocker(*, shapes: list[Shape]) -> MergeBlocker | None:
     return None
 
 
-def can_merge_shapes(*, shapes: list[Shape]) -> bool:
+def can_merge(*, shapes: list[Shape]) -> bool:
     return merge_blocker(shapes=shapes) is None
 
 
 def merge_masks(*, shapes: list[Shape]) -> Shape:
-    if not can_merge_shapes(shapes=shapes):
+    if not can_merge(shapes=shapes):
         raise ValueError("merge_masks needs 2+ Mask Shapes sharing one label")
-    boxes = [mask_shape_box(shape=s) for s in shapes]
+    boxes = [mask_box(shape=s) for s in shapes]
     x0s, y0s, x1s, y1s = zip(*boxes, strict=True)
     xmin, ymin, xmax, ymax = min(x0s), min(y0s), max(x1s), max(y1s)
     mask = np.zeros((ymax - ymin + 1, xmax - xmin + 1), dtype=bool)

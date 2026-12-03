@@ -429,11 +429,9 @@ def test_drop_moves_items_and_emits_item_dropped_once(
     )
 
     assert [item.text() for item in widget] == expected
-    moved_shapes = [item.shape() for item in widget]
-    assert all(
-        shape is items[text].shape()
-        for shape, text in zip(moved_shapes, expected, strict=True)
-    )
+    assert [item.shape_id() for item in widget] == [
+        items[text].shape_id() for text in expected
+    ]
     assert fired == [None]
 
 

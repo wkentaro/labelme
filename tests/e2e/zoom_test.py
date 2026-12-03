@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Final
 
@@ -18,6 +19,7 @@ from labelme._app import _ZoomMode
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import current_shape
 from .conftest import drag_canvas
 from .conftest import image_to_widget_pos
 from .conftest import open_document
@@ -861,8 +863,11 @@ def test_fit_selection_centers_shape_at_image_edge(
     *, qtbot: QtBot, _win: MainWindow
 ) -> None:
     canvas = _win._canvas_widgets.canvas
-    shape = canvas.shapes[0]
-    shape.points = np.array([[0, 0], [120, 0], [120, 90], [0, 90]], dtype=float)
+    shape = dataclasses.replace(
+        canvas.shapes[0],
+        points=np.array([[0, 0], [120, 0], [120, 90], [0, 90]], dtype=float),
+    )
+    canvas.replace_shapes(shapes=[shape])
     _win.set_fit_selection_mode(True)
 
     canvas.select_shapes(shapes=[shape])
@@ -903,8 +908,11 @@ def test_fit_selection_waits_for_double_click_on_small_shape(
     *, qtbot: QtBot, _win: MainWindow
 ) -> None:
     canvas = _win._canvas_widgets.canvas
-    shape = canvas.shapes[0]
-    shape.points = np.array([[2, 2], [62, 2], [62, 47], [2, 47]], dtype=float)
+    shape = dataclasses.replace(
+        canvas.shapes[0],
+        points=np.array([[2, 2], [62, 2], [62, 47], [2, 47]], dtype=float),
+    )
+    canvas.replace_shapes(shapes=[shape])
     canvas.shape_double_clicked.disconnect(_win._edit_label)
     double_clicks: list[None] = []
     canvas.shape_double_clicked.connect(lambda: double_clicks.append(None))
@@ -972,9 +980,57 @@ def test_fit_selection_keeps_view_while_dragging_new_selection(
     )
     qtbot.waitUntil(lambda: not _win._is_canvas_pointer_active)
 
-    assert canvas.selected_shapes == [shape]
-    assert not np.array_equal(shape.points, points_before)
+    moved = current_shape(canvas=canvas, shape=shape)
+    assert canvas.selected_shapes == [moved]
+    assert not np.array_equal(moved.points, points_before)
     assert canvas.scale == scale
+
+    qtbot.wait(2 * QtGui.QGuiApplication.styleHints().mouseDoubleClickInterval())
+    assert canvas.scale == scale
+
+
+def test_fit_selection_keeps_view_after_deleting_the_selection(
+    *, qtbot: QtBot, _win: MainWindow
+) -> None:
+    canvas = _win._canvas_widgets.canvas
+    _win.set_fit_selection_mode(True)
+    canvas.select_shapes(shapes=canvas.shapes[:2])
+    _wait_for_fit_selection(qtbot=qtbot, win=_win)
+    scale = canvas.scale
+
+    _win._actions.delete.trigger()
+    qtbot.wait(2 * QtGui.QGuiApplication.styleHints().mouseDoubleClickInterval())
+
+    assert len(canvas.shapes) == 3
+    assert canvas.selected_shapes == []
+    assert canvas.scale == scale
+
+
+def test_fit_selection_fits_the_locked_shape_left_by_a_delete_with_right_held(
+    *, qtbot: QtBot, _win: MainWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canvas = _win._canvas_widgets.canvas
+    monkeypatch.setattr(canvas.canvas_context_menu, "exec", lambda *_args: None)
+    monkeypatch.setattr(_win, "_confirm_deletion", lambda *_args, **_kwargs: True)
+    locked_id, deleted_id = canvas.shapes[0].id, canvas.shapes[1].id
+    canvas.select_shapes(shapes=[canvas.shapes[0]])
+    _win._actions.lock.trigger()
+    _win.set_fit_selection_mode(True)
+    canvas.select_shapes(
+        shapes=[s for s in canvas.shapes if s.id in (locked_id, deleted_id)]
+    )
+    _wait_for_fit_selection(qtbot=qtbot, win=_win)
+    scale = canvas.scale
+    blank = image_to_widget_pos(canvas=canvas, image_pos=QPointF(1, 1))
+    qtbot.mouseMove(canvas, pos=blank)
+
+    qtbot.mousePress(canvas, Qt.MouseButton.RightButton, pos=blank)
+    _win._actions.delete.trigger()
+    qtbot.mouseRelease(canvas, Qt.MouseButton.RightButton, pos=blank)
+
+    assert [s.id for s in canvas.selected_shapes] == [locked_id]
+    _wait_for_fit_selection(qtbot=qtbot, win=_win)
+    assert canvas.scale > scale
 
 
 def test_manual_zoom_leaves_fit_selection(*, _win: MainWindow) -> None:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from labelme._app import MainWindow
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import current_shape
 from .conftest import drag_canvas
 from .conftest import hover_widget_pos
 from .conftest import image_to_widget_pos
@@ -36,6 +38,7 @@ def test_locked_shape_resists_edits_and_survives_reopen(
 
     win._actions.lock.trigger()
 
+    shape = current_shape(canvas=canvas, shape=shape)
     assert shape.locked
     assert win._actions.lock.text() == "Unlock Shapes"
     assert not win._actions.delete.isEnabled()
@@ -63,7 +66,7 @@ def test_locked_shape_resists_edits_and_survives_reopen(
     win.delete_selected_shapes()
     win._edit_label()
 
-    assert (shape.points == points).all()
+    assert (current_shape(canvas=canvas, shape=shape).points == points).all()
     assert len(canvas.shapes) == 5
 
     label_path = tmp_path / "2011_000003.json"
@@ -79,6 +82,32 @@ def test_locked_shape_resists_edits_and_survives_reopen(
     assert not canvas.shapes[0].locked
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+def test_delete_leaves_the_locked_part_of_a_selection_selected(
+    *,
+    annotated_win: MainWindow,
+    qtbot: QtBot,
+) -> None:
+    win = annotated_win
+    canvas = win._canvas_widgets.canvas
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    win._actions.lock.trigger()
+    locked, unlocked = canvas.shapes[:2]
+    canvas.select_shapes(shapes=[locked, unlocked])
+    assert win._actions.edit.isEnabled()
+    assert win._actions.lock.text() == "Lock Shapes"
+
+    win._actions.delete.trigger()
+
+    assert canvas.shapes[:1] == [locked]
+    assert unlocked not in canvas.shapes
+    assert [item.shape_id() for item in win._docks.label_list.selected_items()] == [
+        locked.id
+    ]
+    assert canvas.selected_shapes == [locked]
+    assert not win._actions.edit.isEnabled()
+    assert win._actions.lock.text() == "Unlock Shapes"
 
 
 def test_locked_key_is_restored_on_open(
@@ -115,7 +144,7 @@ def test_shapes_carried_to_the_next_image_are_unlocked(
         config_overrides={"auto_save": False, "keep_prev": True},
     )
     canvas = win._canvas_widgets.canvas
-    canvas.shapes[0].locked = True
+    canvas.replace_shapes(shapes=[dataclasses.replace(canvas.shapes[0], locked=True)])
 
     assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000003.jpg"))
 
@@ -138,7 +167,7 @@ def test_lock_leaves_an_unfinished_shape_alone(
         pos=image_to_widget_pos(canvas=canvas, image_pos=QPointF(20, 20)),
     )
     assert canvas.is_drawing
-    item = win._docks.label_list.find_item_by_shape(shape=canvas.shapes[0])
+    item = win._docks.label_list.find_item(shape_id=canvas.shapes[0].id)
     win._docks.label_list.select_item(item=item)
 
     win._actions.lock.trigger()
@@ -160,7 +189,7 @@ def test_drag_right_after_unlock_is_recorded(
     points = shape.points.copy()
     win._actions.lock.trigger()
     win._actions.lock.trigger()
-    assert not shape.locked
+    assert not current_shape(canvas=canvas, shape=shape).locked
     start = image_to_widget_pos(
         canvas=canvas,
         image_pos=QPointF(float(points[:, 0].mean()), float(points[:, 1].mean())),
@@ -176,7 +205,7 @@ def test_drag_right_after_unlock_is_recorded(
             end=start + QPoint(30, 30),
         )
 
-    assert not (shape.points == points).all()
+    assert not (current_shape(canvas=canvas, shape=shape).points == points).all()
     win.undo_shape_edit()
     assert (canvas.shapes[0].points == points).all()
     win.mark_clean()

@@ -130,9 +130,8 @@ def test_enabled_flags_shown_in_label_list(
 
     qtbot.waitUntil(lambda: len(canvas.shapes) == num_shapes_before + 1, timeout=3000)
 
-    item = next(
-        it for it in label_list if (s := it.shape()) is not None and s.label == "cat"
-    )
+    cat = next(s for s in canvas.shapes if s.label == "cat")
+    item = label_list.find_item(shape_id=cat.id)
     assert "[b]" in item.text()
     assert "[a" not in item.text()
 
@@ -172,9 +171,8 @@ def test_flags_survive_retyping_the_label(
 
     # Reopen the shape and retype the same label: the flags shown on open must
     # survive the intermediate keystrokes that match no label_flags pattern.
-    item = next(
-        it for it in label_list if (s := it.shape()) is not None and s.label == "cat"
-    )
+    cat = next(s for s in canvas.shapes if s.label == "cat")
+    item = label_list.find_item(shape_id=cat.id)
     label_list.select_item(item=item)
     schedule_on_dialog(
         label_dialog=label_dialog,

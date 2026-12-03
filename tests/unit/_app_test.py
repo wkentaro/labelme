@@ -16,8 +16,8 @@ from PySide6 import QtGui
 
 from labelme import __appname__
 from labelme import _app
+from labelme._core import _label_flags
 from labelme._core._shape import Shape
-from labelme._core._shape import ShapeDict
 
 
 @pytest.mark.parametrize("has_openjpeg", [True, False])
@@ -239,17 +239,13 @@ def test_make_image_too_large_message_is_none_within_allocation_limit() -> None:
     )
 
 
-def _make_shape_dict(*, label: str, flags: dict[str, bool]) -> ShapeDict:
-    return ShapeDict(
+def _make_shape(*, label: str, flags: dict[str, bool]) -> Shape:
+    return Shape(
         label=label,
-        points=[[0.0, 0.0], [10.0, 20.0]],
+        points=np.array([[0.0, 0.0], [10.0, 20.0]]),
         shape_type="rectangle",
         flags=flags,
         description="",
-        group_id=None,
-        mask=None,
-        locked=False,
-        other_data={},
     )
 
 
@@ -308,34 +304,34 @@ def _make_shape_dict(*, label: str, flags: dict[str, bool]) -> ShapeDict:
         "non-str-pattern-skipped",
     ],
 )
-def test_shapes_from_dicts_merges_label_flags(
+def test_with_default_flags_merges_label_flags(
     *,
     label: str,
     saved_flags: dict[str, bool],
     label_flags: dict[str, list[str]] | None,
     expected: dict[str, bool],
 ) -> None:
-    (shape,) = _app._shapes_from_dicts(
-        shape_dicts=[_make_shape_dict(label=label, flags=saved_flags)],
+    (shape,) = _label_flags.with_default_flags(
+        shapes=[_make_shape(label=label, flags=saved_flags)],
         label_flags=label_flags,
     )
     assert shape.flags == expected
 
 
-def test_shapes_from_dicts_warns_once_per_shape_with_a_non_str_label() -> None:
+def test_with_default_flags_warns_once_per_shape_with_a_non_str_label() -> None:
     # The file format types a shape's label as a string and the reader rejects
     # a non-string one, so only a caller bypassing the reader reaches the guard.
-    shape_dicts = [
-        _make_shape_dict(label=cast(str, None), flags={"occluded": True}),
-        _make_shape_dict(label=cast(str, None), flags={}),
+    unlabeled = [
+        _make_shape(label=cast(str, None), flags={"occluded": True}),
+        _make_shape(label=cast(str, None), flags={}),
     ]
     warnings_logged: list[str] = []
     sink_id = logger.add(
         lambda m: warnings_logged.append(m.record["message"]), level="WARNING"
     )
     try:
-        shapes = _app._shapes_from_dicts(
-            shape_dicts=shape_dicts,
+        shapes = _label_flags.with_default_flags(
+            shapes=unlabeled,
             label_flags={"^cat$": ["occluded"], "^dog$": ["truncated"]},
         )
     finally:
@@ -345,11 +341,11 @@ def test_shapes_from_dicts_warns_once_per_shape_with_a_non_str_label() -> None:
     assert warnings_logged == ["shape.label is not str: None"] * 2
 
 
-def test_shapes_from_dicts_gives_each_shape_its_own_flags() -> None:
-    shapes = _app._shapes_from_dicts(
-        shape_dicts=[
-            _make_shape_dict(label="cat", flags={"occluded": True}),
-            _make_shape_dict(label="cat", flags={}),
+def test_with_default_flags_gives_each_shape_its_own_flags() -> None:
+    shapes = _label_flags.with_default_flags(
+        shapes=[
+            _make_shape(label="cat", flags={"occluded": True}),
+            _make_shape(label="cat", flags={}),
         ],
         label_flags={"^cat$": ["occluded"]},
     )
@@ -359,105 +355,35 @@ def test_shapes_from_dicts_gives_each_shape_its_own_flags() -> None:
     ]
 
 
-def test_shapes_from_dicts_carries_over_the_shape_fields() -> None:
+def test_with_default_flags_keeps_the_other_fields_and_the_id() -> None:
     mask = np.ones((2, 3), dtype=bool)
-    shape_dict = ShapeDict(
+    source = Shape(
         label="car",
-        points=[[1.0, 2.0], [3.0, 4.0]],
+        points=np.array([[1.0, 2.0], [3.0, 4.0]]),
         shape_type="mask",
         flags={},
         description="a parked car",
         group_id=7,
         mask=mask,
-        locked=False,
+        locked=True,
         other_data={"score": 0.9},
     )
 
-    (shape,) = _app._shapes_from_dicts(shape_dicts=[shape_dict], label_flags=None)
+    (shape,) = _label_flags.with_default_flags(
+        shapes=[source], label_flags={"^car$": ["parked"]}
+    )
 
+    assert shape.id == source.id
+    assert shape.flags == {"parked": False}
+    assert source.flags == {}
     assert shape.label == "car"
     assert shape.shape_type == "mask"
     assert shape.description == "a parked car"
     assert shape.group_id == 7
+    assert shape.locked is True
     assert shape.other_data == {"score": 0.9}
     np.testing.assert_array_equal(shape.mask, mask)
-    assert shape.points.dtype == np.float64
     assert shape.points.tolist() == [[1.0, 2.0], [3.0, 4.0]]
-
-
-def test_shape_to_dict_maps_all_fields() -> None:
-    shape = Shape(
-        label="cat",
-        group_id=3,
-        shape_type="rectangle",
-        flags={"occluded": True},
-        description="a cat",
-        points=np.array([[0.0, 1.0], [2.0, 3.0]], dtype=np.float64),
-        other_data={"source": "human"},
-        locked=True,
-    )
-
-    result = _app._shape_to_dict(shape=shape)
-
-    assert result == {
-        "label": "cat",
-        "points": [[0.0, 1.0], [2.0, 3.0]],
-        "shape_type": "rectangle",
-        "flags": {"occluded": True},
-        "description": "a cat",
-        "group_id": 3,
-        "mask": None,
-        "locked": True,
-        "other_data": {"source": "human"},
-    }
-    assert result["other_data"] is not shape.other_data
-
-
-@pytest.mark.parametrize(
-    "flags, description, expected_flags, expected_description",
-    [
-        (None, None, {}, ""),
-        ({"occluded": True}, "note", {"occluded": True}, "note"),
-    ],
-    ids=[
-        "none-coalesced",
-        "values-preserved",
-    ],
-)
-def test_shape_to_dict_coalesces_optional_flags_and_description(
-    *,
-    flags: dict[str, bool] | None,
-    description: str | None,
-    expected_flags: dict[str, bool],
-    expected_description: str,
-) -> None:
-    shape = Shape(label="cat", flags=flags, description=description)
-
-    result = _app._shape_to_dict(shape=shape)
-
-    assert result["flags"] == expected_flags
-    assert result["description"] == expected_description
-
-
-def test_shape_to_dict_copies_mask() -> None:
-    mask = np.zeros((2, 2), dtype=bool)
-    shape = Shape(
-        label="cat",
-        shape_type="mask",
-        mask=mask,
-        points=np.array([[0.0, 0.0], [1.0, 1.0]], dtype=np.float64),
-    )
-
-    result = _app._shape_to_dict(shape=shape)["mask"]
-    assert result is not mask
-    np.testing.assert_array_equal(result, mask)
-
-
-def test_shape_to_dict_requires_label() -> None:
-    shape = Shape(label=None)
-
-    with pytest.raises(AssertionError):
-        _app._shape_to_dict(shape=shape)
 
 
 @pytest.mark.usefixtures("qapp")
@@ -496,30 +422,3 @@ def test_default_window_geometry(
         _app._default_window_geometry(available=available, toolbar_width=toolbar_width)
         == expected
     )
-
-
-def test_saved_shapes_equal_ignores_visibility_but_not_saved_fields() -> None:
-    def make(
-        *, mask: np.ndarray | None, visible: bool = True, locked: bool = False
-    ) -> Shape:
-        return Shape(
-            label="cat",
-            shape_type="mask",
-            points=np.array([[0, 0], [2, 2]], dtype=np.float64),
-            mask=mask,
-            visible=visible,
-            locked=locked,
-        )
-
-    mask = np.array([[True, False]])
-    assert _app._saved_shapes_equal(
-        a=[make(mask=mask)], b=[make(mask=mask.copy(), visible=False)]
-    )
-    assert not _app._saved_shapes_equal(
-        a=[make(mask=mask)], b=[make(mask=np.array([[False, False]]))]
-    )
-    assert not _app._saved_shapes_equal(a=[make(mask=mask)], b=[make(mask=None)])
-    assert not _app._saved_shapes_equal(
-        a=[make(mask=mask)], b=[make(mask=mask, locked=True)]
-    )
-    assert not _app._saved_shapes_equal(a=[make(mask=mask)], b=[])

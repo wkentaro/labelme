@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import math
 import uuid
+from collections.abc import Mapping
+from collections.abc import Sequence
+from typing import Any
 
 import numpy as np
 import PIL.Image
@@ -16,7 +19,6 @@ from labelme._core._shape import LINE_POINT_COUNT
 from labelme._core._shape import MIN_POLYGON_POINT_COUNT
 from labelme._core._shape import ORIENTED_RECTANGLE_POINT_COUNT
 from labelme._core._shape import RECTANGLE_POINT_COUNT
-from labelme._core._shape import ShapeDict
 
 
 def shape_to_mask(
@@ -77,7 +79,7 @@ def shape_to_mask(
 def shapes_to_label(
     *,
     img_shape: tuple[int, ...],
-    shapes: list[ShapeDict],
+    shapes: Sequence[Mapping[str, Any]],
     label_name_to_value: dict[str, int],
 ) -> tuple[NDArray[np.int32], NDArray[np.int32]]:
     unknown = {s["label"] for s in shapes} - label_name_to_value.keys()

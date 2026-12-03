@@ -7,39 +7,35 @@ import PIL.Image
 import PIL.ImageDraw
 import pytest
 
+from labelme._core import _shape
 from labelme._core._shape import ConvertBlocker
 from labelme._core._shape import ConvertTarget
 from labelme._core._shape import Shape
 from labelme._core._shape import ShapeType
-from labelme._core._shape import conversion_needs_detail
-from labelme._core._shape import convert_blocker
-from labelme._core._shape import convert_shape
 
 
-def _shape(
+def _make_shape(
     *, shape_type: ShapeType, points: list[list[int]], locked: bool = False
 ) -> Shape:
     return Shape(shape_type=shape_type, points=np.array(points), locked=locked)
 
 
 def test_rectangle_to_polygon_lists_corners_clockwise() -> None:
-    rect = _shape(shape_type="rectangle", points=[[1, 2], [5, 8]])
+    rect = _make_shape(shape_type="rectangle", points=[[1, 2], [5, 8]])
 
-    (polygon,) = convert_shape(shape=rect, target="polygon")
+    (polygon,) = _shape.convert(shape=rect, target="polygon")
 
     assert polygon.shape_type == "polygon"
     assert polygon.points.tolist() == [[1, 2], [5, 2], [5, 8], [1, 8]]
-    assert polygon.point_labels.tolist() == [1, 1, 1, 1]
 
 
 def test_polygon_to_rectangle_keeps_bounding_box() -> None:
-    polygon = _shape(shape_type="polygon", points=[[3, 0], [6, 4], [0, 9]])
+    polygon = _make_shape(shape_type="polygon", points=[[3, 0], [6, 4], [0, 9]])
 
-    (rect,) = convert_shape(shape=polygon, target="rectangle")
+    (rect,) = _shape.convert(shape=polygon, target="rectangle")
 
     assert rect.shape_type == "rectangle"
     assert rect.points.tolist() == [[0, 0], [6, 9]]
-    assert rect.point_labels.tolist() == [1, 1]
 
 
 @pytest.mark.parametrize(
@@ -51,28 +47,26 @@ def test_polygon_linestrip_keeps_vertices(
     shape = Shape(
         shape_type=source,
         points=np.array([[0, 0], [4, 0], [4, 4]]),
-        point_labels=np.array([1, 0, 1]),
     )
 
-    (converted,) = convert_shape(shape=shape, target=target)
+    (converted,) = _shape.convert(shape=shape, target=target)
 
     assert converted.shape_type == target
     assert converted.points.tolist() == [[0, 0], [4, 0], [4, 4]]
-    assert converted.point_labels.tolist() == [1, 0, 1]
 
 
 @pytest.mark.parametrize(
     ("shape", "box"),
     [
-        (_shape(shape_type="circle", points=[[5, 5], [8, 9]]), [[0, 0], [10, 10]]),
+        (_make_shape(shape_type="circle", points=[[5, 5], [8, 9]]), [[0, 0], [10, 10]]),
         (
-            _shape(
+            _make_shape(
                 shape_type="oriented_rectangle", points=[[2, 0], [4, 2], [2, 4], [0, 2]]
             ),
             [[0, 0], [4, 4]],
         ),
         (
-            _shape(shape_type="linestrip", points=[[0, 3], [2, 0], [5, 4]]),
+            _make_shape(shape_type="linestrip", points=[[0, 3], [2, 0], [5, 4]]),
             [[0, 0], [5, 4]],
         ),
         (
@@ -95,7 +89,7 @@ def test_polygon_linestrip_keeps_vertices(
     ids=["circle", "oriented-rectangle", "linestrip", "mask-hugs-pixels"],
 )
 def test_bounding_box_from_any_area_kind(shape: Shape, box: list[list[int]]) -> None:
-    (rect,) = convert_shape(shape=shape, target="rectangle")
+    (rect,) = _shape.convert(shape=shape, target="rectangle")
 
     assert rect.shape_type == "rectangle"
     assert rect.points.tolist() == box
@@ -103,18 +97,20 @@ def test_bounding_box_from_any_area_kind(shape: Shape, box: list[list[int]]) -> 
 
 
 def test_bounding_box_stays_inside_the_given_image() -> None:
-    circle = _shape(shape_type="circle", points=[[5, 64], [20, 64]])
+    circle = _make_shape(shape_type="circle", points=[[5, 64], [20, 64]])
 
-    (rect,) = convert_shape(shape=circle, target="rectangle", image_size=(128, 70))
+    (rect,) = _shape.convert(shape=circle, target="rectangle", image_size=(128, 70))
 
     assert rect.points.tolist() == [[0, 49], [20, 70]]
 
 
 def test_bounding_box_outside_the_image_has_no_area() -> None:
-    circle = _shape(shape_type="circle", points=[[150, 50], [160, 50]])
+    circle = _make_shape(shape_type="circle", points=[[150, 50], [160, 50]])
 
     assert (
-        convert_blocker(shapes=[circle], target="rectangle", image_size=(100, 100))
+        _shape.convert_blocker(
+            shapes=[circle], target="rectangle", image_size=(100, 100)
+        )
         == "no_area"
     )
 
@@ -130,9 +126,9 @@ def test_bounding_box_outside_the_image_has_no_area() -> None:
 def test_vertex_preserving_routes_keep_points(
     source: ShapeType, target: ConvertTarget, points: list[list[int]]
 ) -> None:
-    shape = _shape(shape_type=source, points=points)
+    shape = _make_shape(shape_type=source, points=points)
 
-    assert convert_shape(shape=shape, target=target)[0].points.tolist() == points
+    assert _shape.convert(shape=shape, target=target)[0].points.tolist() == points
 
 
 def test_convert_keeps_identity_and_leaves_source_alone() -> None:
@@ -146,22 +142,22 @@ def test_convert_keeps_identity_and_leaves_source_alone() -> None:
         other_data={"score": 0.9},
     )
 
-    (polygon,) = convert_shape(shape=rect, target="polygon")
+    (polygon,) = _shape.convert(shape=rect, target="polygon")
 
     assert (polygon.label, polygon.group_id, polygon.description) == ("cat", 3, "left")
     assert polygon.flags == {"occluded": True}
     assert polygon.other_data == {"score": 0.9}
-    assert polygon.flags is not rect.flags
+    assert rect.flags == {"occluded": True}
     assert polygon.id == rect.id
     assert rect.shape_type == "rectangle"
     assert rect.points.tolist() == [[0, 0], [2, 2]]
 
 
 def test_convert_refuses_blocked_shape() -> None:
-    point = _shape(shape_type="point", points=[[0, 0]])
+    point = _make_shape(shape_type="point", points=[[0, 0]])
 
     with pytest.raises(ValueError):
-        convert_shape(shape=point, target="polygon")
+        _shape.convert(shape=point, target="polygon")
 
 
 _POLYGON: Final = [[0, 0], [4, 0], [4, 4]]
@@ -172,82 +168,82 @@ _POLYGON: Final = [[0, 0], [4, 0], [4, 4]]
     [
         ([], "polygon", "no_selection"),
         (
-            [_shape(shape_type="point", points=[[0, 0]])],
+            [_make_shape(shape_type="point", points=[[0, 0]])],
             "polygon",
             "wrong_type",
         ),
         (
-            [_shape(shape_type="polygon", points=_POLYGON)],
+            [_make_shape(shape_type="polygon", points=_POLYGON)],
             "polygon",
             "already_target",
         ),
         (
-            [_shape(shape_type="polygon", points=_POLYGON)],
+            [_make_shape(shape_type="polygon", points=_POLYGON)],
             "circle",
             "wrong_type",
         ),
         (
             [
-                _shape(shape_type="rectangle", points=[[0, 0], [1, 1]]),
-                _shape(shape_type="polygon", points=_POLYGON, locked=True),
+                _make_shape(shape_type="rectangle", points=[[0, 0], [1, 1]]),
+                _make_shape(shape_type="polygon", points=_POLYGON, locked=True),
             ],
             "polygon",
             None,
         ),
         (
-            [_shape(shape_type="linestrip", points=[[0, 0], [1, 1]])],
+            [_make_shape(shape_type="linestrip", points=[[0, 0], [1, 1]])],
             "polygon",
             "too_few_points",
         ),
         (
-            [_shape(shape_type="linestrip", points=[[0, 0], [5, 5], [0, 0]])],
+            [_make_shape(shape_type="linestrip", points=[[0, 0], [5, 5], [0, 0]])],
             "polygon",
             "too_few_points",
         ),
         (
-            [_shape(shape_type="polygon", points=_POLYGON, locked=True)],
+            [_make_shape(shape_type="polygon", points=_POLYGON, locked=True)],
             "rectangle",
             "locked",
         ),
         (
-            [_shape(shape_type="linestrip", points=[[0, 0], [1, 1], [2, 0]])],
+            [_make_shape(shape_type="linestrip", points=[[0, 0], [1, 1], [2, 0]])],
             "line",
             "too_many_points",
         ),
         (
-            [_shape(shape_type="linestrip", points=[[0, 0], [1, 1], [0, 0]])],
+            [_make_shape(shape_type="linestrip", points=[[0, 0], [1, 1], [0, 0]])],
             "line",
             "too_many_points",
         ),
         (
-            [_shape(shape_type="linestrip", points=[[0, 0], [1, 1], [2, 2]])],
+            [_make_shape(shape_type="linestrip", points=[[0, 0], [1, 1], [2, 2]])],
             "rectangle",
             None,
         ),
         (
-            [_shape(shape_type="linestrip", points=[[0, 0], [0, 1], [0, 2]])],
+            [_make_shape(shape_type="linestrip", points=[[0, 0], [0, 1], [0, 2]])],
             "rectangle",
             "no_area",
         ),
         (
-            [_shape(shape_type="point", points=[[0, 0]])],
+            [_make_shape(shape_type="point", points=[[0, 0]])],
             "rectangle",
             "wrong_type",
         ),
         (
-            [_shape(shape_type="point", points=[[0, 0]], locked=True)],
+            [_make_shape(shape_type="point", points=[[0, 0]], locked=True)],
             "polygon",
             "wrong_type",
         ),
         (
             [
-                _shape(shape_type="rectangle", points=[[0, 0], [1, 1]]),
-                _shape(shape_type="linestrip", points=_POLYGON),
+                _make_shape(shape_type="rectangle", points=[[0, 0], [1, 1]]),
+                _make_shape(shape_type="linestrip", points=_POLYGON),
             ],
             "polygon",
             None,
         ),
-        ([_shape(shape_type="polygon", points=_POLYGON)], "linestrip", None),
+        ([_make_shape(shape_type="polygon", points=_POLYGON)], "linestrip", None),
     ],
     ids=[
         "empty",
@@ -271,29 +267,28 @@ _POLYGON: Final = [[0, 0], [4, 0], [4, 4]]
 def test_convert_blocker_names_first_failing_condition(
     *, shapes: list[Shape], target: ConvertTarget, blocker: ConvertBlocker | None
 ) -> None:
-    assert convert_blocker(shapes=shapes, target=target) == blocker
+    assert _shape.convert_blocker(shapes=shapes, target=target) == blocker
 
 
 def test_circle_to_polygon_needs_detail() -> None:
-    circle = _shape(shape_type="circle", points=[[0, 0], [10, 0]])
-    rect = _shape(shape_type="rectangle", points=[[0, 0], [2, 2]])
+    circle = _make_shape(shape_type="circle", points=[[0, 0], [10, 0]])
+    rect = _make_shape(shape_type="rectangle", points=[[0, 0], [2, 2]])
 
-    assert conversion_needs_detail(shapes=[rect, circle], target="polygon")
-    assert not conversion_needs_detail(shapes=[rect], target="polygon")
-    assert not conversion_needs_detail(shapes=[circle], target="rectangle")
+    assert _shape.conversion_needs_detail(shapes=[rect, circle], target="polygon")
+    assert not _shape.conversion_needs_detail(shapes=[rect], target="polygon")
+    assert not _shape.conversion_needs_detail(shapes=[circle], target="rectangle")
     with pytest.raises(ValueError):
-        convert_shape(shape=circle, target="polygon")
+        _shape.convert(shape=circle, target="polygon")
 
-    (polygon,) = convert_shape(shape=circle, target="polygon", detail=60)
+    (polygon,) = _shape.convert(shape=circle, target="polygon", detail=60)
 
     assert polygon.shape_type == "polygon"
-    assert polygon.point_labels.tolist() == [1] * len(polygon.points)
 
 
 def test_circle_polygon_stays_inside_the_given_image() -> None:
-    circle = _shape(shape_type="circle", points=[[5, 50], [20, 50]])
+    circle = _make_shape(shape_type="circle", points=[[5, 50], [20, 50]])
 
-    (polygon,) = convert_shape(
+    (polygon,) = _shape.convert(
         shape=circle, target="polygon", image_size=(100, 100), detail=60
     )
 
@@ -304,9 +299,9 @@ def test_circle_polygon_stays_inside_the_given_image() -> None:
 
 
 def test_zero_radius_circle_has_no_polygon_even_unclipped() -> None:
-    circle = _shape(shape_type="circle", points=[[50, 50], [50, 50]])
+    circle = _make_shape(shape_type="circle", points=[[50, 50], [50, 50]])
 
-    assert convert_blocker(shapes=[circle], target="polygon") == "no_area"
+    assert _shape.convert_blocker(shapes=[circle], target="polygon") == "no_area"
 
 
 @pytest.mark.parametrize(
@@ -323,24 +318,24 @@ def test_zero_radius_circle_has_no_polygon_even_unclipped() -> None:
 def test_circle_polygon_needs_an_area_inside_the_image(
     points: list[list[int]], blocker: ConvertBlocker | None
 ) -> None:
-    circle = _shape(shape_type="circle", points=points)
+    circle = _make_shape(shape_type="circle", points=points)
 
     assert (
-        convert_blocker(shapes=[circle], target="polygon", image_size=(100, 100))
+        _shape.convert_blocker(shapes=[circle], target="polygon", image_size=(100, 100))
         == blocker
     )
     if blocker is None:
         for detail in range(0, 101, 10):
-            (polygon,) = convert_shape(
+            (polygon,) = _shape.convert(
                 shape=circle, target="polygon", image_size=(100, 100), detail=detail
             )
             assert len(np.unique(polygon.points, axis=0)) >= 3  # noqa: PLR2004
 
 
 def test_circle_polygon_has_no_repeated_vertex_on_the_border() -> None:
-    circle = _shape(shape_type="circle", points=[[50, 0], [60, 0]])
+    circle = _make_shape(shape_type="circle", points=[[50, 0], [60, 0]])
 
-    (polygon,) = convert_shape(
+    (polygon,) = _shape.convert(
         shape=circle, target="polygon", image_size=(100, 100), detail=60
     )
 
@@ -349,9 +344,9 @@ def test_circle_polygon_has_no_repeated_vertex_on_the_border() -> None:
 
 
 def test_small_circle_far_from_the_origin_keeps_every_vertex() -> None:
-    circle = _shape(shape_type="circle", points=[[3000, 3000], [3001, 3000]])
+    circle = _make_shape(shape_type="circle", points=[[3000, 3000], [3001, 3000]])
 
-    (polygon,) = convert_shape(
+    (polygon,) = _shape.convert(
         shape=circle, target="polygon", image_size=(4000, 4000), detail=100
     )
 
@@ -370,8 +365,8 @@ def test_mask_becomes_one_polygon_per_land() -> None:
         mask=pixels,
     )
 
-    assert conversion_needs_detail(shapes=[mask], target="polygon")
-    polygons = convert_shape(shape=mask, target="polygon", detail=60)
+    assert _shape.conversion_needs_detail(shapes=[mask], target="polygon")
+    polygons = _shape.convert(shape=mask, target="polygon", detail=60)
 
     assert [(p.shape_type, p.label, p.group_id) for p in polygons] == [
         ("polygon", "cells", 7)
@@ -390,7 +385,7 @@ def test_mask_too_thin_for_the_detail_keeps_its_outline() -> None:
         mask=np.ones((1, 5), dtype=bool),
     )
 
-    (polygon,) = convert_shape(shape=mask, target="polygon", detail=0)
+    (polygon,) = _shape.convert(shape=mask, target="polygon", detail=0)
 
     assert len(polygon.points) >= 3  # noqa: PLR2004
     assert polygon.id == mask.id
@@ -403,14 +398,14 @@ def test_empty_mask_has_no_polygon() -> None:
         mask=np.zeros((4, 4), dtype=bool),
     )
 
-    assert convert_blocker(shapes=[mask], target="polygon") == "no_area"
+    assert _shape.convert_blocker(shapes=[mask], target="polygon") == "no_area"
 
 
 def test_polygon_becomes_a_mask_of_the_pixels_it_covers() -> None:
-    square = _shape(shape_type="polygon", points=[[2, 3], [6, 3], [6, 7], [2, 7]])
+    square = _make_shape(shape_type="polygon", points=[[2, 3], [6, 3], [6, 7], [2, 7]])
 
-    assert not conversion_needs_detail(shapes=[square], target="mask")
-    (mask,) = convert_shape(shape=square, target="mask")
+    assert not _shape.conversion_needs_detail(shapes=[square], target="mask")
+    (mask,) = _shape.convert(shape=square, target="mask")
 
     assert mask.shape_type == "mask"
     assert mask.points.tolist() == [[2, 3], [6, 7]]
@@ -420,18 +415,18 @@ def test_polygon_becomes_a_mask_of_the_pixels_it_covers() -> None:
 
 
 def test_polygon_mask_is_clipped_to_the_image() -> None:
-    overhang = _shape(shape_type="polygon", points=[[-5, -5], [5, -5], [5, 5]])
-    outside = _shape(shape_type="polygon", points=[[-9, -9], [-5, -9], [-5, -5]])
+    overhang = _make_shape(shape_type="polygon", points=[[-5, -5], [5, -5], [5, 5]])
+    outside = _make_shape(shape_type="polygon", points=[[-9, -9], [-5, -9], [-5, -5]])
 
-    (mask,) = convert_shape(shape=overhang, target="mask", image_size=(100, 100))
+    (mask,) = _shape.convert(shape=overhang, target="mask", image_size=(100, 100))
 
     assert mask.points.tolist() == [[0, 0], [5, 5]]
     assert (
-        convert_blocker(shapes=[outside], target="mask", image_size=(100, 100))
+        _shape.convert_blocker(shapes=[outside], target="mask", image_size=(100, 100))
         == "no_area"
     )
     # The image starts at 0 even when its size is not given.
-    assert convert_blocker(shapes=[outside], target="mask") == "no_area"
+    assert _shape.convert_blocker(shapes=[outside], target="mask") == "no_area"
 
 
 def test_polygon_mask_keeps_every_pixel_a_fractional_polygon_covers() -> None:
@@ -442,7 +437,7 @@ def test_polygon_mask_keeps_every_pixel_a_fractional_polygon_covers() -> None:
     image = PIL.Image.new("L", (20, 20), 0)
     PIL.ImageDraw.Draw(image).polygon([tuple(p) for p in square.points], fill=1)
 
-    (mask,) = convert_shape(shape=square, target="mask")
+    (mask,) = _shape.convert(shape=square, target="mask")
 
     assert mask.points.dtype == np.float64
     assert mask.mask is not None
@@ -457,13 +452,15 @@ def test_mask_polygons_stay_inside_the_image() -> None:
             mask=np.ones((10, 10), dtype=bool),
         )
 
-    (polygon,) = convert_shape(
+    (polygon,) = _shape.convert(
         shape=mask_at(95), target="polygon", image_size=(100, 100), detail=100
     )
 
     assert polygon.points[:, 0].max() <= 100  # noqa: PLR2004
     assert (
-        convert_blocker(shapes=[mask_at(105)], target="polygon", image_size=(100, 100))
+        _shape.convert_blocker(
+            shapes=[mask_at(105)], target="polygon", image_size=(100, 100)
+        )
         == "no_area"
     )
 
@@ -475,7 +472,7 @@ def test_polygon_mask_matches_image_rasterization_past_the_border() -> None:
     image = PIL.Image.new("L", (8, 8), 0)
     PIL.ImageDraw.Draw(image).polygon([tuple(p) for p in triangle.points], fill=1)
 
-    (mask,) = convert_shape(shape=triangle, target="mask")
+    (mask,) = _shape.convert(shape=triangle, target="mask")
 
     assert mask.mask is not None
     x0, y0 = mask.points[0].astype(int)
@@ -483,28 +480,27 @@ def test_polygon_mask_matches_image_rasterization_past_the_border() -> None:
     assert inside.sum() == np.asarray(image).sum()
 
 
-def test_converted_polygons_are_closed_and_inside_the_image() -> None:
+def test_mask_converted_polygons_are_polygons_inside_the_image() -> None:
     mask = Shape(
         shape_type="mask",
         points=np.array([[-0.25, 0.0], [8.75, 9.0]]),
         mask=np.ones((10, 10), dtype=bool),
-        closed=False,
     )
 
-    (polygon,) = convert_shape(
+    (polygon,) = _shape.convert(
         shape=mask, target="polygon", image_size=(10, 10), detail=100
     )
 
-    assert polygon.closed
+    assert polygon.shape_type == "polygon"
     assert polygon.points.min() >= 0
 
 
 def test_polygon_mask_matches_image_rasterization_pixel_for_pixel() -> None:
-    triangle = _shape(shape_type="polygon", points=[[12, 1], [2, 13], [1, 7]])
+    triangle = _make_shape(shape_type="polygon", points=[[12, 1], [2, 13], [1, 7]])
     image = PIL.Image.new("L", (20, 20), 0)
     PIL.ImageDraw.Draw(image).polygon([tuple(p) for p in triangle.points], fill=1)
 
-    (mask,) = convert_shape(shape=triangle, target="mask", image_size=(20, 20))
+    (mask,) = _shape.convert(shape=triangle, target="mask", image_size=(20, 20))
 
     assert mask.mask is not None
     (x0, y0), (x1, y1) = mask.points.astype(int)
@@ -521,7 +517,7 @@ def test_conversions_that_would_leave_nothing_are_blocked() -> None:
         points=np.array([[-1.0, -1.0], [0.0, 0.0]]),
         mask=corner_pixel,
     )
-    on_border = _shape(shape_type="polygon", points=[[10, 2], [10, 3], [10, 4]])
+    on_border = _make_shape(shape_type="polygon", points=[[10, 2], [10, 3], [10, 4]])
     # Pixel centers on the bottom border trace outlines that run below it.
     bottom_row = Shape(
         shape_type="mask",
@@ -530,25 +526,27 @@ def test_conversions_that_would_leave_nothing_are_blocked() -> None:
     )
 
     assert (
-        convert_blocker(shapes=[mask], target="polygon", image_size=(10, 10))
+        _shape.convert_blocker(shapes=[mask], target="polygon", image_size=(10, 10))
         == "no_area"
     )
     assert (
-        convert_blocker(shapes=[on_border], target="mask", image_size=(10, 10))
+        _shape.convert_blocker(shapes=[on_border], target="mask", image_size=(10, 10))
         == "no_area"
     )
     assert (
-        convert_blocker(shapes=[bottom_row], target="polygon", image_size=(10, 10))
+        _shape.convert_blocker(
+            shapes=[bottom_row], target="polygon", image_size=(10, 10)
+        )
         == "no_area"
     )
 
 
 def test_polygon_mask_never_outgrows_the_image() -> None:
-    huge = _shape(
+    huge = _make_shape(
         shape_type="polygon", points=[[0, 0], [4096, 0], [4096, 4096], [0, 4096]]
     )
 
-    (mask,) = convert_shape(shape=huge, target="mask", image_size=(10, 10))
+    (mask,) = _shape.convert(shape=huge, target="mask", image_size=(10, 10))
 
     assert mask.mask is not None
     assert mask.mask.shape == (10, 10)
@@ -556,11 +554,11 @@ def test_polygon_mask_never_outgrows_the_image() -> None:
 
 
 def test_polygon_mask_past_the_top_left_matches_image_rasterization() -> None:
-    triangle = _shape(shape_type="polygon", points=[[-2, 6], [2, 1], [7, 0]])
+    triangle = _make_shape(shape_type="polygon", points=[[-2, 6], [2, 1], [7, 0]])
     image = PIL.Image.new("L", (8, 8), 0)
     PIL.ImageDraw.Draw(image).polygon([tuple(p) for p in triangle.points], fill=1)
 
-    (mask,) = convert_shape(shape=triangle, target="mask", image_size=(8, 8))
+    (mask,) = _shape.convert(shape=triangle, target="mask", image_size=(8, 8))
 
     assert mask.mask is not None
     (x0, y0), (x1, y1) = mask.points.astype(int)
@@ -576,7 +574,7 @@ def test_mask_at_a_fractional_origin_keeps_lands_that_fit() -> None:
         shape_type="mask", points=np.array([[0.25, 4.0], [9.25, 4.0]]), mask=pixels
     )
 
-    polygons = convert_shape(
+    polygons = _shape.convert(
         shape=mask, target="polygon", image_size=(10, 10), detail=100
     )
 
@@ -591,7 +589,7 @@ def test_mask_land_partly_inside_the_image_is_kept() -> None:
         shape_type="mask", points=np.array([[0.75, 4.0], [9.75, 4.0]]), mask=pixels
     )
 
-    polygons = convert_shape(
+    polygons = _shape.convert(
         shape=mask, target="polygon", image_size=(10, 10), detail=100
     )
 
@@ -616,5 +614,8 @@ def test_mask_outline_reaching_into_the_image_converts(
         mask=np.array(pixels, dtype=bool),
     )
 
-    assert convert_blocker(shapes=[mask], target="polygon", image_size=(8, 8)) is None
-    assert convert_shape(shape=mask, target="polygon", image_size=(8, 8), detail=60)
+    assert (
+        _shape.convert_blocker(shapes=[mask], target="polygon", image_size=(8, 8))
+        is None
+    )
+    assert _shape.convert(shape=mask, target="polygon", image_size=(8, 8), detail=60)
