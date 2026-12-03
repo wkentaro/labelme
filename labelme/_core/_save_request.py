@@ -24,20 +24,18 @@ class SaveRequest:
     image_height: int
     image_width: int
     save_image_data: bool
-    # The Image an existing file at filename must be recorded for, or None when
-    # the user confirmed the overwrite. Checked where the write runs, so Auto
-    # Save parses the existing file off the GUI thread.
-    owner_image_path: str | None
+    owner_image_paths: tuple[str, ...] | None
 
 
 def write_save_request(*, request: SaveRequest) -> None:
     if (
-        request.owner_image_path is not None
+        request.owner_image_paths is not None
         and Path(request.filename).exists()
-        and not annotation_file_belongs_to_image(
-            label_path=Path(request.filename),
-            image_path=request.owner_image_path,
-            cached=False,
+        and not any(
+            annotation_file_belongs_to_image(
+                label_path=Path(request.filename), image_path=owner, cached=False
+            )
+            for owner in request.owner_image_paths
         )
     ):
         raise ForeignAnnotationFileError(filename=request.filename)

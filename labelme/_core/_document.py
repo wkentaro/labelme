@@ -20,6 +20,7 @@ class Document:
     saved: Revision | None
     writing: bool = False
     discarded: bool = False
+    missing_image_path: str | None = None
 
 
 def annotation(*, document: Document) -> Annotation:

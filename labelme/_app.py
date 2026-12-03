@@ -150,6 +150,7 @@ class _NextImage:
     image_path: str
     annotation_file_path: str | None
     located_image_path: str | None
+    missing_image_path: str | None
     annotation: Annotation
     shapes: tuple[Shape, ...]
     carries_shapes: bool
@@ -2800,6 +2801,12 @@ class MainWindow(QtWidgets.QMainWindow):
         has_image_file = Path(image_path).is_file() and image_path.lower().endswith(
             _list_supported_image_extensions()
         )
+        owner_image_paths = (
+            (image_path, document.missing_image_path)
+            if label_path == document.annotation_file_path
+            and document.missing_image_path is not None
+            else (image_path,)
+        )
         return SaveRequest(
             filename=label_path,
             annotation=Annotation(
@@ -2824,11 +2831,11 @@ class MainWindow(QtWidgets.QMainWindow):
             save_image_data=self._config["with_image_data"] or not has_image_file,
             # Save As confirms an overwrite in its dialog; no other save may
             # replace another Image's Annotation File.
-            owner_image_path=(
+            owner_image_paths=(
                 None
                 if self._save_state.target
                 == SaveTarget(path=label_path, overwrite_confirmed=True)
-                else image_path
+                else owner_image_paths
             ),
         )
 
@@ -3382,9 +3389,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _read_annotation_file(
         self, *, label_path: str, image_path: str | None
-    ) -> tuple[Annotation, str | None] | None:
-        # The second value is a located Image path, which _load_file writes to
-        # the Annotation File once the load is certain to complete.
+    ) -> tuple[Annotation, str | None, str | None] | None:
         try:
             try:
                 annotation = self._read_confirming_large_image(
@@ -3392,7 +3397,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         filename=label_path, max_decode_mb=max_decode_mb
                     )
                 )
-                return None if annotation is None else (annotation, None)
+                return None if annotation is None else (annotation, None, None)
             except ImageNotFoundError as e:
                 # An Annotation File found for an Image has only a stale
                 # recorded path, which the next save replaces. One opened
@@ -3416,7 +3421,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 )
                 if annotation is None:
                     return None
-                return annotation, stored_image_path if located else None
+                if not located:
+                    return annotation, None, None
+                return annotation, stored_image_path, e.image_path
         except AnnotationFileError as e:
             self._show_file_open_error(
                 path=label_path, file_kind="label", exc=e, extra=None
@@ -3638,6 +3645,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if annotation is None:
                 return None
             located_image_path = None
+            missing_image_path = None
             image_path = image_or_label_path
             annotation_file_path = None
             shapes = []
@@ -3647,7 +3655,7 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             if read_result is None:
                 return None
-            annotation, located_image_path = read_result
+            annotation, located_image_path, missing_image_path = read_result
             # The relative path stored in the Annotation File may carry "." or ".."
             # components, which would survive the join and break the
             # exact-string comparisons against the Image List.
@@ -3728,6 +3736,7 @@ class MainWindow(QtWidgets.QMainWindow):
             image_path=image_path,
             annotation_file_path=annotation_file_path,
             located_image_path=located_image_path,
+            missing_image_path=missing_image_path,
             annotation=annotation,
             shapes=tuple(shapes),
             carries_shapes=carries_shapes,
@@ -3762,6 +3771,7 @@ class MainWindow(QtWidgets.QMainWindow):
             image_path=next_image.image_path,
             annotation_file_path=next_image.annotation_file_path,
             history=history,
+            missing_image_path=next_image.missing_image_path,
             saved=None
             if next_image.carries_shapes
             else _history.revision(history=history),
