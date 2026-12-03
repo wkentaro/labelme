@@ -11,6 +11,7 @@ from labelme._core._annotation_file import read_annotation_file
 from labelme._core._save_request import write_save_request
 from labelme._core._shape import Shape
 
+from .conftest import mark_saved
 from .conftest import open_document
 
 
@@ -46,4 +47,4 @@ def test_save_request_owns_mutable_annotation_data(
     assert restored.shapes[0].flags == {"checked": True}
     assert restored.shapes[0].other_data == {"custom": [1]}
     assert restored.other_data["custom"] == [2]
-    win.mark_clean()
+    mark_saved(win)

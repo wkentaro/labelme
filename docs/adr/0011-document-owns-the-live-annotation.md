@@ -15,30 +15,27 @@ change count.
 ## The rule
 
 Each entry in the undo history carries a `Revision`. Revisions only grow, so
-an undone revision is never reused. Three `Document` fields decide unsaved
+an undone revision is never reused. Two `Document` fields decide unsaved
 changes:
 
 - `saved` is the save point, or `None` when no revision is clean.
 - `writing` is true while the writer has work in flight.
-- `discarded` is set by a Discard.
 
-`_document.has_unsaved_changes` is false while `discarded` is set. Otherwise it is true
-when `writing` is set or the current revision is not `saved`.
+`_document.has_unsaved_changes` is true when `writing` is set or the current
+revision is not `saved`.
 
 The functions in `labelme/_core/_document.py` change these fields:
 
-- `_document.apply` pushes a new revision and clears `discarded`. For an
-  Annotation equal to the current one it returns the Document unchanged.
-- `_document.undo` drops the newest revision and clears `discarded`. Undo back
-  to `saved` while `writing` is set keeps unsaved changes, so Auto Save writes
-  again.
+- `_document.apply` pushes a new revision. For an Annotation equal to the
+  current one it returns the Document unchanged.
+- `_document.undo` drops the newest revision. Undo back to `saved` while
+  `writing` is set keeps unsaved changes, so Auto Save writes again.
 - `_document.write_succeeded` sets `saved` to the revision it wrote, even when the user
   has edited since.
-- `_document.write_failed` sets `saved` to `None` and clears `discarded`, even with no
-  edit. No Undo returns to a clean revision after that.
+- `_document.write_failed` sets `saved` to `None`, even with no edit. No Undo
+  returns to a clean revision after that.
 - `_document.restart`, used by Delete File, restarts the history at a new
   revision with no undo steps and sets `saved` to it.
-- `_document.discard` sets `discarded` and leaves `saved` as it was.
 - `_document.start_write` and `_document.writes_settled` set and clear `writing`.
 
 The window builds a new `Document` when it opens an Image. `saved` starts at
@@ -69,8 +66,6 @@ history.
     contents alone calls the Document clean, though the new path never
     received the Annotation. The old design added the save-destination check
     for this case.
-  - A Discard that leaves the edits shown is clean. A comparison calls it
-    unsaved, because the shown edits differ from the file.
   - Undo while Auto Save is writing must stay unsaved and write again, or the
     file keeps the step just undone. The old design needed the in-flight
     check for this case.
@@ -93,6 +88,10 @@ history.
 
 ## Consequences
 
+- Labelme asks about unsaved changes at the point of no return, so a Discard
+  always ends with the Document gone. Replacing the open Image asks only once
+  the next Image has been read, right before the swap. Close File, closing the
+  window, and opening a folder with no Image ask right before the close.
 - A Document whose Annotation matches the file by content can still have
   unsaved changes. Moving a Shape back by hand is an edit. Undo returns to the
   save point only while that revision is still in the undo history.

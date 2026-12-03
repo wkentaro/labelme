@@ -17,6 +17,7 @@ from .conftest import current_shape
 from .conftest import drag_canvas
 from .conftest import hover_widget_pos
 from .conftest import image_to_widget_pos
+from .conftest import mark_saved
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -150,7 +151,7 @@ def test_shapes_carried_to_the_next_image_are_unlocked(
 
     assert len(canvas.shapes) == 5
     assert not any(shape.locked for shape in canvas.shapes)
-    win.mark_clean()
+    mark_saved(win)
 
 
 def test_lock_leaves_an_unfinished_shape_alone(
@@ -174,7 +175,7 @@ def test_lock_leaves_an_unfinished_shape_alone(
 
     assert canvas.is_drawing
     assert not canvas.shapes[0].locked
-    win.mark_clean()
+    mark_saved(win)
 
 
 def test_drag_right_after_unlock_is_recorded(
@@ -208,4 +209,4 @@ def test_drag_right_after_unlock_is_recorded(
     assert not (current_shape(canvas=canvas, shape=shape).points == points).all()
     win.undo_shape_edit()
     assert (canvas.shapes[0].points == points).all()
-    win.mark_clean()
+    mark_saved(win)

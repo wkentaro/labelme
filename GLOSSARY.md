@@ -35,7 +35,7 @@ The Image open for annotation, its live Annotation, its undo history, and the An
 _Avoid_: open document, file (for the whole bundle), session.
 
 **Unsaved Changes**:
-Edits Labelme has not saved, judged against the save point, the revision Labelme counts as clean. The Document has Unsaved Changes while a save is in progress or when its current revision is not the save point, unless a Discard has set them aside since the last edit, Undo, or failed save. Labelme does not compare Annotation contents, so moving a Shape back by hand still counts as Unsaved Changes. A successful save sets the save point to the revision it wrote, and a failed save clears it, so no Undo returns to it (ADR 0011).
+Edits Labelme has not saved, judged against the save point, the revision Labelme counts as clean. The Document has Unsaved Changes while a save is in progress or when its current revision is not the save point. Labelme does not compare Annotation contents, so moving a Shape back by hand still counts as Unsaved Changes. A successful save sets the save point to the revision it wrote, and a failed save clears it, so no Undo returns to it (ADR 0011).
 _Avoid_: dirty, modified.
 
 **Annotation Folder**:

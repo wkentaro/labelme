@@ -23,6 +23,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import nudge_shape_right
 from .conftest import open_document
 from .conftest import select_shape
@@ -464,7 +465,7 @@ def test_auto_save_keeps_a_file_replaced_with_another_images_annotations(
 
     assert "another Image" in win._status_bar.save.toolTip()
     assert label_path.read_text() == replaced
-    win.mark_clean()
+    mark_saved(win)
 
 
 def test_auto_save_keeps_an_edit_in_its_own_image_file_across_navigation(

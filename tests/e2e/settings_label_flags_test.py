@@ -16,6 +16,7 @@ from .conftest import click_canvas_fraction
 from .conftest import current_shape
 from .conftest import draw_triangle
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import schedule_on_dialog
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -115,7 +116,7 @@ def test_shape_flag_settings_apply_without_changing_existing_annotation(
     shape.flags["occluded"] = True
     annotation_path = tmp_path / "annotation.json"
     assert win.save_labels(label_path=str(annotation_path))
-    win.mark_clean()
+    mark_saved(win)
 
     win._open_settings()
     pattern, flags, remove = editor._rows[0]

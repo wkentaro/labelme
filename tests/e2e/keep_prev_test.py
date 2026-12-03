@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 
 from .conftest import MainWinFactory
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 
 
 def test_keep_prev_leaves_an_empty_annotation_file_empty(
@@ -30,7 +31,7 @@ def test_keep_prev_leaves_an_empty_annotation_file_empty(
     shapes = list(win._canvas_widgets.canvas.shapes)
     is_changed = has_unsaved_changes(win)
     # A dirty window would block teardown on the Unsaved Changes dialog.
-    win.mark_clean()
+    mark_saved(win)
 
     assert shapes == []
     assert not is_changed
@@ -50,7 +51,7 @@ def test_keep_prev_carries_shapes_onto_an_image_without_a_file(
 
     assert len(win._canvas_widgets.canvas.shapes) == carried
     assert has_unsaved_changes(win)
-    win.mark_clean()
+    mark_saved(win)
 
 
 def test_keep_prev_carries_a_hidden_shape_hidden(
@@ -67,7 +68,7 @@ def test_keep_prev_carries_a_hidden_shape_hidden(
     canvas = win._canvas_widgets.canvas
     visibility = [canvas._is_visible(shape=shape) for shape in canvas.shapes]
     check_state = win._docks.label_list[0].checkState()
-    win.mark_clean()
+    mark_saved(win)
 
     assert visibility[:2] == [False, True]
     assert check_state == Qt.CheckState.Unchecked
@@ -89,7 +90,7 @@ def test_keep_prev_does_not_carry_shapes_onto_the_reloaded_image(
 
     shapes = list(win._canvas_widgets.canvas.shapes)
     is_changed = has_unsaved_changes(win)
-    win.mark_clean()
+    mark_saved(win)
 
     assert shapes == []
     assert not is_changed

@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
@@ -165,59 +164,6 @@ def test_undo_after_a_failed_auto_save_to_the_file_it_wrote_keeps_unsaved_change
     assert win._status_bar.retry.isVisible()
     assert not win._can_continue()
     assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
-@pytest.mark.parametrize(
-    "file_name", ["raw/2011_000003.jpg", "annotated/2011_000003.json"]
-)
-def test_retry_of_a_failed_save_as_after_discard_reports_the_failure(
-    *,
-    main_win: MainWinFactory,
-    qtbot: QtBot,
-    data_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    file_name: str,
-) -> None:
-    win = main_win(
-        file_or_dir=str(data_path / file_name), config_overrides={"auto_save": False}
-    )
-    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    had_annotation_file = win._actions.delete_file.isEnabled()
-    draw_and_commit_polygon(
-        qtbot=qtbot, win=win, label="cat", vertices=((0.2, 0.2), (0.6, 0.2), (0.6, 0.6))
-    )
-    empty_folder = tmp_path / "empty"
-    empty_folder.mkdir()
-    monkeypatch.setattr(
-        QFileDialog, "getExistingDirectory", lambda *_a, **_k: str(empty_folder)
-    )
-    answer_unsaved_changes_prompt(
-        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
-    )
-    win._actions.open_dir.trigger()
-    read_only = tmp_path / "read_only"
-    read_only.mkdir()
-    chosen = read_only / "chosen.json"
-    monkeypatch.setattr(win, "prompt_save_file_path", lambda: str(chosen))
-    monkeypatch.setattr(
-        QMessageBox, "critical", lambda *_a, **_k: QMessageBox.StandardButton.Ok
-    )
-    read_only.chmod(0o555)
-    try:
-        win._actions.save_as.trigger()
-        assert win._status_bar.save.text() == "Save failed"
-
-        win._status_bar.retry.click()
-        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
-    finally:
-        read_only.chmod(0o755)
-
-    assert win._status_bar.save.text() == "Save failed"
-    assert win._status_bar.retry.isVisible()
-    assert win._actions.delete_file.isEnabled() == had_annotation_file
-    assert not chosen.exists()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")

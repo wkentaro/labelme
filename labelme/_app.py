@@ -162,6 +162,12 @@ class _ZoomMode(enum.Enum):
     MANUAL_ZOOM = enum.auto()
 
 
+class _Settled(enum.Enum):
+    CLEAN = enum.auto()
+    SAVED = enum.auto()
+    DISCARDED = enum.auto()
+
+
 # Keys of the Window State store, shared by the restore, reset, and close paths.
 WINDOW_SIZE_KEY: Final[str] = "window/size"
 WINDOW_POSITION_KEY: Final[str] = "window/position"
@@ -1939,11 +1945,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._save_writer.idle.disconnect(dialog.accept)
             dialog.deleteLater()
 
-    def mark_clean(self) -> None:
-        if self._document is not None:
-            self._document = _document.discard(document=self._document)
-        self._sync_unsaved_changes()
-
     def _sync_unsaved_changes(self) -> None:
         self._sync_edit_actions()
         self._actions.save.setEnabled(self._has_unsaved_changes())
@@ -2596,7 +2597,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         # Qt moves the selection before asking to save or staging the next
         # session, so retain the exact prior UI state for rollback.
-        if not self._can_continue() or not self._load_file(
+        if not self._load_file(
             image_or_label_path=_file_list_item_path(item=current_item)
         ):
             self._restore_file_list_state(item=previous_item)
@@ -3371,8 +3372,6 @@ class MainWindow(QtWidgets.QMainWindow):
     def _read_annotation_file(
         self, *, label_path: str, image_path: str | None
     ) -> tuple[Annotation, str | None] | None:
-        # The second value is a located Image path, which _load_file writes to
-        # the Annotation File once the load is certain to complete.
         try:
             try:
                 annotation = self._read_confirming_large_image(
@@ -3487,7 +3486,7 @@ class MainWindow(QtWidgets.QMainWindow):
             limit_error = e.__cause__ if isinstance(e, AnnotationFileReadError) else e
             if not isinstance(limit_error, ImageDecodeLimitError):
                 raise
-        if not self._confirm_large_image_open(
+        if not self._large_image_confirmed and not self._confirm_large_image_open(
             requirement=ImageDecodeRequirement(
                 width=limit_error.width,
                 height=limit_error.height,
@@ -3544,47 +3543,73 @@ class MainWindow(QtWidgets.QMainWindow):
     def _load_file(
         self, *, image_or_label_path: str, folder: _OpenedFolder | None = None
     ) -> bool:
-        t0_load_file = time.time()
-        next_image = self._read_next_image(
+        next_image = self._prepare_next_image(
             path=image_or_label_path,
             folder=self._opened_folder if folder is None else folder,
         )
         if next_image is None:
             return False
-        if next_image.located_image_path is not None:
-            assert next_image.annotation_file_path is not None
-            try:
-                # Choosing the Image was the confirmation, and nothing can
-                # cancel this load any more, so the repair is written now.
-                _annotation_file.relink_annotation_file(
-                    filename=next_image.annotation_file_path,
-                    image_path=next_image.located_image_path,
-                )
-            except AnnotationFileError as e:
-                self._show_file_open_error(
-                    path=next_image.annotation_file_path,
-                    file_kind="label",
-                    exc=e,
-                    extra=None,
-                )
-                return False
-        self._install_next_image(next_image=next_image)
-        logger.info(
-            "Loaded file: {!r} in {:.0f}ms",
-            next_image.path,
-            (time.time() - t0_load_file) * 1000,
-        )
+        next_image = self._ask_before_replacing(next_image=next_image)
+        if next_image is None:
+            return False
+        self._replace_open_image(next_image=next_image)
         return True
 
+    def _ask_before_replacing(self, *, next_image: _NextImage) -> _NextImage | None:
+        match self._settle_unsaved_changes():
+            case None:
+                return None
+            case _Settled.SAVED:
+                return self._prepare_next_image(
+                    path=next_image.path,
+                    folder=next_image.folder,
+                    large_image_confirmed=self._large_image_confirmed,
+                )
+            case _:
+                return next_image
+
+    def _replace_open_image(self, *, next_image: _NextImage) -> None:
+        self._install_next_image(next_image=next_image)
+        logger.info("Loaded file: {!r}", next_image.path)
+
+    def _prepare_next_image(
+        self, *, path: str, folder: _OpenedFolder, large_image_confirmed: bool = False
+    ) -> _NextImage | None:
+        next_image = self._read_next_image(
+            path=path, folder=folder, large_image_confirmed=large_image_confirmed
+        )
+        if next_image is None or next_image.located_image_path is None:
+            return next_image
+        assert next_image.annotation_file_path is not None
+        try:
+            _annotation_file.relink_annotation_file(
+                filename=next_image.annotation_file_path,
+                image_path=next_image.located_image_path,
+            )
+        except AnnotationFileError as e:
+            self._show_file_open_error(
+                path=next_image.annotation_file_path,
+                file_kind="label",
+                exc=e,
+                extra=None,
+            )
+            return None
+        return next_image
+
     def _read_next_image(
-        self, *, path: str, folder: _OpenedFolder
+        self,
+        *,
+        path: str,
+        folder: _OpenedFolder,
+        large_image_confirmed: bool = False,
     ) -> _NextImage | None:
         # Qt file dialogs separate with forward slashes even on Windows, while
         # the Image List holds the separator of the platform, so an unnormalized
         # path would neither select its Image List row nor receive the saved
         # checkmark, which both compare exact strings.
         image_or_label_path = os.path.normpath(path)
-        self._large_image_confirmed = False
+        self._wait_for_save()
+        self._large_image_confirmed = large_image_confirmed
         file_list_image_path = (
             None
             if _annotation_file.is_annotation_file_path(filename=image_or_label_path)
@@ -3692,6 +3717,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     )
                 ):
                     return None
+                self._large_image_confirmed = True
                 try:
                     QtGui.QImageReader.setAllocationLimit(requirement.required_mb)
                     image = QtGui.QImage.fromData(annotation.image_data)
@@ -3947,18 +3973,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     @override
     def dropEvent(self, a0: QtGui.QDropEvent, /) -> None:
-        image_files = self._new_image_files(
+        if not self.import_dropped_image_files(
             image_files=_extract_dropped_image_paths(mime=a0.mimeData())
-        )
-        # Only a dropped Image the Image List shows is opened, which replaces
-        # the document.
-        if any(self._matches_file_search(image_path=path) for path in image_files):
-            if not self._can_continue():
-                a0.ignore()
-                return
-            # A Discard is final: selecting the dropped Image must not ask again.
-            self.mark_clean()
-        self._add_image_files(image_files=image_files)
+        ):
+            a0.ignore()
 
     # User Dialogs #
 
@@ -3980,7 +3998,9 @@ class MainWindow(QtWidgets.QMainWindow):
             (
                 paths[i]
                 for i in indices
-                if self._matches_file_search(image_path=paths[i])
+                if self._matches_file_search(
+                    image_path=paths[i], root=self._opened_folder.root
+                )
             ),
             None,
         )
@@ -4018,8 +4038,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._docks.file_list.setCurrentRow(self.image_list.index(path))
 
     def _open_file_with_dialog(self) -> None:
-        if not self._can_continue():
-            return
         formats = [f"*{ext}" for ext in _list_supported_image_extensions()]
         filters = self.tr("Images and annotation files (%s)") % " ".join(
             formats + [f"*{_annotation_file.ANNOTATION_FILE_SUFFIX}"]
@@ -4052,9 +4070,6 @@ class MainWindow(QtWidgets.QMainWindow):
         if not output_dir:
             return
 
-        if not self._can_continue():
-            return
-
         if not self._switch_output_dir(output_dir=Path(output_dir)):
             return
         self._docks.annotation_folder_footer.set_missing(missing=None)
@@ -4066,7 +4081,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().show()
 
     def _clear_output_dir(self) -> None:
-        if not self._can_continue() or not self._switch_output_dir(output_dir=None):
+        if not self._switch_output_dir(output_dir=None):
             return
         self._docks.annotation_folder_footer.set_missing(missing=None)
         if self._opened_folder.root is not None:
@@ -4177,11 +4192,13 @@ class MainWindow(QtWidgets.QMainWindow):
         return label_path
 
     def close_file(self) -> None:
-        if not self._can_continue():
-            return
+        if self._can_continue():
+            self._close_open_image()
+
+    def _close_open_image(self) -> None:
         self._remember_current_viewport()
         self.reset_state()
-        self.mark_clean()
+        self._sync_unsaved_changes()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
         self._actions.image.setEnabled(False)
         self._canvas_widgets.canvas.setEnabled(False)
@@ -4639,9 +4656,12 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _can_continue(self) -> bool:
+        return self._settle_unsaved_changes() is not None
+
+    def _settle_unsaved_changes(self) -> _Settled | None:
         self._wait_for_save()
         if not self._has_unsaved_changes():
-            return True
+            return _Settled.CLEAN
         assert self._document is not None
         prompt_text = self.tr('Save annotation changes to "{}"?').format(
             Path(self._document.image_path).name
@@ -4657,8 +4677,10 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         if user_choice == QtWidgets.QMessageBox.StandardButton.Save:
             self._save_annotation_file(save_as=False)
-            return not self._has_unsaved_changes()
-        return user_choice == QtWidgets.QMessageBox.StandardButton.Discard
+            return None if self._has_unsaved_changes() else _Settled.SAVED
+        if user_choice == QtWidgets.QMessageBox.StandardButton.Discard:
+            return _Settled.DISCARDED
+        return None
 
     def show_error_message(self, *, title: str, message: str) -> int:
         return QtWidgets.QMessageBox.critical(
@@ -4738,33 +4760,34 @@ class MainWindow(QtWidgets.QMainWindow):
             return
 
         if Path(file_or_dir).is_dir():
-            # Settle unsaved changes before the Annotation Folder switches, so
-            # a Save still goes where the open image saves. A Discard is final:
-            # loading the folder's first image must not ask again after the
-            # switch.
-            if not self._can_continue():
-                return
-            self.mark_clean()
             opened_dir = file_or_dir
-            # A failed load keeps the previous image open beside the new
-            # folder's Images: the new Annotation Folder serves those Images,
-            # and the open image keeps saving where it did.
-            if self._document is not None:
-                self._save_destination()
             output_dir, missing_output_dir = self._remembered_output_dir(
                 opened_dir=opened_dir
             )
-            self._import_images_from_dir(root_dir=opened_dir, output_dir=output_dir)
-            if self.image_list:
-                # Selecting the first row emits no change signal when it is
-                # already current (reopening the same directory), so drive the
-                # reload directly while retaining the prior item for rollback.
-                file_list = self._docks.file_list
-                previous_item = file_list.currentItem()
-                with QtCore.QSignalBlocker(file_list):
-                    file_list.setCurrentRow(0)
-                self._load_selected_image(file_list.currentItem(), previous_item)
-                file_list.repaint()
+            folder = _scan_folder(root_dir=opened_dir, output_dir=output_dir)
+            first_image = next(
+                (
+                    path
+                    for path in folder.image_paths
+                    if self._matches_file_search(image_path=path, root=folder.root)
+                ),
+                None,
+            )
+            if first_image is None:
+                if not self._can_continue():
+                    return
+                self._close_open_image()
+            elif (
+                next_image := self._prepare_next_image(path=first_image, folder=folder)
+            ) is not None:
+                next_image = self._ask_before_replacing(next_image=next_image)
+                if next_image is None:
+                    return
+                self._replace_open_image(next_image=next_image)
+            elif self._document is not None:
+                self._save_destination()
+            self._show_folder(folder=folder)
+            self._docks.file_list.repaint()
         else:
             opened_dir = str(Path(file_or_dir).parent)
             output_dir, missing_output_dir = self._remembered_output_dir(
@@ -4779,7 +4802,9 @@ class MainWindow(QtWidgets.QMainWindow):
             # previous session and Image List untouched.
             if not self._load_file(image_or_label_path=file_or_dir, folder=folder):
                 return
-            self._import_images_from_dir(root_dir=opened_dir, output_dir=output_dir)
+            self._show_folder(
+                folder=_scan_folder(root_dir=opened_dir, output_dir=output_dir)
+            )
             # The load ran before the Image List knew the neighbors.
             self._prefetch_neighbors()
 
@@ -4819,7 +4844,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self._window_state.setValue(ANNOTATION_FOLDERS_KEY, folders)
 
     def _open_dir_with_dialog(self) -> None:
-        # Unsaved changes are settled once a folder is chosen.
         default_open_dir_path: str
         if self._prev_opened_dir and Path(self._prev_opened_dir).exists():
             default_open_dir_path = self._prev_opened_dir
@@ -4851,42 +4875,44 @@ class MainWindow(QtWidgets.QMainWindow):
             if path not in already_loaded and path.lower().endswith(extensions)
         ]
 
-    def import_dropped_image_files(self, *, image_files: list[str]) -> None:
-        self._add_image_files(
-            image_files=self._new_image_files(image_files=image_files)
-        )
-
-    def _add_image_files(self, *, image_files: list[str]) -> None:
+    def import_dropped_image_files(self, *, image_files: list[str]) -> bool:
+        image_files = self._new_image_files(image_files=image_files)
         if not image_files:
-            return
-
-        self._opened_folder = dataclasses.replace(
+            return True
+        folder = dataclasses.replace(
             self._opened_folder,
             image_paths=(*self._opened_folder.image_paths, *image_files),
         )
+        shown_image = next(
+            (
+                path
+                for path in image_files
+                if self._matches_file_search(image_path=path, root=folder.root)
+            ),
+            None,
+        )
+        next_image = (
+            None
+            if shown_image is None
+            else self._prepare_next_image(path=shown_image, folder=folder)
+        )
+        if next_image is None:
+            self._opened_folder = folder
+        else:
+            next_image = self._ask_before_replacing(next_image=next_image)
+            if next_image is None:
+                return False
+            self._replace_open_image(next_image=next_image)
         self._refresh_file_list()
+        self._docks.file_list.repaint()
+        return True
 
-        visible_image_paths = self.image_list
-        for image_path in image_files:
-            if image_path in visible_image_paths:
-                self._docks.file_list.setCurrentRow(
-                    visible_image_paths.index(image_path)
-                )
-                self._docks.file_list.repaint()
-                return
-
-    def _import_images_from_dir(
-        self, *, root_dir: str, output_dir: Path | None
-    ) -> None:
+    def _show_folder(self, *, folder: _OpenedFolder) -> None:
         self._docks.file_dock.setEnabled(True)
         self._docks.file_dock.setToolTip("")
 
-        self._prev_opened_dir = root_dir
-        self._opened_folder = _OpenedFolder(
-            root=root_dir,
-            output_dir=output_dir,
-            image_paths=tuple(_scan_image_files(root_dir=root_dir)),
-        )
+        self._prev_opened_dir = folder.root
+        self._opened_folder = folder
         self._refresh_file_list()
 
     def _refresh_file_list(self) -> None:
@@ -4900,7 +4926,7 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         # Once per path: the search, the headings and the rows all show it.
         labels = [
-            self._file_list_label(image_path=path)
+            self._file_list_label(image_path=path, root=self._opened_folder.root)
             for path in self._opened_folder.image_paths
         ]
         image_paths = []
@@ -4973,19 +4999,17 @@ class MainWindow(QtWidgets.QMainWindow):
             total=len(self._opened_folder.image_paths),
         )
 
-    def _file_list_label(self, *, image_path: str) -> str:
+    def _file_list_label(self, *, image_path: str, root: str | None) -> str:
         # Paths under the opened folder are shown relative to it so the
         # Image List stays readable; the full path stays in the tooltip.
         # ImageListDelegate groups rows by this path's folder.
-        relative = _label_path.relative_to_root(
-            path=image_path, root_prefix=self._opened_folder.root
-        )
+        relative = _label_path.relative_to_root(path=image_path, root_prefix=root)
         return image_path if relative is None else relative
 
-    def _matches_file_search(self, *, image_path: str) -> bool:
+    def _matches_file_search(self, *, image_path: str, root: str | None) -> bool:
         return bool(
             self._file_search_pattern.search(
-                self._file_list_label(image_path=image_path)
+                self._file_list_label(image_path=image_path, root=root)
             )
         )
 
@@ -5041,6 +5065,14 @@ def _make_image_list_item(
 
 def _annotated_check_state(*, annotated: bool) -> Qt.CheckState:
     return Qt.CheckState.Checked if annotated else Qt.CheckState.Unchecked
+
+
+def _scan_folder(*, root_dir: str, output_dir: Path | None) -> _OpenedFolder:
+    return _OpenedFolder(
+        root=root_dir,
+        output_dir=output_dir,
+        image_paths=tuple(_scan_image_files(root_dir=root_dir)),
+    )
 
 
 def _file_list_item_path(*, item: QtWidgets.QListWidgetItem) -> str:

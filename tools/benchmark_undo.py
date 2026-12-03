@@ -115,7 +115,7 @@ def main() -> None:
             )
         )
         canvas.close()
-        win.mark_clean()
+        win.reset_state()
         win.close()
 
 

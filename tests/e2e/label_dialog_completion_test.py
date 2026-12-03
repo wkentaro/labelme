@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from .conftest import MainWinFactory
+from .conftest import mark_saved
 from .conftest import schedule_on_dialog
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -51,7 +52,7 @@ def test_accepting_another_shapes_label_preserves_it_in_the_saved_file(
     if not auto_save:
         win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
-    win.mark_clean()
+    mark_saved(win)
 
     assert accepted == [True]
     assert json.loads(saved.read_text())["shapes"][1] == expected

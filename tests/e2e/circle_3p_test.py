@@ -8,6 +8,7 @@ from labelme._widgets._canvas import Canvas
 
 from ..conftest import close_or_pause
 from .conftest import click_canvas_fraction
+from .conftest import mark_saved
 from .conftest import schedule_on_dialog
 from .conftest import submit_label_dialog
 
@@ -77,5 +78,5 @@ def test_cancel_then_redraw_three_point_circle_keeps_geometry(
 
     assert len(canvas.shapes) == 1
     assert canvas.shapes[0].shape_type == "circle"
-    raw_win.mark_clean()
+    mark_saved(raw_win)
     np.testing.assert_array_equal(canvas.shapes[0].points, cancelled_points[0])

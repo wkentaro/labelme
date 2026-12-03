@@ -31,6 +31,7 @@ from labelme.__main__ import main
 from labelme._ai_models import AI_ASSIST_MODEL_OPTIONS
 from labelme._ai_models import AI_TEXT_MODEL_OPTIONS
 from labelme._app import MainWindow
+from labelme._core import _document
 from labelme._core._document import Document
 from labelme._core._shape import Shape
 from labelme._utils._image import img_qt_to_arr
@@ -216,7 +217,7 @@ def main_win(
 
     for win in created:
         try:
-            win.mark_clean()
+            mark_saved(win)
             assert win.close(), "a vetoed close leaves the window's workers running"
         except RuntimeError:
             pass
@@ -360,6 +361,14 @@ def select_shape(*, qtbot: QtBot, canvas: Canvas, shape_index: int = 0) -> None:
 def open_document(win: MainWindow, /) -> Document:
     assert win._document is not None
     return win._document
+
+
+def mark_saved(win: MainWindow, /) -> None:
+    if win._document is not None:
+        win._document = dataclasses.replace(
+            win._document, saved=_document.revision(document=win._document)
+        )
+    win._sync_unsaved_changes()
 
 
 def has_unsaved_changes(win: MainWindow, /) -> bool:
