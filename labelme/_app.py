@@ -142,6 +142,20 @@ class _OpenedFolder:
         return paths_by_stem
 
 
+@dataclasses.dataclass(frozen=True)
+class _NextImage:
+    path: str
+    folder: _OpenedFolder
+    file_list_image_path: str | None
+    image_path: str
+    annotation_file_path: str | None
+    located_image_path: str | None
+    annotation: Annotation
+    shapes: tuple[Shape, ...]
+    carries_shapes: bool
+    image: QtGui.QImage
+
+
 class _ZoomMode(enum.Enum):
     FIT_WINDOW = enum.auto()
     FIT_SELECTION = enum.auto()
@@ -3527,12 +3541,49 @@ class MainWindow(QtWidgets.QMainWindow):
         self._docks.file_list.repaint()
         self.setWindowTitle(self._get_window_title())
 
-    def _load_file(self, *, image_or_label_path: str) -> bool:
+    def _load_file(
+        self, *, image_or_label_path: str, folder: _OpenedFolder | None = None
+    ) -> bool:
+        t0_load_file = time.time()
+        next_image = self._read_next_image(
+            path=image_or_label_path,
+            folder=self._opened_folder if folder is None else folder,
+        )
+        if next_image is None:
+            return False
+        if next_image.located_image_path is not None:
+            assert next_image.annotation_file_path is not None
+            try:
+                # Choosing the Image was the confirmation, and nothing can
+                # cancel this load any more, so the repair is written now.
+                _annotation_file.relink_annotation_file(
+                    filename=next_image.annotation_file_path,
+                    image_path=next_image.located_image_path,
+                )
+            except AnnotationFileError as e:
+                self._show_file_open_error(
+                    path=next_image.annotation_file_path,
+                    file_kind="label",
+                    exc=e,
+                    extra=None,
+                )
+                return False
+        self._install_next_image(next_image=next_image)
+        logger.info(
+            "Loaded file: {!r} in {:.0f}ms",
+            next_image.path,
+            (time.time() - t0_load_file) * 1000,
+        )
+        return True
+
+    def _read_next_image(
+        self, *, path: str, folder: _OpenedFolder
+    ) -> _NextImage | None:
         # Qt file dialogs separate with forward slashes even on Windows, while
         # the Image List holds the separator of the platform, so an unnormalized
         # path would neither select its Image List row nor receive the saved
         # checkmark, which both compare exact strings.
-        image_or_label_path = os.path.normpath(image_or_label_path)
+        image_or_label_path = os.path.normpath(path)
         self._large_image_confirmed = False
         file_list_image_path = (
             None
@@ -3566,26 +3617,25 @@ class MainWindow(QtWidgets.QMainWindow):
                 title=self.tr("Error Opening File"),
                 message=self.tr("No such file: <b>%s</b>") % image_or_label_path,
             )
-            return False
+            return None
         self.show_status_message(
             message=self.tr("Loading %s...") % Path(image_or_label_path).name
         )
 
-        t0_load_file = time.time()
         label_path = (
             image_or_label_path
             if file_list_image_path is None
             else _label_path.find_label_path(
                 image_path=image_or_label_path,
-                output_dir=self._opened_folder.output_dir,
-                root_prefix=self._opened_folder.root,
+                output_dir=folder.output_dir,
+                root_prefix=folder.root,
                 cached=False,
             )
         )
         if label_path is None:
             annotation = self._read_image_as_annotation(image_path=image_or_label_path)
             if annotation is None:
-                return False
+                return None
             located_image_path = None
             image_path = image_or_label_path
             annotation_file_path = None
@@ -3595,7 +3645,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 label_path=label_path, image_path=file_list_image_path
             )
             if read_result is None:
-                return False
+                return None
             annotation, located_image_path = read_result
             # The relative path stored in the Annotation File may carry "." or ".."
             # components, which would survive the join and break the
@@ -3641,7 +3691,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         requirement=requirement, limit_mb=original_limit
                     )
                 ):
-                    return False
+                    return None
                 try:
                     QtGui.QImageReader.setAllocationLimit(requirement.required_mb)
                     image = QtGui.QImage.fromData(annotation.image_data)
@@ -3661,63 +3711,66 @@ class MainWindow(QtWidgets.QMainWindow):
                 exc=None,
                 extra=extra,
             )
-            return False
+            return None
 
-        if located_image_path is not None:
-            assert label_path is not None
-            try:
-                # Choosing the Image was the confirmation, and nothing can
-                # cancel this load any more, so the repair is written now.
-                _annotation_file.relink_annotation_file(
-                    filename=label_path, image_path=located_image_path
-                )
-            except AnnotationFileError as e:
-                self._show_file_open_error(
-                    path=label_path, file_kind="label", exc=e, extra=None
-                )
-                return False
+        # An Annotation File with no Shapes is a deliberate empty annotation.
+        carries_shapes = (
+            bool(prev_shapes) and not shapes and annotation_file_path is None
+        )
+        if carries_shapes:
+            # A lock approves a shape on its own image, not on the next one.
+            shapes = [dataclasses.replace(shape, locked=False) for shape in prev_shapes]
+        return _NextImage(
+            path=image_or_label_path,
+            folder=folder,
+            file_list_image_path=file_list_image_path,
+            image_path=image_path,
+            annotation_file_path=annotation_file_path,
+            located_image_path=located_image_path,
+            annotation=annotation,
+            shapes=tuple(shapes),
+            carries_shapes=carries_shapes,
+            image=image,
+        )
 
-        # The replacement session is fully staged; only now replace the
-        # current one.
+    def _install_next_image(self, *, next_image: _NextImage) -> None:
+        self._opened_folder = next_image.folder
         self._remember_current_viewport()
         self.reset_state()
         self._canvas_widgets.canvas.setEnabled(False)
-        self._file_list_image_path = file_list_image_path
-        self._image = image
+        self._file_list_image_path = next_image.file_list_image_path
+        self._image = next_image.image
         t0 = time.time()
         self._canvas_widgets.canvas.load_pixmap(
-            pixmap=QtGui.QPixmap.fromImage(_utils.display_image(image=image))
+            pixmap=QtGui.QPixmap.fromImage(_utils.display_image(image=self._image))
         )
         self._canvas_widgets.surface.setCurrentWidget(self._canvas_widgets.scroll_area)
         logger.debug("Loaded pixmap in {:.0f}ms", (time.time() - t0) * 1000)
         # Record one baseline state. Loading carried-forward shapes separately
         # would create a false Undo step that discards them before any edit.
-        # An Annotation File with no Shapes is a deliberate empty annotation.
-        carry_prev_shapes = (
-            bool(prev_shapes) and not shapes and annotation_file_path is None
-        )
-        if carry_prev_shapes:
-            # A lock approves a shape on its own image, not on the next one.
-            shapes = [dataclasses.replace(shape, locked=False) for shape in prev_shapes]
-        self._load_shapes(shapes=shapes, replace=True)
-        flags = self._image_flags(flags=annotation.flags)
+        self._load_shapes(shapes=list(next_image.shapes), replace=True)
+        flags = self._image_flags(flags=next_image.annotation.flags)
         self._load_flags(flags=flags, widget=self._docks.flag_list)
         history = _history.start(
-            value=dataclasses.replace(annotation, flags=flags, shapes=tuple(shapes)),
+            value=dataclasses.replace(
+                next_image.annotation, flags=flags, shapes=next_image.shapes
+            ),
             depth=self._config["canvas"]["num_backups"],
         )
         self._document = Document(
-            image_path=image_path,
-            annotation_file_path=annotation_file_path,
+            image_path=next_image.image_path,
+            annotation_file_path=next_image.annotation_file_path,
             history=history,
-            saved=None if carry_prev_shapes else _history.revision(history=history),
+            saved=None
+            if next_image.carries_shapes
+            else _history.revision(history=history),
         )
         self._on_revision_changed()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
         self._canvas_widgets.canvas.setEnabled(True)
         # Zoom changes the live scroll positions, so resolve the intended
         # viewport first.
-        target_viewport = self._viewport_states.get(image_path)
+        target_viewport = self._viewport_states.get(next_image.image_path)
         if self._config["keep_prev_scale"] and self._prev_image_path is not None:
             target_viewport = self._viewport_states.get(self._prev_image_path)
         self._update_zoom_floor()
@@ -3756,14 +3809,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self._docks.file_list.hasFocus():
             self._canvas_widgets.canvas.setFocus()
         self.show_status_message(
-            message=self.tr("Loaded %s") % Path(image_or_label_path).name
+            message=self.tr("Loaded %s") % Path(next_image.path).name
         )
-        logger.info(
-            "Loaded file: {!r} in {:.0f}ms",
-            image_or_label_path,
-            (time.time() - t0_load_file) * 1000,
-        )
-        return True
 
     @override
     def eventFilter(self, watched: QtCore.QObject, event: QtCore.QEvent, /) -> bool:
@@ -4026,17 +4073,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._remember_output_dir(opened_dir=self._opened_folder.root)
 
     def _switch_output_dir(self, *, output_dir: Path | None) -> bool:
-        # Reload the current image against the candidate directory and keep
-        # the previous directory when that reload fails, so a bad candidate
-        # never becomes the autosave target.
-        previous_folder = self._opened_folder
-        self._opened_folder = dataclasses.replace(
-            previous_folder, output_dir=output_dir
-        )
-        if self._file_list_image_path is not None and not self._load_file(
-            image_or_label_path=self._file_list_image_path
+        folder = dataclasses.replace(self._opened_folder, output_dir=output_dir)
+        if self._file_list_image_path is None:
+            self._opened_folder = folder
+        elif not self._load_file(
+            image_or_label_path=self._file_list_image_path, folder=folder
         ):
-            self._opened_folder = previous_folder
             return False
         self._save_state = dataclasses.replace(self._save_state, target=None)
         self._refresh_file_list()
@@ -4676,17 +4718,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if _annotation_file.is_annotation_file_path(filename=file_or_dir):
             # Load before dropping the Image List, so a failed load leaves the
             # previous session and Image List untouched.
-            if not self._load_file(image_or_label_path=file_or_dir):
-                return
             # The Annotation Folder stays with the folder being closed; one
             # given with --output and no folder still applies.
-            self._opened_folder = _OpenedFolder(
+            folder = _OpenedFolder(
                 root=None,
                 output_dir=self._opened_folder.output_dir
                 if self._opened_folder.root is None
                 else None,
                 image_paths=(),
             )
+            if not self._load_file(image_or_label_path=file_or_dir, folder=folder):
+                return
             self._refresh_file_list()
             self._docks.annotation_folder_footer.set_missing(missing=None)
             self._docks.file_dock.setEnabled(False)
@@ -4725,19 +4767,17 @@ class MainWindow(QtWidgets.QMainWindow):
                 file_list.repaint()
         else:
             opened_dir = str(Path(file_or_dir).parent)
-            previous_folder = self._opened_folder
             output_dir, missing_output_dir = self._remembered_output_dir(
                 opened_dir=opened_dir
             )
             # The Annotation File mirrors the image's place under the folder
             # being opened, not the one being replaced.
-            self._opened_folder = dataclasses.replace(
-                previous_folder, root=opened_dir, output_dir=output_dir
+            folder = dataclasses.replace(
+                self._opened_folder, root=opened_dir, output_dir=output_dir
             )
             # Load before swapping the Image List, so a failed load leaves the
             # previous session and Image List untouched.
-            if not self._load_file(image_or_label_path=file_or_dir):
-                self._opened_folder = previous_folder
+            if not self._load_file(image_or_label_path=file_or_dir, folder=folder):
                 return
             self._import_images_from_dir(root_dir=opened_dir, output_dir=output_dir)
             # The load ran before the Image List knew the neighbors.
