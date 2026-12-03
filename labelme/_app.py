@@ -3717,6 +3717,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     )
                 ):
                     return None
+                self._large_image_confirmed = True
                 try:
                     QtGui.QImageReader.setAllocationLimit(requirement.required_mb)
                     image = QtGui.QImage.fromData(annotation.image_data)
