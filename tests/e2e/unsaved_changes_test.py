@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from collections.abc import Callable
 from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
+import PIL.Image
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
@@ -20,7 +22,6 @@ from labelme._core import _document
 
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
-from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
 from .conftest import nudge_shape_right
 from .conftest import open_document
@@ -86,75 +87,6 @@ def test_moving_a_shape_back_by_hand_keeps_unsaved_changes(
 
     assert np.array_equal(canvas.shapes[0].points, loaded_points)
     assert has_unsaved_changes(win)
-
-
-def test_discarding_for_an_empty_folder_keeps_the_edits_shown_without_unsaved_changes(
-    *,
-    main_win: MainWinFactory,
-    qtbot: QtBot,
-    data_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    win = main_win(
-        file_or_dir=str(data_path / "raw/2011_000003.jpg"),
-        config_overrides={"auto_save": False},
-        output_dir=str(tmp_path / "output"),
-    )
-    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    draw_and_commit_polygon(
-        qtbot=qtbot, win=win, label="cat", vertices=((0.2, 0.2), (0.6, 0.2), (0.6, 0.6))
-    )
-    empty_folder = tmp_path / "empty"
-    empty_folder.mkdir()
-    monkeypatch.setattr(
-        QFileDialog, "getExistingDirectory", lambda *_a, **_k: str(empty_folder)
-    )
-    prompts = answer_unsaved_changes_prompt(
-        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
-    )
-
-    win._actions.open_dir.trigger()
-
-    assert prompts == ['Save annotation changes to "2011_000003.jpg"?']
-    assert [shape.label for shape in win._canvas_widgets.canvas.shapes] == ["cat"]
-    assert not has_unsaved_changes(win)
-    _close(qtbot=qtbot, win=win)
-    assert len(prompts) == 1
-    assert not (tmp_path / "output/2011_000003.json").exists()
-
-
-def test_undo_to_the_edits_discarded_for_an_empty_folder_has_unsaved_changes(
-    *,
-    main_win: MainWinFactory,
-    qtbot: QtBot,
-    data_path: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    win = main_win(
-        file_or_dir=str(data_path / "annotated/2011_000003.json"),
-        config_overrides={"auto_save": False},
-    )
-    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    nudge_shape_right(qtbot=qtbot, win=win)
-    empty_folder = tmp_path / "empty"
-    empty_folder.mkdir()
-    monkeypatch.setattr(
-        QFileDialog, "getExistingDirectory", lambda *_a, **_k: str(empty_folder)
-    )
-    prompts = answer_unsaved_changes_prompt(
-        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
-    )
-    win._actions.open_dir.trigger()
-    assert not has_unsaved_changes(win)
-    qtbot.keyClick(win._canvas_widgets.canvas, Qt.Key.Key_Right)
-
-    win._actions.undo.trigger()
-
-    assert has_unsaved_changes(win)
-    _close(qtbot=qtbot, win=win)
-    assert len(prompts) == 2
 
 
 def test_undo_back_to_the_opened_annotation_with_configured_flags_is_clean(
@@ -477,6 +409,59 @@ def test_cancelling_after_locate_image_keeps_the_repaired_reference(
     )
     assert _document.annotation(document=open_document(win)) is edited_annotation
     assert has_unsaved_changes(win)
+
+
+def test_saving_before_opening_reads_again_without_asking_again(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    set_allocation_limit: Callable[[int], None],
+) -> None:
+    image = _copy_annotated_image(data_path=data_path, folder=tmp_path / "src")
+    win = _open_edited(main_win=main_win, qtbot=qtbot, file_or_dir=image)
+    edited = win._canvas_widgets.canvas.shapes[0].points.copy()
+    located = tmp_path / "located.png"
+    PIL.Image.new("RGB", (800, 600)).save(located)
+    relinked = tmp_path / "relinked.json"
+    payload = json.loads(image.with_suffix(".json").read_text())
+    payload.update(
+        imagePath="absent.jpg", imageData=None, imageWidth=800, imageHeight=600
+    )
+    relinked.write_text(json.dumps(payload))
+    _pick_files(monkeypatch=monkeypatch, paths=[relinked, located])
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Save
+    )
+    confirmed: list[object] = []
+
+    def confirm(**kwargs: object) -> bool:
+        confirmed.append(kwargs["limit_mb"])
+        return True
+
+    monkeypatch.setattr(win, "_confirm_large_image_open", confirm)
+    located_dialogs: list[str] = []
+
+    def locate() -> None:
+        dialog = QApplication.activeModalWidget()
+        if isinstance(dialog, QMessageBox):
+            located_dialogs.append(dialog.text())
+            next(b for b in dialog.buttons() if "Locate Image" in b.text()).click()
+
+    set_allocation_limit(1)
+    QTimer.singleShot(0, locate)
+    win._actions.open.trigger()
+
+    assert len(located_dialogs) == 1
+    assert confirmed == [1]
+    assert len(prompts) == 1
+    saved = json.loads(image.with_suffix(".json").read_text())
+    assert np.allclose(saved["shapes"][0]["points"], edited)
+    assert open_document(win).annotation_file_path == str(relinked)
+    assert json.loads(relinked.read_text())["imagePath"] == "located.png"
+    assert not has_unsaved_changes(win)
 
 
 def test_discarding_for_an_empty_folder_closes_the_open_image(

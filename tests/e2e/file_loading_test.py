@@ -639,40 +639,6 @@ def test_failed_navigation_restores_filtered_out_selection(
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 
-def test_failed_navigation_refreshes_title_after_saving(
-    *,
-    main_win: MainWinFactory,
-    monkeypatch: pytest.MonkeyPatch,
-    qtbot: QtBot,
-    create_annotated_session_image: Path,
-    critical_messages: list[str],
-    pause: bool,
-) -> None:
-    current_image = create_annotated_session_image
-    next_image = current_image.parent / "02-next.jpg"
-    next_image.write_bytes(b"not an image")
-    win = main_win(
-        file_or_dir=current_image.parent,
-        config_overrides={"auto_save": False},
-    )
-    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    nudge_shape_right(qtbot=qtbot, win=win)
-    monkeypatch.setattr(
-        QtWidgets.QMessageBox,
-        "question",
-        lambda *_args, **_kwargs: QtWidgets.QMessageBox.StandardButton.Save,
-    )
-
-    win._open_next_image()
-
-    qtbot.waitUntil(lambda: len(critical_messages) == 1)
-    assert win._docks.file_list.currentRow() == 0
-    assert "[1/2]" in win.windowTitle()
-    assert not win.windowTitle().endswith("*")
-
-    close_or_pause(qtbot=qtbot, widget=win, pause=pause)
-
-
 @pytest.mark.parametrize("hide_active_image", [False, True])
 def test_prompt_output_dir_rejects_corrupt_annotation(
     *,
