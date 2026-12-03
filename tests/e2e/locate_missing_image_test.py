@@ -157,7 +157,7 @@ def test_locating_image_of_another_size_is_refused(
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 
 
-def test_failed_repair_write_reports_the_annotation_file(
+def test_failed_repair_write_opens_the_image_with_unsaved_changes(
     *,
     monkeypatch: pytest.MonkeyPatch,
     qtbot: QtBot,
@@ -171,7 +171,8 @@ def test_failed_repair_write_reports_the_annotation_file(
     shutil.copy(data_path / "raw" / "2011_000003.jpg", located_image)
     annotation = tmp_path / "annotation.json"
     original_bytes = _write_annotation_with_missing_image(path=annotation)
-    session_before = _document.annotation(document=open_document(raw_win))
+
+    replace = os.replace
 
     def fail_replace(*_args: object, **_kwargs: object) -> None:
         raise PermissionError("read-only folder")
@@ -180,12 +181,25 @@ def test_failed_repair_write_reports_the_annotation_file(
     _answer_dialog_and_file_chooser(
         monkeypatch=monkeypatch, locate=True, chosen_path=str(located_image)
     )
-    assert not raw_win._load_file(image_or_label_path=str(annotation))
+    assert raw_win._load_file(image_or_label_path=str(annotation))
 
-    assert _document.annotation(document=open_document(raw_win)) is session_before
+    assert open_document(raw_win).annotation_file_path == str(annotation)
+    assert Path(open_document(raw_win).image_path).samefile(located_image)
+    assert [s.label for s in raw_win._canvas_widgets.canvas.shapes] == ["box"]
+    assert has_unsaved_changes(raw_win)
+    assert raw_win._status_bar.retry.isVisibleTo(raw_win)
     assert annotation.read_bytes() == original_bytes
     assert str(annotation) in critical_messages[0]
     assert "read-only folder" in critical_messages[0]
+
+    monkeypatch.setattr(os, "replace", replace)
+    raw_win._status_bar.retry.click()
+    qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
+
+    assert not has_unsaved_changes(raw_win)
+    saved = json.loads(annotation.read_text(encoding="utf-8"))
+    assert saved["imagePath"] == "located.jpg"
+    assert [s["label"] for s in saved["shapes"]] == ["box"]
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
 
