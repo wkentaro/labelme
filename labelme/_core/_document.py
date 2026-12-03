@@ -19,52 +19,57 @@ class History[T]:
     depth: int
     next_revision: Revision
 
-    @classmethod
-    def start(cls, *, value: T, depth: int) -> History[T]:
-        return cls(
-            entries=((Revision(0), value),),
-            depth=max(depth, 1),
-            next_revision=Revision(1),
-        )
 
-    @property
-    def current(self) -> T:
-        return self.entries[-1][1]
+def start_history[T](*, value: T, depth: int) -> History[T]:
+    return History(
+        entries=((Revision(0), value),),
+        depth=max(depth, 1),
+        next_revision=Revision(1),
+    )
 
-    @property
-    def revision(self) -> Revision:
-        return self.entries[-1][0]
 
-    def can_undo(self) -> bool:
-        return len(self.entries) > 1
+def history_value[T](*, history: History[T]) -> T:
+    return history.entries[-1][1]
 
-    def push(self, *, value: T) -> History[T]:
-        entries = (*self.entries, (self.next_revision, value))
-        return dataclasses.replace(
-            self,
-            entries=entries[-self.depth :],
-            next_revision=Revision(self.next_revision + 1),
-        )
 
-    def undo(self) -> History[T]:
-        if not self.can_undo():
-            raise ValueError("nothing to undo")
-        return dataclasses.replace(self, entries=self.entries[:-1])
+def history_revision[T](*, history: History[T]) -> Revision:
+    return history.entries[-1][0]
 
-    def map(self, *, transform: Callable[[T], T]) -> History[T]:
-        return dataclasses.replace(
-            self,
-            entries=tuple(
-                (revision, transform(value)) for revision, value in self.entries
-            ),
-        )
 
-    def restart(self, *, value: T) -> History[T]:
-        return dataclasses.replace(
-            self,
-            entries=((self.next_revision, value),),
-            next_revision=Revision(self.next_revision + 1),
-        )
+def can_undo_history[T](*, history: History[T]) -> bool:
+    return len(history.entries) > 1
+
+
+def push_history[T](*, history: History[T], value: T) -> History[T]:
+    entries = (*history.entries, (history.next_revision, value))
+    return dataclasses.replace(
+        history,
+        entries=entries[-history.depth :],
+        next_revision=Revision(history.next_revision + 1),
+    )
+
+
+def undo_history[T](*, history: History[T]) -> History[T]:
+    if not can_undo_history(history=history):
+        raise ValueError("nothing to undo")
+    return dataclasses.replace(history, entries=history.entries[:-1])
+
+
+def map_history[T](*, history: History[T], transform: Callable[[T], T]) -> History[T]:
+    return dataclasses.replace(
+        history,
+        entries=tuple(
+            (revision, transform(value)) for revision, value in history.entries
+        ),
+    )
+
+
+def restart_history[T](*, history: History[T], value: T) -> History[T]:
+    return dataclasses.replace(
+        history,
+        entries=((history.next_revision, value),),
+        next_revision=Revision(history.next_revision + 1),
+    )
 
 
 @dataclass(frozen=True)
@@ -76,81 +81,96 @@ class Document:
     writing: bool = False
     discarded: bool = False
 
-    @property
-    def annotation(self) -> Annotation:
-        return self.history.current
 
-    @property
-    def revision(self) -> Revision:
-        return self.history.revision
+def document_annotation(*, document: Document) -> Annotation:
+    return history_value(history=document.history)
 
-    def has_unsaved_changes(self) -> bool:
-        if self.discarded:
-            return False
-        return self.writing or self.history.revision != self.saved
 
-    def can_undo(self) -> bool:
-        return self.history.can_undo()
+def document_revision(*, document: Document) -> Revision:
+    return history_revision(history=document.history)
 
-    def _holds_shapes(self, *, shapes: tuple[Shape, ...]) -> bool:
-        held = self.annotation.shapes
-        return held is shapes or (
-            len(held) == len(shapes)
-            and all(shapes_equal(a=a, b=b) for a, b in zip(held, shapes, strict=True))
-        )
 
-    def apply(self, *, annotation: Annotation) -> Document:
-        current = self.annotation
-        if (
-            annotation.flags == current.flags
-            and annotation.image_path == current.image_path
-            and annotation.image_data == current.image_data
-            and annotation.other_data == current.other_data
-            and self._holds_shapes(shapes=annotation.shapes)
-        ):
-            return self
-        return dataclasses.replace(
-            self, history=self.history.push(value=annotation), discarded=False
-        )
+def has_unsaved_changes(*, document: Document) -> bool:
+    if document.discarded:
+        return False
+    return document.writing or document_revision(document=document) != document.saved
 
-    def undo(self) -> Document:
-        return dataclasses.replace(self, history=self.history.undo(), discarded=False)
 
-    def restart(self, *, annotation: Annotation) -> Document:
-        history = self.history.restart(value=annotation)
-        return dataclasses.replace(
-            self,
-            history=history,
-            saved=history.revision,
-            discarded=False,
-        )
+def can_undo_document(*, document: Document) -> bool:
+    return can_undo_history(history=document.history)
 
-    def add_flags(self, *, keys: Iterable[str]) -> Document:
-        added = dict.fromkeys(keys, False)
-        return dataclasses.replace(
-            self,
-            history=self.history.map(
-                transform=lambda annotation: dataclasses.replace(
-                    annotation, flags=added | annotation.flags
-                )
-            ),
-        )
 
-    def discard(self) -> Document:
-        return dataclasses.replace(self, discarded=True)
+def _holds_shapes(*, document: Document, shapes: tuple[Shape, ...]) -> bool:
+    held = document_annotation(document=document).shapes
+    return held is shapes or (
+        len(held) == len(shapes)
+        and all(shapes_equal(a=a, b=b) for a, b in zip(held, shapes, strict=True))
+    )
 
-    def start_write(self) -> Document:
-        return dataclasses.replace(self, writing=True)
 
-    def write_succeeded(self, *, path: str, revision: Revision) -> Document:
-        return dataclasses.replace(
-            self,
-            annotation_file_path=path,
-            saved=revision,
-        )
+def apply_annotation(*, document: Document, annotation: Annotation) -> Document:
+    current = document_annotation(document=document)
+    if (
+        annotation.flags == current.flags
+        and annotation.image_path == current.image_path
+        and annotation.image_data == current.image_data
+        and annotation.other_data == current.other_data
+        and _holds_shapes(document=document, shapes=annotation.shapes)
+    ):
+        return document
+    return dataclasses.replace(
+        document,
+        history=push_history(history=document.history, value=annotation),
+        discarded=False,
+    )
 
-    def write_failed(self) -> Document:
-        return dataclasses.replace(self, saved=None, discarded=False)
 
-    def writes_settled(self) -> Document:
-        return dataclasses.replace(self, writing=False)
+def undo_document(*, document: Document) -> Document:
+    return dataclasses.replace(
+        document, history=undo_history(history=document.history), discarded=False
+    )
+
+
+def restart_document(*, document: Document, annotation: Annotation) -> Document:
+    history = restart_history(history=document.history, value=annotation)
+    return dataclasses.replace(
+        document,
+        history=history,
+        saved=history_revision(history=history),
+        discarded=False,
+    )
+
+
+def _with_flags_added(*, annotation: Annotation, added: dict[str, bool]) -> Annotation:
+    return dataclasses.replace(annotation, flags=added | annotation.flags)
+
+
+def add_flags(*, document: Document, keys: Iterable[str]) -> Document:
+    added = dict.fromkeys(keys, False)
+    history = map_history(
+        history=document.history,
+        transform=lambda annotation: _with_flags_added(
+            annotation=annotation, added=added
+        ),
+    )
+    return dataclasses.replace(document, history=history)
+
+
+def discard_document(*, document: Document) -> Document:
+    return dataclasses.replace(document, discarded=True)
+
+
+def start_write(*, document: Document) -> Document:
+    return dataclasses.replace(document, writing=True)
+
+
+def write_succeeded(*, document: Document, path: str, revision: Revision) -> Document:
+    return dataclasses.replace(document, annotation_file_path=path, saved=revision)
+
+
+def write_failed(*, document: Document) -> Document:
+    return dataclasses.replace(document, saved=None, discarded=False)
+
+
+def writes_settled(*, document: Document) -> Document:
+    return dataclasses.replace(document, writing=False)

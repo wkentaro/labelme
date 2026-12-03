@@ -14,6 +14,7 @@ from labelme import _utils
 from labelme._app import MainWindow
 from labelme._config import _writer
 from labelme._config import load_config
+from labelme._core._document import document_annotation
 from labelme._core._yaml import safe_load
 from labelme._locale import TRANSLATE_DIR
 from labelme._widgets import SettingsDialog
@@ -489,7 +490,10 @@ def test_a_flag_added_in_settings_joins_the_open_annotation(
     flags_editor.commit()
 
     assert not has_unsaved_changes(win)
-    assert open_document(win).annotation.flags == win._read_flag_dock_states()
+    assert (
+        document_annotation(document=open_document(win)).flags
+        == win._read_flag_dock_states()
+    )
     assert win._read_flag_dock_states() == {"occluded": False, "blurry": False}
 
 

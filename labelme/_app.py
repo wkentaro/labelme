@@ -53,8 +53,22 @@ from ._core._annotation_file import ImageDecodeLimitError
 from ._core._annotation_file import ImageNotFoundError
 from ._core._annotation_file import ImageTooLargeError
 from ._core._document import Document
-from ._core._document import History
 from ._core._document import Revision
+from ._core._document import add_flags
+from ._core._document import apply_annotation
+from ._core._document import can_undo_document
+from ._core._document import discard_document
+from ._core._document import document_annotation
+from ._core._document import document_revision
+from ._core._document import has_unsaved_changes
+from ._core._document import history_revision
+from ._core._document import restart_document
+from ._core._document import start_history
+from ._core._document import start_write
+from ._core._document import undo_document
+from ._core._document import write_failed
+from ._core._document import write_succeeded
+from ._core._document import writes_settled
 from ._core._save_request import SaveRequest
 from ._core._save_state import Failed
 from ._core._save_state import Idle
@@ -1798,7 +1812,9 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _has_unsaved_changes(self) -> bool:
-        return self._document is not None and self._document.has_unsaved_changes()
+        return self._document is not None and has_unsaved_changes(
+            document=self._document
+        )
 
     def _save_destination(self) -> str:
         # Where a save that asks nothing writes the open document. It never
@@ -1832,7 +1848,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _apply_annotation(self, *, annotation: Annotation) -> None:
         assert self._document is not None
-        edited = self._document.apply(annotation=annotation)
+        edited = apply_annotation(document=self._document, annotation=annotation)
         if edited is self._document:
             return
         self._document = edited
@@ -1842,7 +1858,7 @@ class MainWindow(QtWidgets.QMainWindow):
         assert self._document is not None
         self._apply_annotation(
             annotation=dataclasses.replace(
-                self._document.annotation, shapes=tuple(shapes)
+                document_annotation(document=self._document), shapes=tuple(shapes)
             )
         )
 
@@ -1860,14 +1876,14 @@ class MainWindow(QtWidgets.QMainWindow):
         try:
             request = self._capture_save_request(label_path=label_path)
         except (AnnotationFileError, OSError, ValueError) as error:
-            self._document = self._document.write_failed()
+            self._document = write_failed(document=self._document)
             self._show_save_failure(label_path=label_path, error=error)
             return
-        self._document = self._document.start_write()
+        self._document = start_write(document=self._document)
         self._save_state = self._save_state.saving(path=label_path)
         self._save_writer.submit(
             request=request,
-            revision=self._document.revision,
+            revision=document_revision(document=self._document),
             request_number=self._save_state.requests,
         )
 
@@ -1881,16 +1897,16 @@ class MainWindow(QtWidgets.QMainWindow):
     ) -> None:
         assert self._document is not None
         if error is None:
-            self._document = self._document.write_succeeded(
-                path=request.filename, revision=revision
+            self._document = write_succeeded(
+                document=self._document, path=request.filename, revision=revision
             )
             self._save_state = self._save_state.wrote(request_number=request_number)
         else:
-            self._document = self._document.write_failed()
+            self._document = write_failed(document=self._document)
         if self._save_writer.is_busy:
             return
-        self._document = self._document.writes_settled()
-        if revision != self._document.revision:
+        self._document = writes_settled(document=self._document)
+        if revision != document_revision(document=self._document):
             self._sync_unsaved_changes()
             return
         if error is not None:
@@ -1919,7 +1935,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def mark_clean(self) -> None:
         if self._document is not None:
-            self._document = self._document.discard()
+            self._document = discard_document(document=self._document)
         self._sync_unsaved_changes()
 
     def _sync_unsaved_changes(self) -> None:
@@ -2226,12 +2242,12 @@ class MainWindow(QtWidgets.QMainWindow):
     # Callbacks
 
     def undo_shape_edit(self) -> None:
-        if self._document is None or not self._document.can_undo():
+        if self._document is None or not can_undo_document(document=self._document):
             return
         canvas = self._canvas_widgets.canvas
-        before = self._document.annotation
-        self._document = self._document.undo()
-        annotation = self._document.annotation
+        before = document_annotation(document=self._document)
+        self._document = undo_document(document=self._document)
+        annotation = document_annotation(document=self._document)
         if annotation.shapes is not before.shapes:
             canvas.selected_shapes = []
             self._docks.label_list.clear()
@@ -2253,7 +2269,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._actions.edit_mode.setEnabled(not busy)
         self._actions.undo_last_point.setEnabled(canvas.is_drawing)
         self._actions.undo.setEnabled(
-            not busy and self._document is not None and self._document.can_undo()
+            not busy
+            and self._document is not None
+            and can_undo_document(document=self._document)
         )
         # Locked shapes stay selectable, but only unlocked ones can be deleted.
         self._actions.delete.setEnabled(
@@ -2745,7 +2763,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._apply_annotation(
             annotation=dataclasses.replace(
-                self._document.annotation, flags=self._read_flag_dock_states()
+                document_annotation(document=self._document),
+                flags=self._read_flag_dock_states(),
             )
         )
 
@@ -2768,7 +2787,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _capture_save_request(self, *, label_path: str) -> SaveRequest:
         document = self._document
         assert document is not None
-        annotation = document.annotation
+        annotation = document_annotation(document=document)
         image_path = self._file_list_image_path or document.image_path
         # An Annotation File can hold the only copy of its Image; dropping the
         # embedded data then loses the Image and the file no longer opens.
@@ -2835,20 +2854,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_writer.discard_pending()
         self._wait_for_save()
         assert self._document is not None
-        revision = self._document.revision
+        revision = document_revision(document=self._document)
         try:
             request = self._capture_save_request(label_path=label_path)
             _save_request.write_save_request(request=request)
         except (AnnotationFileError, OSError, ValueError) as e:
-            self._document = self._document.write_failed()
+            self._document = write_failed(document=self._document)
             self._show_save_failure(label_path=label_path, error=e)
             self.show_error_message(
                 title=self.tr("Error Saving Annotation File"),
                 message=self.tr("<b>%s</b>") % self._save_error_text(error=e),
             )
             return False
-        self._document = self._document.write_succeeded(
-            path=request.filename, revision=revision
+        self._document = write_succeeded(
+            document=self._document, path=request.filename, revision=revision
         )
         self._record_saved_annotation(label_path=request.filename)
         return True
@@ -3038,10 +3057,11 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_canvas_edited(self, shapes: list[Shape], /) -> None:
         assert self._document is not None
-        edited = self._document.apply(
+        edited = apply_annotation(
+            document=self._document,
             annotation=dataclasses.replace(
-                self._document.annotation, shapes=tuple(shapes)
-            )
+                document_annotation(document=self._document), shapes=tuple(shapes)
+            ),
         )
         if edited is self._document:
             return
@@ -3686,7 +3706,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._load_shapes(shapes=shapes, replace=True)
         flags = self._image_flags(flags=annotation.flags)
         self._load_flags(flags=flags, widget=self._docks.flag_list)
-        history = History.start(
+        history = start_history(
             value=dataclasses.replace(annotation, flags=flags, shapes=tuple(shapes)),
             depth=self._config["canvas"]["num_backups"],
         )
@@ -3694,7 +3714,7 @@ class MainWindow(QtWidgets.QMainWindow):
             image_path=image_path,
             annotation_file_path=annotation_file_path,
             history=history,
-            saved=None if carry_prev_shapes else history.revision,
+            saved=None if carry_prev_shapes else history_revision(history=history),
         )
         self._on_revision_changed()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
@@ -3928,7 +3948,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if self._file_list_image_path is None or self._document is None
             else (
                 self._file_list_image_path,
-                self._document.annotation.image_data,
+                document_annotation(document=self._document).image_data,
                 self._image,
             ),
             neighbors=[
@@ -4186,17 +4206,19 @@ class MainWindow(QtWidgets.QMainWindow):
         # Only the label file was deleted, not the image: clear the annotations
         # but keep the image on the canvas.
         assert self._document is not None
-        self._document = self._document.restart(
+        self._document = restart_document(
+            document=self._document,
             annotation=dataclasses.replace(
-                self._document.annotation,
+                document_annotation(document=self._document),
                 flags=self._image_flags(flags={}),
                 other_data={},
                 shapes=(),
-            )
+            ),
         )
         self._docks.label_list.clear()
         self._load_flags(
-            flags=self._document.annotation.flags, widget=self._docks.flag_list
+            flags=document_annotation(document=self._document).flags,
+            widget=self._docks.flag_list,
         )
         self._load_shapes(shapes=[], replace=True)
         self._sync_unsaved_changes()
@@ -4339,10 +4361,10 @@ class MainWindow(QtWidgets.QMainWindow):
             # image load, so the edit never drops a flag the current image carries.
             flags = self._read_flag_dock_states()
             if self._document is not None:
-                self._document = self._document.add_flags(
-                    keys=self._config["flags"] or []
+                self._document = add_flags(
+                    document=self._document, keys=self._config["flags"] or []
                 )
-                flags = self._document.annotation.flags
+                flags = document_annotation(document=self._document).flags
             self._load_flags(flags=flags, widget=self._docks.flag_list)
         elif key_path in (
             ("sort_labels",),

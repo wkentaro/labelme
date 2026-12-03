@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
+from labelme._core._document import document_revision
 from labelme._core._shape import Shape
 from labelme._core._shape import ShapeId
 from labelme._widgets._canvas import Canvas
@@ -412,7 +413,7 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     label_list = win._docks.label_list
     label_dialog = win._label_dialog
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
-    revision = open_document(win).revision
+    revision = document_revision(document=open_document(win))
 
     schedule_on_dialog(
         label_dialog=label_dialog,
@@ -421,7 +422,7 @@ def test_edit_label_accepted_unchanged_changes_nothing(
     label_list.item_double_clicked.emit(label_list[0])
     qtbot.waitUntil(lambda: not label_dialog.isVisible(), timeout=3000)
 
-    assert open_document(win).revision == revision
+    assert document_revision(document=open_document(win)) == revision
     assert not win._actions.undo.isEnabled()
 
 

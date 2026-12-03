@@ -9,6 +9,8 @@ from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from pytestqt.qtbot import QtBot
 
+from labelme._core._document import document_revision
+
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
@@ -133,7 +135,7 @@ def test_undo_to_what_a_late_save_wrote_is_clean(
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
     qtbot.keyClick(canvas, Qt.Key.Key_Right)
     request = win._capture_save_request(label_path=win._save_destination())
-    written_revision = open_document(win).revision
+    written_revision = document_revision(document=open_document(win))
     qtbot.keyClick(canvas, Qt.Key.Key_Right)
 
     # The write of the first nudge lands after the second one.
