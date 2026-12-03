@@ -7,7 +7,7 @@ The domain language of labelme, a desktop image-annotation tool. This glossary c
 ### Data model
 
 **Annotation**:
-The complete bundle of labelme data attached to one Image — its image-level Flags, its Shapes, and the per-Shape Flags carried by each Shape. Persisted as one JSON file on disk.
+The complete bundle of labelme data attached to one Image — its image-level Flags, its Shapes, and the per-Shape Flags carried by each Shape. Persisted as one JSON file on disk. While its Image is open, the Document holds it.
 _Avoid_: using "annotation" for a single Shape.
 
 **Shape**:
@@ -31,8 +31,12 @@ The on-disk persisted form of one Annotation, stored as JSON. There is one Annot
 _Avoid_: label file, JSON file (when more precision is helpful), annotation json.
 
 **Document**:
-The Image open for annotation, its Annotation, the Annotation File it loads from and saves to, and the last saved contents. There is one Document at a time. An edit gives it unsaved changes until it is saved, or until Undo returns its Annotation to the last saved contents.
+The Image open for annotation, its live Annotation, its undo history, and the Annotation File it loads from and saves to. There is one Document at a time.
 _Avoid_: open document, file (for the whole bundle), session.
+
+**Unsaved Changes**:
+The edits made to the Document since its save point: the last load, Delete File, or successful save. Undo back to the save point clears them; moving a Shape back by hand does not, and a failed save leaves them in place (ADR 0011).
+_Avoid_: dirty, modified.
 
 **Annotation Folder**:
 The folder where Labelme reads and writes Annotation Files instead of next to each Image. Optional and unset by default, so each Annotation File sits next to its Image. When it is set, Labelme does not fall back to an Annotation File next to the Image. Set it with `--output` or Change Annotation Folder…. Labelme remembers it per opened folder in the Window State and restores it when that folder, or an Image in it, is opened again; `--output` replaces the remembered folder for the folder it is given with. Choosing one needs an opened folder, and an Annotation File opened directly leaves the opened folder's Annotation Folder behind. A remembered folder that no longer exists is skipped with a status-bar notice and kept for when it returns. Save As can still write the current Image's Annotation File elsewhere.
@@ -147,7 +151,7 @@ _Avoid_: settings (those are the annotation/behavior values), config, layout con
 ## Flagged ambiguities
 
 - **Concept vs file naming is an intentional split**: the user-facing values are **Settings**, but the file that persists them is the **Config File** (`~/.labelmerc`) and the CLI flag stays `--config`. The menu entry reads "Settings…" while keeping Qt's `PreferencesRole`. Do not "unify" the file/flag/role naming to "settings".
-- **`Shape` in code is the Qt-free data model**: the `Shape` type (`labelme/_core/_shape/_model.py`) holds only data — `points` / `point_labels` are numpy arrays, not `QtCore.QPointF`, and it imports no PySide6. Hit-testing lives in `labelme/_core/_shape/_hit_testing.py`. Rendering and the per-shape view state (selected, fill, highlight, colors, scale) live in the canvas layer (`_widgets/_shape_render.py` + `_widgets/_canvas.py`), which computes a `ShapeRenderContext` per shape at paint time. The in-progress shape being drawn is a separate QPointF `_DraftShape` (canvas-local) that becomes a `Shape` at finalize. `visible` is the one ephemeral view flag kept on `Shape` (a plain bool, not persisted). The undo history holds what a save writes and each Shape's `ShapeId`, so hiding a Shape is not an undo step, and Undo keeps a Shape hidden by its `ShapeId`.
+- **`Shape` in code is the Qt-free data model**: the `Shape` type (`labelme/_core/_shape/_model.py`) is a frozen value with read-only numpy `points` and `mask`, and it imports no PySide6. It holds what a save writes plus a `ShapeId`, and nothing about the view. Hit-testing lives in `labelme/_core/_shape/_hit_testing.py`. Rendering and the per-shape view state (selected, fill, highlight, colors, scale) live in the canvas layer (`_widgets/_shape_render.py` + `_widgets/_canvas.py`), which computes a `ShapeRenderContext` per shape at paint time. The in-progress shape being drawn is a separate QPointF `_DraftShape` (canvas-local) that becomes a `Shape` at finalize. The window keeps hidden Shapes as a set of `ShapeId`s outside the undo history, so hiding a Shape is not an undo step, and Undo keeps a Shape hidden by its `ShapeId`.
 
 ## Example dialogue
 

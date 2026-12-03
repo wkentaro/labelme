@@ -83,3 +83,10 @@ The codec module is now `labelme/_core/_annotation_file.py`, tested by
 `tests/unit/_annotation_file_test.py`. Its entry points are
 `read_annotation_file` / `write_annotation_file` and the `AnnotationFileError`
 hierarchy. The names above are the ones in use when each decision was made.
+
+## Amendment (2026-12): the Document holds the live Annotation
+
+The deferred option above is now done. The Qt widgets are no longer the
+source of truth during editing. The open Image's Annotation and its undo
+history live in the Qt-free `Document`, and the widgets render it and report
+edits. ADR 0011 records that decision.
