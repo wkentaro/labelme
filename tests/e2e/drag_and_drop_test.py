@@ -20,6 +20,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
+from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -231,6 +232,34 @@ def test_drop_with_unsaved_changes_adds_nothing_on_cancel(
     assert win.image_list == image_list
     assert has_unsaved_changes(win)
     win.mark_clean()
+
+
+def test_drop_of_an_unreadable_image_shows_the_error_without_asking(
+    *,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    critical_messages: list[str],
+) -> None:
+    opened = data_path / "raw/2011_000003.jpg"
+    win = _open_dirty(main_win=main_win, qtbot=qtbot, image=opened)
+    asked = _count_unsaved_prompts(
+        monkeypatch=monkeypatch, answer=QMessageBox.StandardButton.Discard
+    )
+    unreadable = tmp_path / "unreadable.jpg"
+    unreadable.write_bytes(b"not an image")
+
+    mime = _make_drop_mime(paths=[unreadable])
+    assert _drag_enter_accepted(win=win, mime=mime)
+    _send_drop(win=win, mime=mime)
+
+    assert len(critical_messages) == 1
+    assert asked == []
+    assert str(unreadable) in win.image_list
+    assert open_document(win).image_path == str(opened)
+    assert has_unsaved_changes(win)
 
 
 def test_drop_of_an_already_listed_image_does_not_ask(
