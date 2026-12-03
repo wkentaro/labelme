@@ -311,7 +311,7 @@ def test_shape_color_picker_previews_and_persists_only_on_accept(
         picker = next(
             widget
             for widget in QtWidgets.QApplication.topLevelWidgets()
-            if isinstance(widget, QtWidgets.QColorDialog)
+            if isinstance(widget, QtWidgets.QColorDialog) and widget.isVisible()
         )
         picker.setCurrentColor(expected)
         QtWidgets.QApplication.processEvents()
