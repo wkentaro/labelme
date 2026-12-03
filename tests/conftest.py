@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import threading
+import time
 from collections.abc import Callable
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler
@@ -64,45 +65,60 @@ def pytest_configure(config: pytest.Config) -> None:  # noqa: GR005 -- pluggy ca
         os.environ.pop("QT_QPA_PLATFORMTHEME", None)
 
 
-def _refuse_static_dialog(*, name: str) -> Callable[..., object]:
-    def refuse(*args: object, **_kwargs: object) -> object:
-        texts = tuple(arg for arg in args if isinstance(arg, str))
-        raise AssertionError(
-            f"{name}{texts!r} opened with no answer; patch it in the test"
-        )
+def _describe(*, widget: QWidget) -> str:
+    texts = [widget.windowTitle()]
+    if isinstance(widget, QtWidgets.QMessageBox):
+        texts.append(widget.text())
+    if isinstance(widget, QtWidgets.QMenu):
+        texts += [widget.title(), *(action.text() for action in widget.actions())]
+    return f"{type(widget).__name__}{tuple(filter(None, texts))[:4]!r}"
 
-    return refuse
 
+class _UnansweredDialogs:
+    failures: list[str]
+    _deadline_s: float
+    _open_since: dict[QWidget, float]
 
-def _exec_with_deadline(*, original: Callable[..., object]) -> Callable[..., object]:
-    timeout_ms = 10_000
+    def __init__(self, *, deadline_s: float) -> None:
+        self.failures = []
+        self._deadline_s = deadline_s
+        self._open_since = {}
 
-    def exec_(self: QWidget, /, *args: object) -> object:
-        unanswered: list[str] = []
-
-        def give_up() -> None:
-            texts = [self.windowTitle()]
-            if isinstance(self, QtWidgets.QMessageBox):
-                texts.append(self.text())
-            unanswered.append(f"{type(self).__name__}{tuple(filter(None, texts))!r}")
-            self.close()
-
-        deadline = QTimer(singleShot=True, interval=timeout_ms)
-        deadline.timeout.connect(give_up)
-        deadline.start()
-        result = original(self, *args)
-        deadline.stop()
-        if unanswered:
-            raise AssertionError(
-                f"{unanswered[0]} stayed open for {timeout_ms} ms with no answer"
+    def refuse(self, *, name: str) -> Callable[..., object]:
+        def refuse(*args: object, **kwargs: object) -> object:
+            texts = tuple(
+                arg for arg in (*args, *kwargs.values()) if isinstance(arg, str)
             )
-        return result
+            failure = f"{name}{texts!r} opened with no answer; patch it in the test"
+            self.failures.append(failure)
+            raise AssertionError(failure)
 
-    return exec_
+        return refuse
+
+    def end_overdue(self) -> None:
+        now = time.monotonic()
+        open_now = filter(
+            None, (QApplication.activePopupWidget(), QApplication.activeModalWidget())
+        )
+        self._open_since = {
+            widget: self._open_since.get(widget, now) for widget in open_now
+        }
+        for widget, since in self._open_since.items():
+            if now - since >= self._deadline_s:
+                self.failures.append(
+                    f"{_describe(widget=widget)} stayed open for {now - since:.1f} s "
+                    "with no answer"
+                )
+                widget.hide()
 
 
 @pytest.fixture(autouse=True)
-def _fail_on_unanswered_dialog(*, monkeypatch: pytest.MonkeyPatch) -> None:
+def _fail_on_unanswered_dialog(
+    *,
+    qapp: QApplication,  # noqa: ARG001 -- a fixture cannot use usefixtures
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    unanswered = _UnansweredDialogs(deadline_s=10.0)
     static_dialogs = {
         QtWidgets.QMessageBox: (
             "about",
@@ -133,10 +149,15 @@ def _fail_on_unanswered_dialog(*, monkeypatch: pytest.MonkeyPatch) -> None:
     for cls, names in static_dialogs.items():
         for name in names:
             monkeypatch.setattr(
-                cls, name, _refuse_static_dialog(name=f"{cls.__name__}.{name}")
+                cls, name, unanswered.refuse(name=f"{cls.__name__}.{name}")
             )
-    for cls in (QtWidgets.QDialog, QtWidgets.QMenu):
-        monkeypatch.setattr(cls, "exec", _exec_with_deadline(original=cls.exec))
+    watchdog = QTimer(interval=100)
+    watchdog.timeout.connect(unanswered.end_overdue)
+    watchdog.start()
+    yield
+    watchdog.stop()
+    if unanswered.failures:
+        pytest.fail("\n".join(unanswered.failures), pytrace=False)
 
 
 @pytest.fixture(autouse=True)
