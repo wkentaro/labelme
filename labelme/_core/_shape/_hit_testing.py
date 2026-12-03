@@ -7,12 +7,12 @@ import numpy.typing as npt
 
 from ._model import CIRCLE_POINT_COUNT
 from ._model import Shape
-from ._model import is_full_rectangle
-from ._model import vertex_pick_order
-from ._model import vertices
 from ._oriented_rectangle import get_rotation_handles
 from ._oriented_rectangle import is_full_oriented_rectangle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
+from ._vertices import is_full_rectangle
+from ._vertices import vertex_pick_order
+from ._vertices import vertices
 
 
 def _find_closest_index_within(

@@ -22,20 +22,20 @@ from ._model import RECTANGLE_POINT_COUNT
 from ._model import Shape
 from ._model import ShapeId
 from ._model import ShapeType
-from ._model import can_add_point
-from ._model import can_remove_point
 from ._model import duplicate
 from ._model import equal
 from ._model import geometries_equal
-from ._model import vertex_pick_order
-from ._model import vertices
-from ._model import with_point_inserted
-from ._model import with_point_removed
-from ._model import with_vertex_moved
 from ._oriented_rectangle import get_rotation_handle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
 from ._oriented_rectangle import oriented_rectangle_center
 from ._oriented_rectangle import rotate
+from ._vertices import can_add_point
+from ._vertices import can_remove_point
+from ._vertices import vertex_pick_order
+from ._vertices import vertices
+from ._vertices import with_point_inserted
+from ._vertices import with_point_removed
+from ._vertices import with_vertex_moved
 
 __all__ = [
     "CIRCLE_POINT_COUNT",

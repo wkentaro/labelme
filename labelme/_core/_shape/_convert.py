@@ -12,7 +12,7 @@ from ._model import MIN_POLYGON_POINT_COUNT
 from ._model import Shape
 from ._model import ShapeType
 from ._model import duplicate
-from ._model import vertices
+from ._vertices import vertices
 
 # Every kind a user can create, in the draw menu's order; "points" is only
 # a circle being drawn.
