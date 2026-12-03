@@ -188,8 +188,9 @@ def test_failed_repair_write_opens_the_image_with_unsaved_changes(
     assert [s.label for s in raw_win._canvas_widgets.canvas.shapes] == ["box"]
     assert has_unsaved_changes(raw_win)
     assert raw_win._status_bar.retry.isVisibleTo(raw_win)
+    assert raw_win._status_bar.save.toolTip().startswith(str(annotation))
     assert annotation.read_bytes() == original_bytes
-    assert str(annotation) in critical_messages[0]
+    assert annotation.name in critical_messages[0]
     assert "read-only folder" in critical_messages[0]
 
     monkeypatch.setattr(os, "replace", replace)
