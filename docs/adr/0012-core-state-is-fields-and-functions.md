@@ -28,6 +28,7 @@ functions. New state types in `_core` follow the same rule.
   `MaskLogits` has methods and fills a cache in place, `AiAssistSession` is a
   plain class with a `propose_shapes` method, and `Detection` is a mutable
   dataclass. New code should not copy them.
-- Because a function returns a new instance, callers replace their reference,
+- A function returns the resulting value, the same instance when nothing
+  changes, so callers always replace their reference,
   such as `self._document = undo_document(document=self._document)`. Nothing
   changes these values in place.

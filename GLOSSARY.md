@@ -31,11 +31,11 @@ The on-disk persisted form of one Annotation, stored as JSON. There is one Annot
 _Avoid_: label file, JSON file (when more precision is helpful), annotation json.
 
 **Document**:
-The Image open for annotation, its live Annotation, its undo history, and the Annotation File it loads from and saves to. There is one Document at a time.
+The Image open for annotation, its live Annotation, its undo history, and the Annotation File it was opened from, if any. There is one Document at a time.
 _Avoid_: open document, file (for the whole bundle), session.
 
 **Unsaved Changes**:
-Whether the Document differs from its save point, the revision Labelme counts as clean. The Document has Unsaved Changes while a save is in progress or when its current revision is not the save point, unless a Discard has set them aside since the last edit, Undo, or failed save. Labelme does not compare Annotation contents, so moving a Shape back by hand still counts as Unsaved Changes. A successful save sets the save point to the revision it wrote, and a failed save clears it, so the Document stays unsaved until a later save succeeds or the Document is replaced (ADR 0011).
+Edits Labelme has not saved, judged against the save point, the revision Labelme counts as clean. The Document has Unsaved Changes while a save is in progress or when its current revision is not the save point, unless a Discard has set them aside since the last edit, Undo, or failed save. Labelme does not compare Annotation contents, so moving a Shape back by hand still counts as Unsaved Changes. A successful save sets the save point to the revision it wrote, and a failed save clears it, so no Undo returns to it (ADR 0011).
 _Avoid_: dirty, modified.
 
 **Annotation Folder**:

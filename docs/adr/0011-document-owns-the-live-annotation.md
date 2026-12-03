@@ -27,7 +27,8 @@ when `writing` is set or the current revision is not `saved`.
 
 The functions in `labelme/_core/_document.py` change these fields:
 
-- `apply_annotation` pushes a new revision and clears `discarded`.
+- `apply_annotation` pushes a new revision and clears `discarded`. For an
+  Annotation equal to the current one it returns the Document unchanged.
 - `undo_document` drops the newest revision and clears `discarded`. Undo back
   to `saved` while `writing` is set keeps unsaved changes, so Auto Save writes
   again.
@@ -44,8 +45,7 @@ The window builds a new `Document` when it opens an Image. `saved` starts at
 the first revision, with or without an Annotation File, or at `None` when Keep
 Previous Annotation carries Shapes over, because no file holds them.
 
-`apply_annotation` adds no revision for an Annotation equal to the current
-one. Toggling an image Flag is an undo step. Hiding or showing a Shape is
+Toggling an image Flag is an undo step. Hiding or showing a Shape is
 not. The window keeps the hidden Shapes as a set of `ShapeId`s outside the
 history.
 
@@ -61,8 +61,8 @@ history.
   - Moving a Shape and moving it back by hand stays unsaved, as in Qt and
     AppKit. A comparison calls it clean.
   - A failed save stays unsaved, and Undo does not make it clean. The old
-    design set the dirty flag only on an edit, so a failed save with no edit
-    left the title and Save action clean. After an edit, a failed Save As
+    design never set the dirty flag on a failed save, so a failed save with no
+    edit left the title and Save action clean. After an edit, a failed Save As
     over the Annotation File it last loaded or saved, and Undo, the old
     design was clean.
   - After an edit, a failed Save As to a new path, and Undo, a comparison of
@@ -94,8 +94,8 @@ history.
 ## Consequences
 
 - A Document whose Annotation matches the file by content can still have
-  unsaved changes. Moving a Shape back by hand is an edit, and Undo is the way
-  back to the save point.
+  unsaved changes. Moving a Shape back by hand is an edit. Undo returns to the
+  save point only while that revision is still in the undo history.
 - Every change that should be undoable goes through `apply_annotation`. A
   widget that changes the Annotation on its own bypasses both undo and unsaved
   changes.
