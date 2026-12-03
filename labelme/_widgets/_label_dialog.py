@@ -368,7 +368,7 @@ class LabelDialog(QtWidgets.QDialog):
         text: str | None = None,
         flags: dict[str, bool] | None = None,
         group_id: int | None = None,
-        description: str | None = None,
+        description: str = "",
         locked: Collection[LabelDialogField] = (),
         move: bool = True,
         position: QtCore.QPoint | None = None,
@@ -394,9 +394,7 @@ class LabelDialog(QtWidgets.QDialog):
         if "group_id" in self._locked:
             group_id = None
         if "description" in self._locked:
-            description = None
-        if "flags" in self._locked:
-            flags = {}
+            description = ""
 
         self.edit.setText(text)
         # Read the text back: a stored label with leading whitespace is shown
@@ -404,7 +402,7 @@ class LabelDialog(QtWidgets.QDialog):
         text = self.edit.text()
         self.edit.selectAll()
         self.edit_group_id.setText("" if group_id is None else str(group_id))
-        self.edit_description.setPlainText(description or "")
+        self.edit_description.setPlainText(description)
         self._update_flags(text=text)
 
         # Highlight the suggestion without applying its spelling to the label.

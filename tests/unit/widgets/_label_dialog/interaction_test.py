@@ -32,7 +32,7 @@ def _run_popup(
     text: str | None,
     flags: dict[str, bool] | None,
     group_id: int | None,
-    description: str | None,
+    description: str,
     locked: Collection[LabelDialogField],
 ) -> LabelDialogEntry | None:
     def finish_popup() -> None:
@@ -356,7 +356,7 @@ def test_accepted_label_is_stripped(*, qtbot: QtBot) -> None:
         at_show=None,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert entry is not None
@@ -435,7 +435,7 @@ def test_ok_accepts_empty_label_when_label_is_locked(*, qtbot: QtBot) -> None:
         at_show=inspect,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=("label",),
     )
     assert seen == {
@@ -599,7 +599,7 @@ def test_flag_named_by_two_matching_patterns_keeps_its_checked_state(
         at_show=lambda d: _checkbox(dialog=d, name="occluded").setChecked(True),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert entry is not None
@@ -627,7 +627,7 @@ def test_accepted_label_with_trailing_whitespace_keeps_its_flags(
         at_show=check_then_add_trailing_space,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert entry == LabelDialogEntry(
@@ -654,7 +654,7 @@ def test_popup_with_leading_whitespace_label_matches_flags_and_list(
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen == {"text": "cat", "current": "cat"}
@@ -705,7 +705,7 @@ def test_popup_returns_none_on_reject(*, qtbot: QtBot) -> None:
         at_show=None,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert entry is None
@@ -721,7 +721,7 @@ def test_popup_group_id_none_yields_empty_then_none(*, qtbot: QtBot) -> None:
         group_id=None,
         at_show=lambda d: seen.update(gid=d.edit_group_id.text()),
         flags=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["gid"] == ""
@@ -738,7 +738,7 @@ def test_popup_group_id_zero_is_preserved(*, qtbot: QtBot) -> None:
         group_id=0,
         at_show=None,
         flags=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert entry is not None
@@ -755,7 +755,7 @@ def test_popup_sets_group_id_text_at_show(*, qtbot: QtBot) -> None:
         group_id=7,
         at_show=lambda d: seen.update(gid=d.edit_group_id.text()),
         flags=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["gid"] == "7"
@@ -769,7 +769,7 @@ def _accept_label(*, dialog: LabelDialog, label: str) -> None:
         at_show=None,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
 
@@ -783,7 +783,7 @@ def _get_shown_text(*, dialog: LabelDialog, accept: bool, text: str | None) -> s
         at_show=lambda d: seen.update(t=d.edit.text()),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     return seen["t"]
@@ -813,7 +813,7 @@ def test_accepted_locked_label_leaves_next_prefill_blank(*, qtbot: QtBot) -> Non
         at_show=None,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=("label",),
     )
     assert _get_shown_text(dialog=dialog, accept=True, text=None) == ""
@@ -837,7 +837,7 @@ def test_popup_text_none_selects_prefilled_text(*, qtbot: QtBot) -> None:
         at_show=lambda d: seen.update(sel=d.edit.selectedText()),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["sel"] == "preexisting"
@@ -857,7 +857,7 @@ def test_popup_highlights_matching_label_at_show(*, qtbot: QtBot) -> None:
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["cur"] == "dog"
@@ -876,7 +876,7 @@ def test_popup_clears_stale_highlight_when_nothing_matches(*, qtbot: QtBot) -> N
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen == {"row": -1, "text": "bird"}
@@ -911,7 +911,7 @@ def test_popup_locked_flags_hides_checkboxes(*, qtbot: QtBot) -> None:
         locked=("flags",),
         at_show=lambda d: seen.update(count=len(_checkboxes(dialog=d))),
         group_id=None,
-        description=None,
+        description="",
     )
     assert seen["count"] == 0
 
@@ -930,7 +930,7 @@ def test_popup_flags_enabled_by_default(*, qtbot: QtBot) -> None:
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["enabled"]
@@ -947,7 +947,7 @@ def test_locked_flags_reset_between_popups(*, qtbot: QtBot) -> None:
         at_show=None,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
     )
 
     seen: dict[str, list[bool]] = {}
@@ -960,7 +960,7 @@ def test_locked_flags_reset_between_popups(*, qtbot: QtBot) -> None:
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["enabled"]
@@ -980,7 +980,7 @@ def test_flag_checked_state_does_not_leak_into_next_new_shape_popup(
         at_show=lambda d: _checkbox(dialog=d, name="indoor").setChecked(True),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     _run_popup(
@@ -992,7 +992,7 @@ def test_flag_checked_state_does_not_leak_into_next_new_shape_popup(
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["checked"] is False
@@ -1011,7 +1011,7 @@ def test_edited_shape_flags_do_not_leak_into_next_new_shape_popup(
         flags={"indoor": True},
         at_show=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     _run_popup(
@@ -1023,7 +1023,7 @@ def test_edited_shape_flags_do_not_leak_into_next_new_shape_popup(
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
     assert seen["checked"] is False
@@ -1047,7 +1047,7 @@ def test_locked_flags_stay_hidden_after_label_edit(*, qtbot: QtBot) -> None:
         at_show=edit_then_inspect,
         flags=None,
         group_id=None,
-        description=None,
+        description="",
     )
     assert seen["count"] == 0
 
@@ -1105,7 +1105,7 @@ def test_popup_preserves_label_case(*, qtbot: QtBot) -> None:
         ),
         flags=None,
         group_id=None,
-        description=None,
+        description="",
         locked=(),
     )
 
