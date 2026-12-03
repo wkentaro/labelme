@@ -2869,18 +2869,30 @@ class MainWindow(QtWidgets.QMainWindow):
             request = self._capture_save_request(label_path=label_path)
             _save_request.write_save_request(request=request)
         except (AnnotationFileError, OSError, ValueError) as e:
-            self._document = _document.write_failed(document=self._document)
-            self._show_save_failure(label_path=label_path, error=e)
-            self.show_error_message(
-                title=self.tr("Error Saving Annotation File"),
-                message=self.tr("<b>%s</b>") % self._save_error_text(error=e),
-            )
+            self._report_write_failure(label_path=label_path, error=e)
             return False
         self._document = _document.write_succeeded(
             document=self._document, path=request.filename, revision=revision
         )
         self._record_saved_annotation(label_path=request.filename)
         return True
+
+    def _relink_annotation_file(self, *, label_path: str, image_path: str) -> None:
+        try:
+            _annotation_file.relink_annotation_file(
+                filename=label_path, image_path=image_path
+            )
+        except AnnotationFileError as e:
+            self._report_write_failure(label_path=label_path, error=e)
+
+    def _report_write_failure(self, *, label_path: str, error: BaseException) -> None:
+        assert self._document is not None
+        self._document = _document.write_failed(document=self._document)
+        self._show_save_failure(label_path=label_path, error=error)
+        self.show_error_message(
+            title=self.tr("Error Saving Annotation File"),
+            message=self.tr("<b>%s</b>") % self._save_error_text(error=error),
+        )
 
     def _insert_shapes(self, *, copies: list[tuple[Shape, bool]]) -> None:
         # Committing reloads the shapes, which would discard an unfinished one.
@@ -3551,24 +3563,13 @@ class MainWindow(QtWidgets.QMainWindow):
         )
         if next_image is None:
             return False
+        self._install_next_image(next_image=next_image)
         if next_image.located_image_path is not None:
             assert next_image.annotation_file_path is not None
-            try:
-                # Choosing the Image was the confirmation, and nothing can
-                # cancel this load any more, so the repair is written now.
-                _annotation_file.relink_annotation_file(
-                    filename=next_image.annotation_file_path,
-                    image_path=next_image.located_image_path,
-                )
-            except AnnotationFileError as e:
-                self._show_file_open_error(
-                    path=next_image.annotation_file_path,
-                    file_kind="label",
-                    exc=e,
-                    extra=None,
-                )
-                return False
-        self._install_next_image(next_image=next_image)
+            self._relink_annotation_file(
+                label_path=next_image.annotation_file_path,
+                image_path=next_image.located_image_path,
+            )
         logger.info(
             "Loaded file: {!r} in {:.0f}ms",
             next_image.path,
