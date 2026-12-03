@@ -34,7 +34,7 @@ def install_japanese_translator(*, qapp: QApplication) -> Iterator[None]:
 @pytest.mark.parametrize(
     ("text", "group_id", "description"),
     [
-        pytest.param(None, None, None, id="new-shape"),
+        pytest.param(None, None, "", id="new-shape"),
         pytest.param("cat", 7, "a pet", id="existing-shape"),
     ],
 )
@@ -43,7 +43,7 @@ def test_popup_exposes_accessible_names(
     make_dialog: Callable[[], LabelDialog],
     text: str | None,
     group_id: int | None,
-    description: str | None,
+    description: str,
 ) -> None:
     dialog = make_dialog()
     observed: dict[str, str] = {}

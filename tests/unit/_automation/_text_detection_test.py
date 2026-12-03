@@ -206,7 +206,6 @@ def test_text_proposal_keeps_mask_and_score_alignment_after_suppression() -> Non
     assert shape.shape_type == "mask"
     np.testing.assert_array_equal(shape.points, [[10, 0], [13, 3]])
     np.testing.assert_array_equal(shape.mask, masks[1])
-    assert shape.description is not None
     assert json.loads(shape.description)["score"] == pytest.approx(0.9)
     assert existing.group_id == 7
     np.testing.assert_array_equal(existing.points, [[20, 0], [23, 3]])
