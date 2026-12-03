@@ -9,12 +9,8 @@ import numpy as np
 import numpy.typing as npt
 from PySide6.QtCore import Qt
 
+from .._core import _shape
 from .._core._shape import Shape
-from .._core._shape import can_add_point
-from .._core._shape import image_extent
-from .._core._shape import nearest_edge_index
-from .._core._shape import nearest_rotation_point_index
-from .._core._shape import nearest_vertex_index
 from ._shape_render import DrawnMarker
 from ._shape_render import ShapeRenderContext
 from ._shape_render import find_drawn_marker
@@ -84,7 +80,7 @@ def find_hover_target(
 
     # Pass 1: vertex proximity
     for shape in editable:
-        idx = nearest_vertex_index(
+        idx = _shape.nearest_vertex_index(
             shape=shape, point=point, image_epsilon=image_epsilon
         )
         if idx is not None:
@@ -92,7 +88,7 @@ def find_hover_target(
 
     # Pass 2: rotation handle proximity
     for shape in editable:
-        idx = nearest_rotation_point_index(
+        idx = _shape.nearest_rotation_point_index(
             shape=shape, point=point, image_epsilon=image_epsilon
         )
         if idx is not None:
@@ -113,9 +109,11 @@ def find_hover_target(
 
     # Pass 4: edge proximity (only shapes that support adding a point)
     for shape in editable:
-        if not can_add_point(shape=shape):
+        if not _shape.can_add_point(shape=shape):
             continue
-        idx = nearest_edge_index(shape=shape, point=point, image_epsilon=image_epsilon)
+        idx = _shape.nearest_edge_index(
+            shape=shape, point=point, image_epsilon=image_epsilon
+        )
         if idx is not None:
             return HitTarget(kind=HitKind.EDGE, shape=shape, index=idx)
 
@@ -169,7 +167,7 @@ def _is_near_extent(
 ) -> bool:
     if len(shape.points) == 0:
         return False
-    lo, hi = image_extent(shape=shape)
+    lo, hi = _shape.image_extent(shape=shape)
     return bool(np.all(point >= lo - margin) and np.all(point <= hi + margin))
 
 

@@ -8,8 +8,8 @@ import numpy.typing as npt
 from ._model import CIRCLE_POINT_COUNT
 from ._model import Shape
 from ._model import is_full_rectangle
-from ._model import shape_vertices
 from ._model import vertex_pick_order
+from ._model import vertices
 from ._oriented_rectangle import get_rotation_handles
 from ._oriented_rectangle import is_full_oriented_rectangle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
@@ -33,7 +33,7 @@ def nearest_vertex_index(
     if shape.shape_type in ("mask", "point") or len(shape.points) == 0:
         return None
     order = vertex_pick_order(shape=shape)
-    distances = np.linalg.norm(shape_vertices(shape=shape)[order] - point, axis=1)
+    distances = np.linalg.norm(vertices(shape=shape)[order] - point, axis=1)
     closest = _find_closest_index_within(
         distances=distances,
         epsilon=_vertex_reach(shape=shape, point=point, image_epsilon=image_epsilon),
@@ -119,7 +119,7 @@ def image_extent(
     return lo, hi
 
 
-def mask_shape_box(*, shape: Shape) -> tuple[int, int, int, int]:
+def mask_box(*, shape: Shape) -> tuple[int, int, int, int]:
     assert shape.mask is not None
     xmin, ymin = (math.floor(v + 0.5) for v in shape.points[0])
     height, width = shape.mask.shape

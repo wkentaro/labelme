@@ -9,8 +9,8 @@ from typing import overload
 import numpy as np
 from numpy.typing import NDArray
 
+from .. import _shape
 from .._shape import Shape
-from .._shape import mask_shape_box
 from ._geometry import compute_polygon_from_circle
 
 _HALF: Final = Fraction(1, 2)
@@ -126,7 +126,7 @@ def scale_shape(*, shape: Shape, factor: Scale) -> Shape:
         return shape
     if shape.shape_type == "mask" and shape.mask is not None:
         mask, (x0, y0, x1, y1) = scale_mask(
-            mask=shape.mask, origin=mask_shape_box(shape=shape)[:2], factor=factor
+            mask=shape.mask, origin=_shape.mask_box(shape=shape)[:2], factor=factor
         )
         return dataclasses.replace(
             shape,

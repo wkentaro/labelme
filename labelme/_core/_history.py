@@ -15,7 +15,7 @@ class History[T]:
     next_revision: Revision
 
 
-def start_history[T](*, value: T, depth: int) -> History[T]:
+def start[T](*, value: T, depth: int) -> History[T]:
     return History(
         entries=((Revision(0), value),),
         depth=max(depth, 1),
@@ -23,19 +23,19 @@ def start_history[T](*, value: T, depth: int) -> History[T]:
     )
 
 
-def history_value[T](*, history: History[T]) -> T:
+def value[T](*, history: History[T]) -> T:
     return history.entries[-1][1]
 
 
-def history_revision[T](*, history: History[T]) -> Revision:
+def revision[T](*, history: History[T]) -> Revision:
     return history.entries[-1][0]
 
 
-def can_undo_history[T](*, history: History[T]) -> bool:
+def can_undo[T](*, history: History[T]) -> bool:
     return len(history.entries) > 1
 
 
-def push_history[T](*, history: History[T], value: T) -> History[T]:
+def push[T](*, history: History[T], value: T) -> History[T]:
     entries = (*history.entries, (history.next_revision, value))
     return dataclasses.replace(
         history,
@@ -44,13 +44,13 @@ def push_history[T](*, history: History[T], value: T) -> History[T]:
     )
 
 
-def undo_history[T](*, history: History[T]) -> History[T]:
-    if not can_undo_history(history=history):
+def undo[T](*, history: History[T]) -> History[T]:
+    if not can_undo(history=history):
         raise ValueError("nothing to undo")
     return dataclasses.replace(history, entries=history.entries[:-1])
 
 
-def map_history[T](*, history: History[T], transform: Callable[[T], T]) -> History[T]:
+def map[T](*, history: History[T], transform: Callable[[T], T]) -> History[T]:
     return dataclasses.replace(
         history,
         entries=tuple(
@@ -59,7 +59,7 @@ def map_history[T](*, history: History[T], transform: Callable[[T], T]) -> Histo
     )
 
 
-def restart_history[T](*, history: History[T], value: T) -> History[T]:
+def restart[T](*, history: History[T], value: T) -> History[T]:
     return dataclasses.replace(
         history,
         entries=((history.next_revision, value),),
