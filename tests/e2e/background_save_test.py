@@ -89,7 +89,7 @@ def test_background_save_delivers_completion_on_gui_thread(
     monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
     writer = raw_win._save_writer
     writer.finished.connect(
-        lambda _request, _revision, error: completions.append(
+        lambda _request, _revision, _request_number, error: completions.append(
             (QtCore.QThread.currentThread() == raw_win.thread(), error)
         )
     )

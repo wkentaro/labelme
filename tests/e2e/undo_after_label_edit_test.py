@@ -137,7 +137,7 @@ def test_undo_to_what_a_late_save_wrote_is_clean(
     qtbot.keyClick(canvas, Qt.Key.Key_Right)
 
     # The write of the first nudge lands after the second one.
-    win._on_save_finished(request, written_revision, None)
+    win._on_save_finished(request, written_revision, win._save_state.requests, None)
     states = [has_unsaved_changes(win)]
     win.undo_shape_edit()
     states.append(has_unsaved_changes(win))

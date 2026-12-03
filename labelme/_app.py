@@ -1865,24 +1865,32 @@ class MainWindow(QtWidgets.QMainWindow):
             return
         self._document = self._document.start_write()
         self._save_state = self._save_state.saving(path=label_path)
-        self._save_writer.submit(request=request, revision=self._document.revision)
+        self._save_writer.submit(
+            request=request,
+            revision=self._document.revision,
+            request_number=self._save_state.requests,
+        )
 
     def _on_save_finished(
-        self, request: SaveRequest, revision: Revision, error: BaseException | None, /
+        self,
+        request: SaveRequest,
+        revision: Revision,
+        request_number: int,
+        error: BaseException | None,
+        /,
     ) -> None:
         assert self._document is not None
         if error is None:
             self._document = self._document.write_succeeded(
                 path=request.filename, revision=revision
             )
+            self._save_state = self._save_state.wrote(request_number=request_number)
         else:
             self._document = self._document.write_failed()
         if self._save_writer.is_busy:
             return
         self._document = self._document.writes_settled()
         if revision != self._document.revision:
-            if error is None:
-                self._save_state = self._save_state.wrote(path=request.filename)
             self._sync_unsaved_changes()
             return
         if error is not None:

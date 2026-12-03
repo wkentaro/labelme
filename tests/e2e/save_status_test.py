@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from pathlib import Path
@@ -315,6 +316,173 @@ def _hold_writes(*, monkeypatch: pytest.MonkeyPatch) -> list[threading.Event]:
 
     monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
     return gates
+
+
+def _fail_auto_save_behind_a_held_write(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[MainWindow, list[threading.Event], Path, str]:
+    images = tmp_path / "images"
+    images.mkdir()
+    image = images / "0.jpg"
+    image.write_bytes((data_path / "raw/2011_000003.jpg").read_bytes())
+    output_dir = tmp_path / "A"
+    win = main_win(
+        file_or_dir=str(images),
+        output_dir=str(output_dir),
+        config_overrides={"auto_save": True},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Cancel
+    )
+    gates = _hold_writes(monkeypatch=monkeypatch)
+    label_file = output_dir / "0.json"
+
+    _edit(win=win, x=1)
+    qtbot.waitUntil(lambda: len(gates) == 1)
+    images.chmod(0o000)
+    try:
+        _edit(win=win, x=2)
+    finally:
+        images.chmod(0o755)
+    failure = f"{label_file}\n[Errno 13] Permission denied: '{image}'"
+    assert _status(win=win) == ("Save failed", failure, True)
+
+    win._actions.save_auto.setChecked(False)
+    _edit(win=win, x=3)
+    return win, gates, label_file, failure
+
+
+def _saved_x(*, label_file: Path) -> float:
+    return json.loads(label_file.read_text())["shapes"][0]["points"][0][0]
+
+
+_unreadable_image_fails_capture = pytest.mark.skipif(
+    sys.platform == "win32" or sys.version_info >= (3, 14),
+    reason="Path.is_file raises EACCES only on POSIX before Python 3.14",
+)
+
+
+@_unreadable_image_fails_capture
+def test_status_bar_after_an_earlier_write_finishes_keeps_the_failure(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win, gates, label_file, failure = _fail_auto_save_behind_a_held_write(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+
+    gates[0].set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert _status(win=win) == ("Unsaved changes", failure, True)
+
+    win._status_bar.retry.click()
+    qtbot.waitUntil(lambda: len(gates) == 2)
+    gates[1].set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert _status(win=win) == ("Saved", str(label_file), False)
+    assert _saved_x(label_file=label_file) == 3
+
+
+@_unreadable_image_fails_capture
+def test_status_bar_after_an_earlier_write_finishes_behind_a_retry_keeps_the_failure(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win, gates, label_file, failure = _fail_auto_save_behind_a_held_write(
+        main_win=main_win,
+        qtbot=qtbot,
+        data_path=data_path,
+        tmp_path=tmp_path,
+        monkeypatch=monkeypatch,
+    )
+
+    win._status_bar.retry.click()
+    gates[0].set()
+    qtbot.waitUntil(lambda: len(gates) == 2)
+    _edit(win=win, x=4)
+    assert _status(win=win) == ("Unsaved changes", failure, True)
+
+    gates[1].set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert _status(win=win) == ("Unsaved changes", "", False)
+    assert _saved_x(label_file=label_file) == 3
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+@pytest.mark.parametrize("auto_save_while_retrying", [False, True])
+def test_status_bar_after_a_retry_succeeds_behind_another_write_drops_the_failure(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    auto_save_while_retrying: bool,
+) -> None:
+    output_dir = tmp_path / "A"
+    output_dir.mkdir()
+    win = main_win(
+        file_or_dir=str(data_path / "raw/2011_000003.jpg"),
+        output_dir=str(output_dir),
+        config_overrides={"auto_save": True},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Cancel
+    )
+    label_file = output_dir / "2011_000003.json"
+
+    output_dir.chmod(0o555)
+    try:
+        _edit(win=win, x=1)
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    finally:
+        output_dir.chmod(0o755)
+    text, failure, retry_visible = _status(win=win)
+    assert (text, retry_visible) == ("Save failed", True)
+    assert failure.startswith(f"{label_file}\n")
+    assert "Permission denied" in failure
+
+    gates = _hold_writes(monkeypatch=monkeypatch)
+    win._status_bar.retry.click()
+    qtbot.waitUntil(lambda: len(gates) == 1)
+    _edit(win=win, x=2)
+    if not auto_save_while_retrying:
+        win._actions.save_auto.setChecked(False)
+        _edit(win=win, x=3)
+        assert _status(win=win) == ("Unsaved changes", failure, True)
+
+    gates[0].set()
+    qtbot.waitUntil(lambda: len(gates) == 2)
+    if auto_save_while_retrying:
+        win._actions.save_auto.setChecked(False)
+        _edit(win=win, x=3)
+    assert _status(win=win) == ("Unsaved changes", "", False)
+    assert win._actions.save.isEnabled()
+    assert not win._can_continue()
+    assert len(prompts) == 1
+
+    gates[1].set()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    assert _status(win=win) == ("Unsaved changes", "", False)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
