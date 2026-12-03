@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -31,7 +33,10 @@ from PySide6.QtWidgets import QColorDialog
 from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
+import labelme.__main__
 import labelme._core._image_codec
+
+pytest_plugins = ("pytester",)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:  # noqa: GR005 -- pluggy calls hooks positionally
@@ -71,6 +76,8 @@ def _describe(*, widget: QWidget) -> str:
     texts = [widget.windowTitle(), widget.accessibleName()]
     if isinstance(widget, QtWidgets.QMessageBox):
         texts.append(widget.text())
+    if isinstance(widget, QtWidgets.QProgressDialog):
+        texts.append(widget.labelText())
     if isinstance(widget, QtWidgets.QMenu):
         opener = widget.parentWidget()
         if isinstance(opener, QtWidgets.QAbstractButton):
@@ -90,21 +97,38 @@ def _open_modals_and_popups() -> list[QWidget]:
 
 
 def _end(*, widget: QWidget) -> None:
+    if not widget.isVisible():
+        return
     if isinstance(widget, QtWidgets.QDialog):
         widget.done(QtWidgets.QDialog.DialogCode.Rejected)
     else:
         widget.hide()
 
 
+class UnansweredDialogError(Exception):
+    pass
+
+
 class _UnansweredDialogs:
     failures: list[str]
     _deadline_s: float
     _open_since: dict[QWidget, float]
+    _ended: set[str]
+    _watchdog: QTimer
 
     def __init__(self, *, deadline_s: float) -> None:
         self.failures = []
         self._deadline_s = deadline_s
         self._open_since = {}
+        self._ended = set()
+        self._watchdog = QTimer()
+        self._watchdog.timeout.connect(self.end_overdue)
+
+    def start(self, *, interval_ms: int) -> None:
+        self._watchdog.start(interval_ms)
+
+    def stop(self) -> None:
+        self._watchdog.stop()
 
     def refuse(self, *, name: str, no_answer: object) -> Callable[..., object]:
         def refuse(*args: object, **kwargs: object) -> object:
@@ -118,6 +142,36 @@ class _UnansweredDialogs:
 
         return refuse
 
+    def refuse_reopened(
+        self, *, exec_: Callable[[QtWidgets.QDialog], int]
+    ) -> Callable[[QtWidgets.QDialog], int]:
+        def exec_unless_ended(dialog: QtWidgets.QDialog) -> int:
+            description = _describe(widget=dialog)
+            if description in self._ended:
+                raise UnansweredDialogError(
+                    f"{description} opened again after it was ended with no answer"
+                )
+            return exec_(dialog)
+
+        return exec_unless_ended
+
+    def close_past_reopened(
+        self, *, close: Callable[[QWidget], bool]
+    ) -> Callable[[QWidget], bool]:
+        def close_past_reopened(widget: QWidget) -> bool:
+            try:
+                return close(widget)
+            except UnansweredDialogError:
+                return not widget.isVisible()
+
+        return close_past_reopened
+
+    def _record(self, *, widget: QWidget, failure: str) -> None:
+        description = _describe(widget=widget)
+        if description not in self._ended:
+            self._ended.add(description)
+            self.failures.append(f"{description} {failure}")
+
     def end_overdue(self) -> None:
         now = time.monotonic()
         self._open_since = {
@@ -126,28 +180,33 @@ class _UnansweredDialogs:
         }
         for widget, since in self._open_since.items():
             if now - since >= self._deadline_s:
-                self.failures.append(
-                    f"{_describe(widget=widget)} stayed open for {now - since:.1f} s "
-                    "with no answer"
-                )
-                _end(widget=widget)
+                failure = f"stayed open for {now - since:.1f} s with no answer"
+            elif self.failures:
+                failure = "opened after the test failed and was ended at once"
+            else:
+                continue
+            self._record(widget=widget, failure=failure)
+            QTimer.singleShot(0, widget, functools.partial(_end, widget=widget))
 
     def end_left_open(self) -> None:
         for widget in _open_modals_and_popups():
-            self.failures.append(
-                f"{_describe(widget=widget)} was left open at the end of the test"
-            )
+            self._record(widget=widget, failure="was left open at the end of the test")
             _end(widget=widget)
 
 
 @pytest.hookimpl(wrapper=True)
-def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:  # noqa: GR005 -- pluggy calls hooks positionally
+def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:  # noqa: GR005 -- pluggy calls hooks positionally
+    unanswered = getattr(item, "funcargs", {}).get("_fail_on_unanswered_dialog")
+    if not isinstance(unanswered, _UnansweredDialogs):
+        return (yield)
+    unanswered.end_left_open()
     try:
         return (yield)
     finally:
-        unanswered = getattr(item, "funcargs", {}).get("_fail_on_unanswered_dialog")
-        if isinstance(unanswered, _UnansweredDialogs):
-            unanswered.end_left_open()
+        unanswered.end_left_open()
+        unanswered.stop()
+        if unanswered.failures:
+            pytest.fail("\n".join(dict.fromkeys(unanswered.failures)), pytrace=False)
 
 
 @pytest.fixture(autouse=True)
@@ -155,7 +214,7 @@ def _fail_on_unanswered_dialog(
     *,
     qapp: QApplication,  # noqa: ARG001 -- a fixture cannot use usefixtures
     monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[_UnansweredDialogs]:
+) -> _UnansweredDialogs:
     unanswered = _UnansweredDialogs(deadline_s=10.0)
     no_file = ("", "")
     no_text = ("", False)
@@ -193,13 +252,17 @@ def _fail_on_unanswered_dialog(
                 name,
                 unanswered.refuse(name=f"{cls.__name__}.{name}", no_answer=no_answer),
             )
-    watchdog = QTimer(interval=100)
-    watchdog.timeout.connect(unanswered.end_overdue)
-    watchdog.start()
-    yield unanswered
-    watchdog.stop()
-    if unanswered.failures:
-        pytest.fail("\n".join(dict.fromkeys(unanswered.failures)), pytrace=False)
+    monkeypatch.setattr(
+        QtWidgets.QDialog,
+        "exec",
+        unanswered.refuse_reopened(exec_=QtWidgets.QDialog.exec),
+    )
+    monkeypatch.setattr(
+        QWidget, "close", unanswered.close_past_reopened(close=QWidget.close)
+    )
+    monkeypatch.setattr(labelme.__main__, "_handle_exception", sys.excepthook)
+    unanswered.start(interval_ms=100)
+    return unanswered
 
 
 @pytest.fixture(autouse=True)

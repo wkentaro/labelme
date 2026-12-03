@@ -150,9 +150,6 @@ def main_win(
 ) -> Generator[MainWinFactory, None, None]:
     created: list[MainWindow] = []
 
-    # Preserve original excepthook so main()'s override is undone after test
-    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
-
     def create(
         *,
         file_or_dir: str | Path | None = None,
