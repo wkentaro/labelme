@@ -33,7 +33,7 @@ class Detection:
     mask: NDArray[np.bool_] | None = None
     mask_logits: MaskLogits | None = None
     label: str | None = None
-    description: str | None = None
+    description: str = ""
     score: float = 0.0
 
 
@@ -43,7 +43,7 @@ def _build_shape(
     points: ArrayLike,
     mask: NDArray[np.bool_] | None,
     label: str | None,
-    description: str | None,
+    description: str,
     scale: Scale = UNSCALED,
 ) -> Shape:
     shape = Shape(

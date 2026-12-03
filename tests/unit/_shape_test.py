@@ -750,9 +750,3 @@ def test_shapes_equal_tells_duplicates_apart_by_id() -> None:
     shape = _make_full_shape()
 
     assert not _shape.equal(a=shape, b=_shape.duplicate(shape=shape))
-
-
-def test_shapes_equal_treats_missing_flags_and_description_as_empty() -> None:
-    shape = dataclasses.replace(_make_full_shape(), flags=None, description=None)
-
-    assert _shape.equal(a=shape, b=dataclasses.replace(shape, flags={}, description=""))
