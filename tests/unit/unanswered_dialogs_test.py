@@ -30,7 +30,7 @@ def _open_instant_popup(*, parent: QtWidgets.QWidget) -> None:
 
 def _exec_message_box_without_escape(*, parent: QtWidgets.QWidget) -> None:
     box = QtWidgets.QMessageBox(parent)
-    box.setWindowTitle("Edit Label")
+    box.setText("Edit Label")
     box.addButton("Keep", QtWidgets.QMessageBox.ButtonRole.ActionRole)
     box.addButton("Replace", QtWidgets.QMessageBox.ButtonRole.ActionRole)
     box.exec()
