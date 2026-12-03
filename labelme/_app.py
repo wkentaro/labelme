@@ -53,7 +53,6 @@ from ._core._annotation_file import ImageDecodeLimitError
 from ._core._annotation_file import ImageNotFoundError
 from ._core._annotation_file import ImageTooLargeError
 from ._core._document import Document
-from ._core._document import Revision
 from ._core._document import add_flags
 from ._core._document import apply_annotation
 from ._core._document import can_undo_document
@@ -61,14 +60,15 @@ from ._core._document import discard_document
 from ._core._document import document_annotation
 from ._core._document import document_revision
 from ._core._document import has_unsaved_changes
-from ._core._document import history_revision
 from ._core._document import restart_document
-from ._core._document import start_history
 from ._core._document import start_write
 from ._core._document import undo_document
 from ._core._document import write_failed
 from ._core._document import write_succeeded
 from ._core._document import writes_settled
+from ._core._history import Revision
+from ._core._history import history_revision
+from ._core._history import start_history
 from ._core._save_request import SaveRequest
 from ._core._save_state import Failed
 from ._core._save_state import Idle

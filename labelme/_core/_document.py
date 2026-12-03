@@ -1,75 +1,21 @@
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Callable
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import NewType
 
 from ._annotation_file import Annotation
+from ._history import History
+from ._history import Revision
+from ._history import can_undo_history
+from ._history import history_revision
+from ._history import history_value
+from ._history import map_history
+from ._history import push_history
+from ._history import restart_history
+from ._history import undo_history
 from ._shape import Shape
 from ._shape import shapes_equal
-
-Revision = NewType("Revision", int)
-
-
-@dataclass(frozen=True)
-class History[T]:
-    entries: tuple[tuple[Revision, T], ...]
-    depth: int
-    next_revision: Revision
-
-
-def start_history[T](*, value: T, depth: int) -> History[T]:
-    return History(
-        entries=((Revision(0), value),),
-        depth=max(depth, 1),
-        next_revision=Revision(1),
-    )
-
-
-def history_value[T](*, history: History[T]) -> T:
-    return history.entries[-1][1]
-
-
-def history_revision[T](*, history: History[T]) -> Revision:
-    return history.entries[-1][0]
-
-
-def can_undo_history[T](*, history: History[T]) -> bool:
-    return len(history.entries) > 1
-
-
-def push_history[T](*, history: History[T], value: T) -> History[T]:
-    entries = (*history.entries, (history.next_revision, value))
-    return dataclasses.replace(
-        history,
-        entries=entries[-history.depth :],
-        next_revision=Revision(history.next_revision + 1),
-    )
-
-
-def undo_history[T](*, history: History[T]) -> History[T]:
-    if not can_undo_history(history=history):
-        raise ValueError("nothing to undo")
-    return dataclasses.replace(history, entries=history.entries[:-1])
-
-
-def map_history[T](*, history: History[T], transform: Callable[[T], T]) -> History[T]:
-    return dataclasses.replace(
-        history,
-        entries=tuple(
-            (revision, transform(value)) for revision, value in history.entries
-        ),
-    )
-
-
-def restart_history[T](*, history: History[T], value: T) -> History[T]:
-    return dataclasses.replace(
-        history,
-        entries=((history.next_revision, value),),
-        next_revision=Revision(history.next_revision + 1),
-    )
 
 
 @dataclass(frozen=True)
