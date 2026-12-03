@@ -414,16 +414,6 @@ def canvas_pixels(*, win: MainWindow) -> NDArray[np.uint8]:
     )
 
 
-def dismiss_active_modal(*, qtbot: QtBot, timeout: int = 3000) -> None:
-    qtbot.waitUntil(
-        lambda: QApplication.activeModalWidget() is not None,
-        timeout=timeout,
-    )
-    dlg = QApplication.activeModalWidget()
-    assert dlg is not None
-    dlg.close()
-
-
 @pytest.fixture()
 def annotated_win(
     *,
