@@ -93,6 +93,9 @@ history.
 
 ## Consequences
 
+- Labelme asks about unsaved changes only once it has read the next Image,
+  right before it replaces or closes the Document, so a Discard always ends
+  with the Document gone.
 - A Document whose Annotation matches the file by content can still have
   unsaved changes. Moving a Shape back by hand is an edit. Undo returns to the
   save point only while that revision is still in the undo history.
