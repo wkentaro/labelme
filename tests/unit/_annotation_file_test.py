@@ -695,32 +695,6 @@ def test_dump_shape_to_json_obj_maps_all_fields() -> None:
     assert shape.other_data == {"source": "human"}
 
 
-@pytest.mark.parametrize(
-    "flags, description, expected_flags, expected_description",
-    [
-        (None, None, {}, ""),
-        ({"occluded": True}, "note", {"occluded": True}, "note"),
-    ],
-    ids=[
-        "none-coalesced",
-        "values-preserved",
-    ],
-)
-def test_dump_shape_to_json_obj_coalesces_optional_flags_and_description(
-    *,
-    flags: dict[str, bool] | None,
-    description: str | None,
-    expected_flags: dict[str, bool],
-    expected_description: str,
-) -> None:
-    shape = Shape(label="cat", flags=flags, description=description)
-
-    json_obj = _dump_shape_to_json_obj(shape=shape)
-
-    assert json_obj["flags"] == expected_flags
-    assert json_obj["description"] == expected_description
-
-
 def test_dump_shape_to_json_obj_requires_label() -> None:
     shape = Shape(label=None)
 

@@ -26,7 +26,7 @@ def format_shape_label(*, shape: Shape) -> str:
     text = shape.label
     if shape.group_id is not None:
         text += f" ({shape.group_id})"
-    enabled_flags = [key for key, value in (shape.flags or {}).items() if value]
+    enabled_flags = [key for key, value in shape.flags.items() if value]
     if enabled_flags:
         text += f" [{', '.join(enabled_flags)}]"
     return text

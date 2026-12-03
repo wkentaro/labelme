@@ -23,7 +23,6 @@ from ._model import Shape
 from ._model import ShapeId
 from ._model import ShapeType
 from ._model import duplicate
-from ._model import equal
 from ._model import geometries_equal
 from ._oriented_rectangle import get_rotation_handle
 from ._oriented_rectangle import oriented_rectangle_arrow_points
@@ -58,7 +57,6 @@ __all__ = [
     "convert",
     "convert_blocker",
     "duplicate",
-    "equal",
     "geometries_equal",
     "get_rotation_handle",
     "image_extent",

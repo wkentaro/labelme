@@ -53,7 +53,7 @@ def with_default_flags(
             dataclasses.replace(
                 shape,
                 flags=get_default_flags(label=shape.label, flags_spec=flags_spec)
-                | (shape.flags or {}),
+                | shape.flags,
             )
         )
     return flagged

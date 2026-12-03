@@ -2540,16 +2540,8 @@ class MainWindow(QtWidgets.QMainWindow):
         edited_fields = [
             field for field in typing.get_args(LabelDialogField) if field not in locked
         ]
-        # A Shape loaded without flags or a description holds None, which the
-        # dialog shows, and returns, as empty.
-        empty: dict[str, object] = {"flags": {}, "description": ""}
         if all(
-            (
-                empty.get(field)
-                if getattr(shape, field) is None
-                else getattr(shape, field)
-            )
-            == getattr(entry, field)
+            getattr(shape, field) == getattr(entry, field)
             for shape in shapes
             for field in edited_fields
         ):
@@ -2812,7 +2804,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 shapes=tuple(
                     dataclasses.replace(
                         shape,
-                        flags=None if shape.flags is None else dict(shape.flags),
+                        flags=dict(shape.flags),
                         other_data=copy.deepcopy(shape.other_data),
                     )
                     for shape in annotation.shapes

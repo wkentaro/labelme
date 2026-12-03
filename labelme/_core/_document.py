@@ -41,8 +41,35 @@ def _holds_shapes(*, document: Document, shapes: tuple[Shape, ...]) -> bool:
     held = annotation(document=document).shapes
     return held is shapes or (
         len(held) == len(shapes)
-        and all(_shape.equal(a=a, b=b) for a, b in zip(held, shapes, strict=True))
+        and all(
+            _unchanged(before=before, after=after)
+            for before, after in zip(held, shapes, strict=True)
+        )
     )
+
+
+def _unchanged(*, before: Shape, after: Shape) -> bool:
+    if before is after:
+        return True
+    return (
+        before.id,
+        before.label,
+        before.group_id,
+        before.shape_type,
+        before.flags,
+        before.description,
+        before.locked,
+        before.other_data,
+    ) == (
+        after.id,
+        after.label,
+        after.group_id,
+        after.shape_type,
+        after.flags,
+        after.description,
+        after.locked,
+        after.other_data,
+    ) and _shape.geometries_equal(a=before, b=after)
 
 
 def apply(*, document: Document, annotation: Annotation) -> Document:

@@ -59,8 +59,8 @@ class Shape:
     label: str | None = None
     group_id: int | None = None
     shape_type: ShapeType = "polygon"
-    flags: dict[str, bool] | None = None
-    description: str | None = None
+    flags: dict[str, bool] = dataclasses.field(default_factory=dict)
+    description: str = ""
     mask: npt.NDArray[np.bool_] | None = None
     points: npt.NDArray[np.float64] = dataclasses.field(
         default_factory=lambda: np.empty((0, 2), dtype=np.float64)
@@ -80,32 +80,6 @@ class Shape:
 
 def duplicate(*, shape: Shape) -> Shape:
     return dataclasses.replace(shape, id=_new_shape_id())
-
-
-def equal(*, a: Shape, b: Shape) -> bool:
-    if a is b:
-        return True
-    if (
-        a.id,
-        a.label,
-        a.group_id,
-        a.shape_type,
-        a.flags or {},
-        a.description or "",
-        a.locked,
-        a.other_data,
-    ) != (
-        b.id,
-        b.label,
-        b.group_id,
-        b.shape_type,
-        b.flags or {},
-        b.description or "",
-        b.locked,
-        b.other_data,
-    ):
-        return False
-    return geometries_equal(a=a, b=b)
 
 
 def geometries_equal(*, a: Shape, b: Shape) -> bool:

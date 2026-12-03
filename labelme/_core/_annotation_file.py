@@ -223,9 +223,9 @@ def _dump_shape_to_json_obj(*, shape: Shape) -> dict[str, Any]:
         label=shape.label,
         points=shape.points.tolist(),
         group_id=shape.group_id,
-        description=shape.description or "",
+        description=shape.description,
         shape_type=shape.shape_type,
-        flags=dict(shape.flags or {}),
+        flags=dict(shape.flags),
         mask=None
         if shape.mask is None
         else _image_codec.img_arr_to_b64(img_arr=shape.mask.astype(np.uint8)),
