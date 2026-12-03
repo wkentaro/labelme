@@ -7,6 +7,7 @@ import pytest
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QMessageBox
+from PySide6.QtWidgets import QWidget
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
@@ -29,20 +30,26 @@ def recovery_messages() -> list[str]:
 def recovery_buttons(
     *,
     qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
     recovery_button_states: dict[QMessageBox.ButtonRole, bool],
     recovery_messages: list[str],
 ) -> Iterator[list[QMessageBox.ButtonRole]]:
     choices = [QMessageBox.ButtonRole.AcceptRole]
     timer = QTimer()
 
+    def record_information(
+        _parent: QWidget, _title: str, text: str
+    ) -> QMessageBox.StandardButton:
+        recovery_messages.append(text)
+        return QMessageBox.StandardButton.Ok
+
+    monkeypatch.setattr(QMessageBox, "information", record_information)
+
     def click_recovery_button() -> None:
         for widget in qapp.topLevelWidgets():
             if not isinstance(widget, QMessageBox) or not widget.isVisible():
                 continue
             recovery_messages.append(widget.text() + widget.informativeText())
-            if widget.standardButtons() == QMessageBox.StandardButton.Ok:
-                widget.button(QMessageBox.StandardButton.Ok).click()
-                continue
             assert widget.defaultButton().text() == "Continue with Defaults"
             assert widget.escapeButton() is widget.defaultButton()
             recovery_button_states.update(

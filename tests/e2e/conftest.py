@@ -152,9 +152,6 @@ def main_win(
 ) -> Generator[MainWinFactory, None, None]:
     created: list[MainWindow] = []
 
-    # Preserve original excepthook so main()'s override is undone after test
-    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
-
     def create(
         *,
         file_or_dir: str | Path | None = None,
@@ -423,16 +420,6 @@ def canvas_pixels(*, win: MainWindow) -> NDArray[np.uint8]:
             QtGui.QImage.Format.Format_RGBA8888
         )
     )
-
-
-def dismiss_active_modal(*, qtbot: QtBot, timeout: int = 3000) -> None:
-    qtbot.waitUntil(
-        lambda: QApplication.activeModalWidget() is not None,
-        timeout=timeout,
-    )
-    dlg = QApplication.activeModalWidget()
-    assert dlg is not None
-    dlg.close()
 
 
 @pytest.fixture()

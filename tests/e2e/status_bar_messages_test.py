@@ -5,7 +5,6 @@ from typing import Final
 
 from PySide6.QtCore import QEvent
 from PySide6.QtCore import QPointF
-from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -14,7 +13,6 @@ from labelme._widgets._canvas import _CanvasMode
 
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
-from .conftest import dismiss_active_modal
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -176,11 +174,10 @@ def test_status_bar_shows_error_message_on_corrupt_file(
     qtbot: QtBot,
     tmp_path: Path,
     pause: bool,
+    critical_messages: list[str],
 ) -> None:
     corrupt_json = tmp_path / "corrupt.json"
     corrupt_json.write_text('{"version": "5.0", "shapes": [')
-
-    QTimer.singleShot(0, lambda: dismiss_active_modal(qtbot=qtbot))
 
     win = main_win(file_or_dir=str(corrupt_json))
     win.show()
@@ -191,5 +188,7 @@ def test_status_bar_shows_error_message_on_corrupt_file(
         substring="Failed to load",
     )
     assert any("Failed to load" in m and str(corrupt_json) in m for m in captured)
+    assert len(critical_messages) == 1
+    assert str(corrupt_json) in critical_messages[0]
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
