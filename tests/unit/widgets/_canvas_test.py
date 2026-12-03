@@ -23,14 +23,12 @@ from pytestqt.qtbot import QtBot
 
 import labelme
 from labelme._config import load_config
+from labelme._core import _shape
 from labelme._core._automation._ai_assist import AiAssistProposal
 from labelme._core._automation._ai_assist import AiAssistSession
 from labelme._core._automation._scaling import UNSCALED
 from labelme._core._shape import Shape
 from labelme._core._shape import ShapeType
-from labelme._core._shape import duplicate_shape
-from labelme._core._shape import shape_vertices
-from labelme._core._shape import with_vertex_moved
 from labelme._osam_worker import InferenceRequest
 from labelme._osam_worker import InferenceResult
 from labelme._widgets import _shape_render
@@ -545,14 +543,14 @@ def test_drag_shapes_rebases_after_edit_preview_and_cursor_reset(
     )
 
     canvas.replace_shapes(
-        shapes=[with_vertex_moved(shape=canvas.shapes[0], i=2, pos=(46, 36))]
+        shapes=[_shape.with_vertex_moved(shape=canvas.shapes[0], i=2, pos=(46, 36))]
     )
     edited = canvas.shapes[0]
     canvas._drag_shapes(
         shapes=canvas.shapes, cursor=QPointF(40, 30), constrain_cursor=True
     )
     assert canvas.shapes[0] is edited
-    canvas.selected_shapes = [duplicate_shape(shape=edited)]
+    canvas.selected_shapes = [_shape.duplicate(shape=edited)]
     canvas._drag_shapes(
         shapes=canvas.selected_shapes, cursor=QPointF(45, 30), constrain_cursor=True
     )
@@ -5612,7 +5610,9 @@ def test_hovered_vertex_paints_over_the_vertex_beside_it(
     _hover_widget_point(canvas=canvas, at=(40, 40))
     pointer = QtCore.QPoint(46, 40)
     with_neighbor = canvas.grab().toImage().pixelColor(pointer)
-    canvas.replace_shapes(shapes=[with_vertex_moved(shape=shape, i=1, pos=(58, 40))])
+    canvas.replace_shapes(
+        shapes=[_shape.with_vertex_moved(shape=shape, i=1, pos=(58, 40))]
+    )
     without_neighbor = canvas.grab().toImage().pixelColor(pointer)
 
     assert canvas._hover.vertex == 0
@@ -5964,7 +5964,7 @@ def test_press_grabs_the_marker_drawn_on_top_under_the_pointer(
     if kind == "vertex":
         assert index is not None
         latest = _latest(canvas=canvas, shape=loaded[owner])
-        assert tuple(shape_vertices(shape=latest)[index]) == (end.x(), end.y())
+        assert tuple(_shape.vertices(shape=latest)[index]) == (end.x(), end.y())
 
 
 @pytest.mark.parametrize(

@@ -11,8 +11,8 @@ from ._model import LINE_POINT_COUNT
 from ._model import MIN_POLYGON_POINT_COUNT
 from ._model import Shape
 from ._model import ShapeType
-from ._model import duplicate_shape
-from ._model import shape_vertices
+from ._model import duplicate
+from ._model import vertices
 
 # Every kind a user can create, in the draw menu's order; "points" is only
 # a circle being drawn.
@@ -126,7 +126,7 @@ def convert_blocker(
     return None
 
 
-def convert_shape(
+def convert(
     *,
     shape: Shape,
     target: ConvertTarget,
@@ -164,7 +164,7 @@ def convert_shape(
             )
         ]
     if shape.shape_type == "rectangle":
-        return [dataclasses.replace(converted, points=shape_vertices(shape=shape))]
+        return [dataclasses.replace(converted, points=vertices(shape=shape))]
     if shape.shape_type == "circle":
         # Deferred: _automation imports _shape, and owns the detail curve.
         from .._automation import compute_polygon_from_circle  # noqa: PLC0415
@@ -211,7 +211,7 @@ def _polygons_from_mask(
     if len(outlines) == 1:
         return [dataclasses.replace(converted, points=outlines[0])]
     return [
-        dataclasses.replace(duplicate_shape(shape=converted), points=points)
+        dataclasses.replace(duplicate(shape=converted), points=points)
         for points in outlines
     ]
 

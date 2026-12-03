@@ -5,9 +5,9 @@ from collections.abc import Iterable
 
 from PySide6 import QtCore
 
+from ._core import _shape
 from ._core._shape import Shape
 from ._core._shape import ShapeId
-from ._core._shape import duplicate_shape
 
 
 class ShapeClipboard(QtCore.QObject):
@@ -28,6 +28,6 @@ class ShapeClipboard(QtCore.QObject):
 
     def paste(self) -> list[tuple[Shape, bool]]:
         return [
-            (duplicate_shape(shape=shape), is_hidden)
+            (_shape.duplicate(shape=shape), is_hidden)
             for shape, is_hidden in self._buffer
         ]

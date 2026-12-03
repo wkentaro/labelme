@@ -127,7 +127,7 @@ def is_full_rectangle(*, shape: Shape) -> bool:
     )
 
 
-def shape_vertices(*, shape: Shape) -> npt.NDArray[np.float64]:
+def vertices(*, shape: Shape) -> npt.NDArray[np.float64]:
     if not is_full_rectangle(shape=shape):
         return shape.points
     x_sources, y_sources = _RECTANGLE_CORNER_SOURCES.T
@@ -151,11 +151,11 @@ def with_vertex_moved(*, shape: Shape, i: int, pos: npt.ArrayLike) -> Shape:
     return dataclasses.replace(shape, points=points)
 
 
-def duplicate_shape(*, shape: Shape) -> Shape:
+def duplicate(*, shape: Shape) -> Shape:
     return dataclasses.replace(shape, id=_new_shape_id())
 
 
-def shapes_equal(*, a: Shape, b: Shape) -> bool:
+def equal(*, a: Shape, b: Shape) -> bool:
     if a is b:
         return True
     if (

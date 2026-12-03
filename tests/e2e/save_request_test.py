@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 
 from labelme._app import MainWindow
+from labelme._core import _document
 from labelme._core._annotation_file import read_annotation_file
-from labelme._core._document import document_annotation
 from labelme._core._save_request import write_save_request
 from labelme._core._shape import Shape
 
@@ -28,7 +28,7 @@ def test_save_request_owns_mutable_annotation_data(
         other_data={"custom": [1]},
     )
     win._commit_shapes(shapes=[shape])
-    document_annotation(document=open_document(win)).other_data["custom"] = [2]
+    _document.annotation(document=open_document(win)).other_data["custom"] = [2]
     path = tmp_path / "request.json"
     request = win._capture_save_request(label_path=str(path))
     with pytest.raises(ValueError):
@@ -38,7 +38,7 @@ def test_save_request_owns_mutable_annotation_data(
         shape.mask[:] = False
     shape.flags["checked"] = False
     shape.other_data["custom"].append(3)
-    document_annotation(document=open_document(win)).other_data["custom"].append(4)
+    _document.annotation(document=open_document(win)).other_data["custom"].append(4)
     write_save_request(request=request)
     restored = read_annotation_file(filename=str(path))
     assert restored.shapes[0].points.tolist() == [[0, 0], [2, 2]]

@@ -13,7 +13,7 @@ from PySide6.QtCore import QTimer
 from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
-from labelme._core._document import document_annotation
+from labelme._core import _document
 
 from ..conftest import close_or_pause
 from .conftest import has_unsaved_changes
@@ -117,14 +117,14 @@ def test_cancelling_locate_keeps_session_and_annotation_file(
 ) -> None:
     annotation = tmp_path / "annotation.json"
     original_bytes = _write_annotation_with_missing_image(path=annotation)
-    session_before = document_annotation(document=open_document(raw_win))
+    session_before = _document.annotation(document=open_document(raw_win))
 
     _answer_dialog_and_file_chooser(
         monkeypatch=monkeypatch, locate=locate, chosen_path=""
     )
     assert not raw_win._load_file(image_or_label_path=str(annotation))
 
-    assert document_annotation(document=open_document(raw_win)) is session_before
+    assert _document.annotation(document=open_document(raw_win)) is session_before
     assert annotation.read_bytes() == original_bytes
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
@@ -143,14 +143,14 @@ def test_locating_image_of_another_size_is_refused(
     PIL.Image.new("RGB", (20, 10)).save(other_size_image)
     annotation = tmp_path / "annotation.json"
     original_bytes = _write_annotation_with_missing_image(path=annotation)
-    session_before = document_annotation(document=open_document(raw_win))
+    session_before = _document.annotation(document=open_document(raw_win))
 
     _answer_dialog_and_file_chooser(
         monkeypatch=monkeypatch, locate=True, chosen_path=str(other_size_image)
     )
     assert not raw_win._load_file(image_or_label_path=str(annotation))
 
-    assert document_annotation(document=open_document(raw_win)) is session_before
+    assert _document.annotation(document=open_document(raw_win)) is session_before
     assert annotation.read_bytes() == original_bytes
     assert "imageHeight mismatch" in critical_messages[0]
 
@@ -171,7 +171,7 @@ def test_failed_repair_write_reports_the_annotation_file(
     shutil.copy(data_path / "raw" / "2011_000003.jpg", located_image)
     annotation = tmp_path / "annotation.json"
     original_bytes = _write_annotation_with_missing_image(path=annotation)
-    session_before = document_annotation(document=open_document(raw_win))
+    session_before = _document.annotation(document=open_document(raw_win))
 
     def fail_replace(*_args: object, **_kwargs: object) -> None:
         raise PermissionError("read-only folder")
@@ -182,7 +182,7 @@ def test_failed_repair_write_reports_the_annotation_file(
     )
     assert not raw_win._load_file(image_or_label_path=str(annotation))
 
-    assert document_annotation(document=open_document(raw_win)) is session_before
+    assert _document.annotation(document=open_document(raw_win)) is session_before
     assert annotation.read_bytes() == original_bytes
     assert str(annotation) in critical_messages[0]
     assert "read-only folder" in critical_messages[0]
@@ -206,14 +206,14 @@ def test_located_image_is_not_written_when_annotation_is_invalid(
     original_bytes = _write_annotation_with_missing_image(
         path=annotation, points=((10.0, 10.0),)
     )
-    session_before = document_annotation(document=open_document(raw_win))
+    session_before = _document.annotation(document=open_document(raw_win))
 
     _answer_dialog_and_file_chooser(
         monkeypatch=monkeypatch, locate=True, chosen_path=str(located_image)
     )
     assert not raw_win._load_file(image_or_label_path=str(annotation))
 
-    assert document_annotation(document=open_document(raw_win)) is session_before
+    assert _document.annotation(document=open_document(raw_win)) is session_before
     assert annotation.read_bytes() == original_bytes
     assert "shapes[0]" in critical_messages[0]
 
@@ -234,7 +234,7 @@ def test_located_image_is_not_written_when_large_image_is_declined(
     PIL.Image.new("RGB", size).save(located_image)
     annotation = tmp_path / "annotation.json"
     original_bytes = _write_annotation_with_missing_image(path=annotation, size=size)
-    session_before = document_annotation(document=open_document(raw_win))
+    session_before = _document.annotation(document=open_document(raw_win))
     declined: list[object] = []
 
     def decline(**kwargs: object) -> bool:
@@ -249,7 +249,7 @@ def test_located_image_is_not_written_when_large_image_is_declined(
     assert not raw_win._load_file(image_or_label_path=str(annotation))
 
     assert declined == [1]
-    assert document_annotation(document=open_document(raw_win)) is session_before
+    assert _document.annotation(document=open_document(raw_win)) is session_before
     assert annotation.read_bytes() == original_bytes
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)

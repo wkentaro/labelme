@@ -5,8 +5,8 @@ import dataclasses
 import numpy as np
 import pytest
 
+from labelme._core import _shape
 from labelme._core._shape import Shape
-from labelme._core._shape import with_vertex_moved
 from labelme._shape_clipboard import ShapeClipboard
 
 
@@ -50,7 +50,7 @@ def test_store_keeps_the_values_given_at_store_time() -> None:
     source = _make_polygon()
     clipboard.store(shapes=[source], hidden=())
 
-    with_vertex_moved(shape=source, i=0, pos=(99.0, 99.0))
+    _shape.with_vertex_moved(shape=source, i=0, pos=(99.0, 99.0))
     dataclasses.replace(source, label="edited")
 
     ((pasted, _),) = clipboard.paste()
