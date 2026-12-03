@@ -17,6 +17,7 @@ import pytest
 from osam import _registry
 from PySide6 import QtWidgets
 from PySide6.QtCore import QEvent
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QCursor
 from PySide6.QtGui import QGuiApplication
@@ -61,6 +62,81 @@ def pytest_configure(config: pytest.Config) -> None:  # noqa: GR005 -- pluggy ca
         # A desktop theme such as gtk3 changes fonts and key handling, so
         # offscreen runs would differ from CI.
         os.environ.pop("QT_QPA_PLATFORMTHEME", None)
+
+
+def _refuse_static_dialog(*, name: str) -> Callable[..., object]:
+    def refuse(*args: object, **_kwargs: object) -> object:
+        texts = tuple(arg for arg in args if isinstance(arg, str))
+        raise AssertionError(
+            f"{name}{texts!r} opened with no answer; patch it in the test"
+        )
+
+    return refuse
+
+
+def _exec_with_deadline(*, original: Callable[..., object]) -> Callable[..., object]:
+    timeout_ms = 10_000
+
+    def exec_(self: QWidget, /, *args: object) -> object:
+        unanswered: list[str] = []
+
+        def give_up() -> None:
+            texts = [self.windowTitle()]
+            if isinstance(self, QtWidgets.QMessageBox):
+                texts.append(self.text())
+            unanswered.append(f"{type(self).__name__}{tuple(filter(None, texts))!r}")
+            self.close()
+
+        deadline = QTimer(singleShot=True, interval=timeout_ms)
+        deadline.timeout.connect(give_up)
+        deadline.start()
+        result = original(self, *args)
+        deadline.stop()
+        if unanswered:
+            raise AssertionError(
+                f"{unanswered[0]} stayed open for {timeout_ms} ms with no answer"
+            )
+        return result
+
+    return exec_
+
+
+@pytest.fixture(autouse=True)
+def _fail_on_unanswered_dialog(*, monkeypatch: pytest.MonkeyPatch) -> None:
+    static_dialogs = {
+        QtWidgets.QMessageBox: (
+            "about",
+            "aboutQt",
+            "critical",
+            "information",
+            "question",
+            "warning",
+        ),
+        QtWidgets.QFileDialog: (
+            "getExistingDirectory",
+            "getExistingDirectoryUrl",
+            "getOpenFileName",
+            "getOpenFileNames",
+            "getOpenFileUrl",
+            "getOpenFileUrls",
+            "getSaveFileName",
+            "getSaveFileUrl",
+        ),
+        QtWidgets.QInputDialog: (
+            "getDouble",
+            "getInt",
+            "getItem",
+            "getMultiLineText",
+            "getText",
+        ),
+    }
+    for cls, names in static_dialogs.items():
+        for name in names:
+            monkeypatch.setattr(
+                cls, name, _refuse_static_dialog(name=f"{cls.__name__}.{name}")
+            )
+    for cls in (QtWidgets.QDialog, QtWidgets.QMenu):
+        monkeypatch.setattr(cls, "exec", _exec_with_deadline(original=cls.exec))
 
 
 @pytest.fixture(autouse=True)
