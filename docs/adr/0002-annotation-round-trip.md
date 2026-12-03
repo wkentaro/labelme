@@ -86,7 +86,9 @@ hierarchy. The names above are the ones in use when each decision was made.
 
 ## Amendment (2026-12): the Document holds the live Annotation
 
-The deferred option above is now done. The Qt widgets are no longer the
+Part of the deferred option above is done. The Qt widgets are no longer the
 source of truth during editing. The open Image's Annotation and its undo
 history live in the Qt-free `Document`, and the widgets render it and report
-edits. ADR 0011 records that decision.
+edits. ADR 0011 records that decision. The rest is not done. The widgets did
+not move to Qt model/view, and the window still keeps `canvas.shapes` and the
+Shape List in step by loading Shapes into both.

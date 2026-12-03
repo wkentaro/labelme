@@ -7,30 +7,39 @@ The window applies the edit, replaces its Document, and shows the unsaved
 changes in the title and the Save action. The widgets do not hold the
 Annotation.
 
-The Document has unsaved changes when its current revision differs from the
-revision the Annotation File holds. Labelme never compares Annotation contents
-to decide this. It follows the clean-state rule of Qt's `QUndoStack`
+The Document has unsaved changes when its current revision is not its save
+point, the revision Labelme counts as clean. Labelme never compares Annotation
+contents to decide this. It follows the clean-state rule of Qt's `QUndoStack`
 (`setClean`) and AppKit's `NSDocument` change count.
 
 ## The rule
 
 Each entry in the undo history carries a `Revision`. Revisions only grow, so
-an undone revision is never reused. `Document.saved` names the revision the
-Annotation File holds, or is `None` when Labelme no longer knows what the file
-holds. `has_unsaved_changes` is true when the Document is not discarded and
-either a write is in flight or the current revision is not `saved`.
+an undone revision is never reused. `Document.saved` is the save point, or
+`None` when no revision is clean. It does not need an Annotation File. A bare
+Image and an Image after Delete File have one too. `has_unsaved_changes` is
+false while `discarded` is set. Otherwise it is true when `writing` is set or
+the current revision is not `saved`.
 
-- Opening an Image sets `saved` to its first revision. Shapes carried over
-  from the previous Image leave `saved` at `None`, because no file holds them.
+- Opening an Image sets `saved` to its first revision, with or without an
+  Annotation File. Shapes carried over by Keep Previous Annotation leave
+  `saved` at `None`, because no file holds them.
 - A successful write sets `saved` to the revision it wrote, even when the user
   has edited since.
-- Any failed write sets `saved` to `None`, so only a load, Delete File, or a
-  later successful write makes the Document clean again.
+- A failed write sets `saved` to `None` and clears `discarded`, even with no
+  edit. Only a load, Delete File, or a later successful write makes the
+  Document clean again.
 - Delete File restarts the history at a new revision that is clean and has no
   undo steps.
-- Discard hides unsaved changes until the next edit or Undo.
-- `writing` stays true while the writer has work in flight. Undo during a
-  write therefore keeps unsaved changes and Auto Save writes again.
+- `writing` stays true while the writer has work in flight. Undo back to
+  `saved` during a write therefore keeps unsaved changes, and Auto Save writes
+  again.
+- Discard in the unsaved-changes prompt sets `discarded` when the prompt comes
+  from opening a folder or dropping an Image, where the Document can stay open
+  afterward. It leaves `saved` as it was. The next edit, Undo, or failed write
+  clears `discarded`. Every other prompt relies on the load that follows to
+  replace the Document. If that load fails, the old Document keeps its unsaved
+  changes.
 
 An edit equal to the current Annotation adds no revision. Toggling an image
 Flag is an undo step. Hiding or showing a Shape is not. The window keeps the
@@ -43,11 +52,13 @@ hidden Shapes as a set of `ShapeId`s outside the history.
   Shapes, the Flags dock, and the save destination matched a `FileContents`
   copy of the last save. On `main` at `61175c61`, each case below needed its
   own handling, and a comparison alone gets it wrong:
+
   - Moving a Shape and moving it back by hand stays unsaved, as in Qt and
     AppKit. A comparison calls it clean.
-  - A failed Save As followed by Undo stays unsaved. A comparison calls it
-    clean, though the Save As target holds nothing.
-  - Discard followed by a load that opens nothing is clean while the edits
+  - A failed Save As stays unsaved, with or without an edit or Undo. A
+    comparison calls it clean when the shown Annotation matches the last
+    save, though the Save As target did not receive it.
+  - Discard while opening a folder with no Images is clean while the edits
     are still shown. A comparison calls it unsaved, because the shown edits
     differ from the file.
   - Undo while Auto Save is writing must stay unsaved and write again, or the
@@ -57,13 +68,15 @@ hidden Shapes as a set of `ShapeId`s outside the history.
   - Loading normalizes the Annotation (configured Flags, Shape Flag defaults
     from `label_flags`) and may carry image data, so neither the Annotation
     as read nor an empty Annotation is a correct baseline.
-  - `==` on a dataclass that holds numpy arrays raises `ValueError`, so a
-    comparison needs a hand-written equality for every field.
+  - `Shape` holds NumPy arrays and sets `eq=False`, so `==` compares Shapes
+    by identity. A content comparison has to go through the hand-written
+    `shapes_equal`.
 
   A revision mark answers each case from one rule. The tests in
   `tests/unit/_document_test.py` and the e2e tests in
   `tests/e2e/unsaved_changes_test.py`, `save_error_handling_test.py`, and
   `background_save_test.py` pin them.
+
 - **Keep the widgets as the source of truth** (rejected). ADR 0002 deferred
   making the Annotation the live aggregate root. Keeping the widgets in charge
   needed a backup copy of the Shapes for undo and a separate saved copy for
