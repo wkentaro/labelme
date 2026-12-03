@@ -22,24 +22,24 @@ changes:
 - `writing` is true while the writer has work in flight.
 - `discarded` is set by a Discard.
 
-`has_unsaved_changes` is false while `discarded` is set. Otherwise it is true
+`_document.has_unsaved_changes` is false while `discarded` is set. Otherwise it is true
 when `writing` is set or the current revision is not `saved`.
 
 The functions in `labelme/_core/_document.py` change these fields:
 
-- `apply_annotation` pushes a new revision and clears `discarded`. For an
+- `_document.apply` pushes a new revision and clears `discarded`. For an
   Annotation equal to the current one it returns the Document unchanged.
-- `undo_document` drops the newest revision and clears `discarded`. Undo back
+- `_document.undo` drops the newest revision and clears `discarded`. Undo back
   to `saved` while `writing` is set keeps unsaved changes, so Auto Save writes
   again.
-- `write_succeeded` sets `saved` to the revision it wrote, even when the user
+- `_document.write_succeeded` sets `saved` to the revision it wrote, even when the user
   has edited since.
-- `write_failed` sets `saved` to `None` and clears `discarded`, even with no
+- `_document.write_failed` sets `saved` to `None` and clears `discarded`, even with no
   edit. No Undo returns to a clean revision after that.
-- `restart_document`, used by Delete File, restarts the history at a new
+- `_document.restart`, used by Delete File, restarts the history at a new
   revision with no undo steps and sets `saved` to it.
-- `discard_document` sets `discarded` and leaves `saved` as it was.
-- `start_write` and `writes_settled` set and clear `writing`.
+- `_document.discard` sets `discarded` and leaves `saved` as it was.
+- `_document.start_write` and `_document.writes_settled` set and clear `writing`.
 
 The window builds a new `Document` when it opens an Image. `saved` starts at
 the first revision, with or without an Annotation File, or at `None` when Keep
@@ -79,7 +79,7 @@ history.
     as read nor an empty Annotation is a correct baseline.
   - `Shape` holds NumPy arrays and sets `eq=False`, so `==` compares Shapes
     by identity. A content comparison has to go through the hand-written
-    `shapes_equal`.
+    `_shape.equal`.
 
   A revision mark answers each case from one rule. The tests in
   `tests/unit/_document_test.py` and the e2e tests in
@@ -96,10 +96,10 @@ history.
 - A Document whose Annotation matches the file by content can still have
   unsaved changes. Moving a Shape back by hand is an edit. Undo returns to the
   save point only while that revision is still in the undo history.
-- Every change that should be undoable goes through `apply_annotation`. A
+- Every change that should be undoable goes through `_document.apply`. A
   widget that changes the Annotation on its own bypasses both undo and unsaved
   changes.
 - Because `Shape` is a frozen value with a `ShapeId`, history entries share
   every Shape an edit did not touch.
-- Content comparison remains in one place only: `apply_annotation` uses it to
+- Content comparison remains in one place only: `_document.apply` uses it to
   drop an edit that changes nothing. It never decides unsaved changes.
