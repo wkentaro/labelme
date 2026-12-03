@@ -18,6 +18,7 @@ from labelme._core import _label_path
 
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
+from .conftest import mark_saved
 from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -172,7 +173,7 @@ def test_opened_annotation_file_leaves_the_folders_annotation_folder(
     qtbot.keyRelease(canvas, Qt.Key.Key_Right)
     win._save_annotation_file(save_as=False)
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
-    win.mark_clean()
+    mark_saved(win)
 
     assert not (remembered / opened.name).exists()
     assert opened.read_bytes() != opened_before
@@ -285,7 +286,7 @@ def test_failed_folder_open_keeps_another_images_annotation_file(
     )
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     # A dirty window would block teardown on the Unsaved Changes dialog.
-    win.mark_clean()
+    mark_saved(win)
     for name in ["a.json", "a.jpg.json"]:
         assert json.loads((first_images / name).read_text()) == foreign
 
@@ -725,7 +726,7 @@ def test_images_sharing_a_stem_keep_their_own_annotation_files(
     assert (images / "x.json").read_text() == taken
     assert (images / "x.png.json").read_text() == taken
     # Closing must not stop on the unsaved changes the failed save left.
-    win.mark_clean()
+    mark_saved(win)
 
 
 def test_same_named_images_in_subfolders_keep_separate_annotations(

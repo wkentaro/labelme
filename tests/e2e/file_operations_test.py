@@ -18,6 +18,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import open_document
 from .conftest import relabel_first_shape
 from .conftest import select_shape
@@ -256,7 +257,7 @@ def test_failed_delete_preserves_annotation_and_reports_error(
     assert annotated_win._actions.delete_file.isEnabled()
     assert len(critical_messages) == 1
     assert "read-only directory" in critical_messages[0]
-    annotated_win.mark_clean()
+    mark_saved(annotated_win)
 
 
 def test_delete_file_respects_output_dir(

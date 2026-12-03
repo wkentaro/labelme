@@ -32,6 +32,7 @@ from .conftest import drag_canvas
 from .conftest import has_unsaved_changes
 from .conftest import hover_widget_pos
 from .conftest import image_to_widget_pos
+from .conftest import mark_saved
 from .conftest import schedule_on_dialog
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -1219,7 +1220,7 @@ def test_double_click_on_shape_edits_label(
     assert item.text() == new_label
     assert has_unsaved_changes(annotated_win)
 
-    annotated_win.mark_clean()
+    mark_saved(annotated_win)
     close_or_pause(qtbot=qtbot, widget=annotated_win, pause=pause)
 
 
@@ -1342,7 +1343,7 @@ def test_square_creation_resize_save_and_reopen(
     restored = reopened._canvas_widgets.canvas.shapes[0]
     np.testing.assert_allclose(restored.points, [(40, 40), (80, 80)])
     assert restored.label == "square"
-    raw_win.mark_clean()
+    mark_saved(raw_win)
     raw_win.close()
     close_or_pause(qtbot=qtbot, widget=reopened, pause=pause)
 

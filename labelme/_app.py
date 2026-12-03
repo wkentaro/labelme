@@ -1945,11 +1945,6 @@ class MainWindow(QtWidgets.QMainWindow):
             self._save_writer.idle.disconnect(dialog.accept)
             dialog.deleteLater()
 
-    def mark_clean(self) -> None:
-        if self._document is not None:
-            self._document = _document.discard(document=self._document)
-        self._sync_unsaved_changes()
-
     def _sync_unsaved_changes(self) -> None:
         self._sync_edit_actions()
         self._actions.save.setEnabled(self._has_unsaved_changes())
@@ -4202,7 +4197,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _close_open_image(self) -> None:
         self._remember_current_viewport()
         self.reset_state()
-        self.mark_clean()
+        self._sync_unsaved_changes()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
         self._actions.image.setEnabled(False)
         self._canvas_widgets.canvas.setEnabled(False)

@@ -17,6 +17,7 @@ from labelme._widgets import LabelDialogEntry
 from .conftest import MainWinFactory
 from .conftest import click_canvas_fraction
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import show_window_and_wait_for_imagedata
 
 
@@ -261,7 +262,7 @@ def test_visibility_actions_follow_last_shape_and_restore(
     )
     shape = Shape(label="point", shape_type="point", points=np.array([[20.0, 20.0]]))
     win._insert_shapes(copies=[(shape, False)])
-    win.mark_clean()
+    mark_saved(win)
     assert all(action.isEnabled() for action in visibility_actions)
 
     if clear_by == "undo":
@@ -269,7 +270,7 @@ def test_visibility_actions_follow_last_shape_and_restore(
     else:
         monkeypatch.setattr(win, "_confirm_deletion", lambda **_kwargs: True)
         win.delete_selected_shapes()
-    win.mark_clean()
+    mark_saved(win)
     assert len(win._docks.label_list) == 0
     assert all(not action.isEnabled() for action in visibility_actions)
     assert win._actions.save_as.isEnabled()
@@ -278,7 +279,7 @@ def test_visibility_actions_follow_last_shape_and_restore(
         win._actions.undo.trigger()
     else:
         win._insert_shapes(copies=[(shape, False)])
-    win.mark_clean()
+    mark_saved(win)
     assert len(win._docks.label_list) == 1
     assert all(action.isEnabled() for action in visibility_actions)
     canvas = win._canvas_widgets.canvas
@@ -288,7 +289,7 @@ def test_visibility_actions_follow_last_shape_and_restore(
     assert canvas._is_visible(shape=canvas.shapes[0])
     win._actions.toggle_all.trigger()
     assert not canvas._is_visible(shape=canvas.shapes[0])
-    win.mark_clean()
+    mark_saved(win)
 
 
 @pytest.mark.parametrize("keep_prev", [False, True])
@@ -316,7 +317,7 @@ def test_drawing_tool_survives_file_transitions(
     )
 
     assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000003.jpg"))
-    win.mark_clean()
+    mark_saved(win)
     assert len(canvas.shapes) == (5 if keep_prev else 0)
     assert canvas.create_mode == tool
     assert canvas.mode == drawing_mode
@@ -343,7 +344,7 @@ def test_drawing_tool_survives_file_transitions(
     assert win._actions.edit_mode.isChecked()
     assert all(action.isEnabled() for _, action in win._actions.draw)
     assert not any(action.isChecked() for _, action in win._actions.draw)
-    win.mark_clean()
+    mark_saved(win)
 
 
 @pytest.mark.parametrize("auto_save", [False, True])
@@ -358,7 +359,7 @@ def test_delete_file_follows_carried_annotation_save_state(
     labels = [shape.label for shape in win._canvas_widgets.canvas.shapes]
     image_path = data_path / "raw/2011_000003.jpg"
     assert win._load_file(image_or_label_path=str(image_path))
-    win.mark_clean()
+    mark_saved(win)
     assert [shape.label for shape in win._canvas_widgets.canvas.shapes] == labels
     qtbot.waitUntil(lambda: not win._save_writer.is_busy)
     assert image_path.with_suffix(".json").exists() == auto_save

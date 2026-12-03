@@ -208,59 +208,6 @@ def test_document_added_flags_reach_every_revision_without_unsaved_changes() -> 
     assert not _document.has_unsaved_changes(document=undone)
 
 
-def test_document_discard_keeps_what_the_file_holds() -> None:
-    discarded = _document.discard(
-        document=_edited(document=_loaded(_make_shape()), x=5.0)
-    )
-
-    assert not _document.has_unsaved_changes(document=discarded)
-    assert not _document.has_unsaved_changes(
-        document=_document.undo(document=discarded)
-    )
-
-
-def test_document_an_edit_after_discard_is_unsaved() -> None:
-    discarded = _document.discard(
-        document=_edited(document=_loaded(_make_shape()), x=5.0)
-    )
-
-    assert _document.has_unsaved_changes(document=_edited(document=discarded, x=9.0))
-
-
-def test_document_undo_after_discard_to_an_unsaved_revision_is_unsaved() -> None:
-    edited = _edited(document=_loaded(_make_shape()), x=5.0)
-
-    discarded = _document.discard(document=_edited(document=edited, x=9.0))
-
-    assert _document.has_unsaved_changes(document=_document.undo(document=discarded))
-
-
-def test_document_a_failed_write_after_discard_is_unsaved() -> None:
-    discarded = _document.discard(
-        document=_edited(document=_loaded(_make_shape()), x=5.0)
-    )
-
-    assert _document.has_unsaved_changes(
-        document=_document.write_failed(document=discarded)
-    )
-
-
-def test_document_a_write_after_discard_and_restart_is_unsaved() -> None:
-    discarded = _document.discard(
-        document=_edited(document=_loaded(_make_shape()), x=5.0)
-    )
-    restarted = _document.restart(
-        document=discarded, annotation=_with_shapes(document=discarded, shapes=[])
-    )
-
-    writing = _document.start_write(document=restarted)
-
-    assert _document.has_unsaved_changes(document=writing)
-    assert not _document.has_unsaved_changes(
-        document=_document.writes_settled(document=writing)
-    )
-
-
 def test_document_added_flags_keep_the_value_an_annotation_holds() -> None:
     loaded = _loaded(_make_shape())
     flagged = dataclasses.replace(

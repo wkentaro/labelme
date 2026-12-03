@@ -16,6 +16,7 @@ from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import nudge_shape_right
 from .conftest import open_document
 from .conftest import select_shape
@@ -118,7 +119,7 @@ def test_undo_on_carried_shapes_keeps_them_unsaved(
 
     is_changed = has_unsaved_changes(win)
     # A dirty window would block teardown on the Unsaved Changes dialog.
-    win.mark_clean()
+    mark_saved(win)
     assert is_changed
 
 
@@ -146,7 +147,7 @@ def test_undo_to_what_a_late_save_wrote_is_clean(
     win.undo_shape_edit()
     states.append(has_unsaved_changes(win))
     # A dirty window would block teardown on the Unsaved Changes dialog.
-    win.mark_clean()
+    mark_saved(win)
     # Back to the late write is clean; past it, to the loaded file, is not.
     assert states == [True, False, True]
 
@@ -186,30 +187,6 @@ def test_undo_after_a_failed_save_as_keeps_the_unsaved_mark(
     assert win._status_bar.retry.isVisible()
 
 
-def test_undo_to_discarded_shapes_keeps_the_unsaved_mark(
-    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path, tmp_path: Path
-) -> None:
-    win = main_win(
-        file_or_dir=str(data_path / "annotated/2011_000003.json"),
-        config_overrides=dict(auto_save=False),
-        output_dir=str(tmp_path),
-    )
-    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
-    canvas = win._canvas_widgets.canvas
-    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
-    qtbot.keyClick(canvas, Qt.Key.Key_Right)
-    # Discarding to open a folder clears the mark but keeps the Shapes open.
-    win.mark_clean()
-    qtbot.keyClick(canvas, Qt.Key.Key_Right)
-
-    # Back to the discarded Shapes, which the file does not hold.
-    win.undo_shape_edit()
-
-    is_changed = has_unsaved_changes(win)
-    win.mark_clean()
-    assert is_changed
-
-
 def test_undo_past_a_manual_save_keeps_the_unsaved_mark(
     *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
 ) -> None:
@@ -228,7 +205,7 @@ def test_undo_past_a_manual_save_keeps_the_unsaved_mark(
 
     is_changed = has_unsaved_changes(win)
     # A dirty window would block teardown on the Unsaved Changes dialog.
-    win.mark_clean()
+    mark_saved(win)
     assert is_changed
 
 
@@ -257,5 +234,5 @@ def test_undo_after_deleting_the_file_keeps_the_unsaved_mark(
     win.undo_shape_edit()
 
     is_changed = has_unsaved_changes(win)
-    win.mark_clean()
+    mark_saved(win)
     assert is_changed

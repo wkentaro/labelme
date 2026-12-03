@@ -27,6 +27,7 @@ from labelme._widgets import LabelDialogEntry
 from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import mark_saved
 from .conftest import show_window_and_wait_for_imagedata
 
 # Smallest available model (~40MB) keeps the network suite fast.
@@ -105,7 +106,7 @@ def test_labeling_ai_lands_preserves_generated_group(
     assert [shape.label for shape in labeled] == ["land", "land"]
     assert [shape.group_id for shape in labeled] == [1, 1]
 
-    win.mark_clean()
+    mark_saved(win)
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 

@@ -20,6 +20,7 @@ from ..conftest import close_or_pause
 from .conftest import MainWinFactory
 from .conftest import draw_and_commit_polygon
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
 
@@ -231,7 +232,7 @@ def test_drop_with_unsaved_changes_adds_nothing_on_cancel(
     assert len(asked) == 1
     assert win.image_list == image_list
     assert has_unsaved_changes(win)
-    win.mark_clean()
+    mark_saved(win)
 
 
 def test_drop_of_an_unreadable_image_shows_the_error_without_asking(
@@ -281,4 +282,4 @@ def test_drop_of_an_already_listed_image_does_not_ask(
 
     assert asked == []
     assert has_unsaved_changes(win)
-    win.mark_clean()
+    mark_saved(win)

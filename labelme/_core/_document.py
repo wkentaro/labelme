@@ -19,7 +19,6 @@ class Document:
     history: History[Annotation]
     saved: Revision | None
     writing: bool = False
-    discarded: bool = False
 
 
 def annotation(*, document: Document) -> Annotation:
@@ -31,8 +30,6 @@ def revision(*, document: Document) -> Revision:
 
 
 def has_unsaved_changes(*, document: Document) -> bool:
-    if document.discarded:
-        return False
     return document.writing or revision(document=document) != document.saved
 
 
@@ -61,13 +58,12 @@ def apply(*, document: Document, annotation: Annotation) -> Document:
     return dataclasses.replace(
         document,
         history=_history.push(history=document.history, value=annotation),
-        discarded=False,
     )
 
 
 def undo(*, document: Document) -> Document:
     return dataclasses.replace(
-        document, history=_history.undo(history=document.history), discarded=False
+        document, history=_history.undo(history=document.history)
     )
 
 
@@ -77,7 +73,6 @@ def restart(*, document: Document, annotation: Annotation) -> Document:
         document,
         history=history,
         saved=_history.revision(history=history),
-        discarded=False,
     )
 
 
@@ -92,10 +87,6 @@ def add_flags(*, document: Document, keys: Iterable[str]) -> Document:
     return dataclasses.replace(document, history=history)
 
 
-def discard(*, document: Document) -> Document:
-    return dataclasses.replace(document, discarded=True)
-
-
 def start_write(*, document: Document) -> Document:
     return dataclasses.replace(document, writing=True)
 
@@ -105,7 +96,7 @@ def write_succeeded(*, document: Document, path: str, revision: Revision) -> Doc
 
 
 def write_failed(*, document: Document) -> Document:
-    return dataclasses.replace(document, saved=None, discarded=False)
+    return dataclasses.replace(document, saved=None)
 
 
 def writes_settled(*, document: Document) -> Document:

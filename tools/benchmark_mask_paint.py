@@ -132,7 +132,7 @@ def main() -> None:
                 }
             )
         )
-        win.mark_clean()
+        win.reset_state()
         win.close()
 
 
