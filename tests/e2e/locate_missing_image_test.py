@@ -16,8 +16,10 @@ from labelme._app import MainWindow
 from labelme._core import _document
 
 from ..conftest import close_or_pause
+from .conftest import MainWinFactory
 from .conftest import has_unsaved_changes
 from .conftest import open_document
+from .conftest import show_window_and_wait_for_imagedata
 
 
 def _write_annotation_with_missing_image(
@@ -203,6 +205,75 @@ def test_failed_repair_write_opens_the_image_with_unsaved_changes(
     assert [s["label"] for s in saved["shapes"]] == ["box"]
 
     close_or_pause(qtbot=qtbot, widget=raw_win, pause=pause)
+
+
+@pytest.mark.parametrize("recovery", ["retry", "save", "replaced-by-another-image"])
+def test_failed_repair_write_recovers_beside_an_image_with_the_missing_name(
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    qtbot: QtBot,
+    main_win: MainWinFactory,
+    data_path: Path,
+    tmp_path: Path,
+    critical_messages: list[str],
+    pause: bool,
+    recovery: str,
+) -> None:
+    win = main_win(file_or_dir=str(data_path / "raw/2011_000003.jpg"))
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    located_image = tmp_path / "moved" / "located.jpg"
+    located_image.parent.mkdir()
+    shutil.copy(data_path / "raw" / "2011_000003.jpg", located_image)
+    shutil.copy(
+        data_path / "raw" / "2011_000006.jpg", located_image.parent / "absent.jpg"
+    )
+    annotation = tmp_path / "annotation.json"
+    _write_annotation_with_missing_image(path=annotation)
+
+    replace = os.replace
+
+    def fail_replace(*_args: object, **_kwargs: object) -> None:
+        raise PermissionError("read-only folder")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    _answer_dialog_and_file_chooser(
+        monkeypatch=monkeypatch, locate=True, chosen_path=str(located_image)
+    )
+    assert win._load_file(image_or_label_path=str(annotation))
+    assert has_unsaved_changes(win)
+    monkeypatch.setattr(os, "replace", replace)
+
+    if recovery == "replaced-by-another-image":
+        other_image = tmp_path / "other.jpg"
+        shutil.copy(data_path / "raw" / "2011_000006.jpg", other_image)
+        data = json.loads(annotation.read_text(encoding="utf-8"))
+        data["imagePath"] = other_image.name
+        replaced = json.dumps(data)
+        annotation.write_text(replaced, encoding="utf-8")
+
+        win._status_bar.retry.click()
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+
+        assert has_unsaved_changes(win)
+        assert "another Image" in win._status_bar.save.toolTip()
+        assert annotation.read_text(encoding="utf-8") == replaced
+        win.mark_clean()
+        close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+        return
+
+    if recovery == "retry":
+        win._status_bar.retry.click()
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    else:
+        win._actions.save.trigger()
+
+    assert not has_unsaved_changes(win), win._status_bar.save.toolTip()
+    assert len(critical_messages) == 1
+    saved = json.loads(annotation.read_text(encoding="utf-8"))
+    assert (tmp_path / saved["imagePath"]).samefile(located_image)
+    assert [s["label"] for s in saved["shapes"]] == ["box"]
+
+    close_or_pause(qtbot=qtbot, widget=win, pause=pause)
 
 
 def test_located_image_is_not_written_when_annotation_is_invalid(
