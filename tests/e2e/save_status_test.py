@@ -301,3 +301,59 @@ def test_save_after_a_failed_save_as_and_an_edit_writes_the_chosen_file(
     assert len(dialogs) == 1
     assert destination.exists()
     assert not (tmp_path / "2011_000003.json").exists()
+
+
+def _hold_writes(*, monkeypatch: pytest.MonkeyPatch) -> list[threading.Event]:
+    original = labelme._save_writer.write_save_request
+    gates: list[threading.Event] = []
+
+    def write(*, request: SaveRequest) -> None:
+        gate = threading.Event()
+        gates.append(gate)
+        assert gate.wait(5), "test did not release the writer"
+        original(request=request)
+
+    monkeypatch.setattr(labelme._save_writer, "write_save_request", write)
+    return gates
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX folder permissions")
+def test_status_bar_after_a_stale_retry_fails_keeps_the_failure(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    output_dir = tmp_path / "A"
+    output_dir.mkdir()
+    win = main_win(
+        file_or_dir=str(data_path / "raw/2011_000003.jpg"),
+        output_dir=str(output_dir),
+        config_overrides={"auto_save": True},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QtWidgets.QMessageBox.StandardButton.Cancel
+    )
+    label_file = output_dir / "2011_000003.json"
+
+    output_dir.chmod(0o555)
+    try:
+        _edit(win=win, x=1)
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+        failure = _status(win=win)[1]
+        assert failure.startswith(f"{label_file}\n")
+
+        gates = _hold_writes(monkeypatch=monkeypatch)
+        win._status_bar.retry.click()
+        qtbot.waitUntil(lambda: len(gates) == 1)
+        win._actions.save_auto.setChecked(False)
+        _edit(win=win, x=2)
+        gates[0].set()
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    finally:
+        output_dir.chmod(0o755)
+    assert not label_file.exists()
+    assert _status(win=win) == ("Unsaved changes", failure, True)
