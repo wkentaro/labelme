@@ -18,7 +18,9 @@ import pytest
 from osam import _registry
 from PySide6 import QtWidgets
 from PySide6.QtCore import QEvent
+from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QCursor
 from PySide6.QtGui import QGuiApplication
@@ -66,12 +68,32 @@ def pytest_configure(config: pytest.Config) -> None:  # noqa: GR005 -- pluggy ca
 
 
 def _describe(*, widget: QWidget) -> str:
-    texts = [widget.windowTitle()]
+    texts = [widget.windowTitle(), widget.accessibleName()]
     if isinstance(widget, QtWidgets.QMessageBox):
         texts.append(widget.text())
     if isinstance(widget, QtWidgets.QMenu):
+        opener = widget.parentWidget()
+        if isinstance(opener, QtWidgets.QAbstractButton):
+            texts += [opener.text(), opener.accessibleName()]
         texts += [widget.title(), *(action.text() for action in widget.actions())]
+        texts += [label.text() for label in widget.findChildren(QtWidgets.QLabel)]
     return f"{type(widget).__name__}{tuple(filter(None, texts))[:4]!r}"
+
+
+def _open_modals_and_popups() -> list[QWidget]:
+    return [
+        widget
+        for widget in QApplication.topLevelWidgets()
+        if widget.isVisible()
+        and (widget.isModal() or widget.windowType() == Qt.WindowType.Popup)
+    ]
+
+
+def _end(*, widget: QWidget) -> None:
+    if isinstance(widget, QtWidgets.QDialog):
+        widget.done(QtWidgets.QDialog.DialogCode.Rejected)
+    else:
+        widget.hide()
 
 
 class _UnansweredDialogs:
@@ -84,24 +106,23 @@ class _UnansweredDialogs:
         self._deadline_s = deadline_s
         self._open_since = {}
 
-    def refuse(self, *, name: str) -> Callable[..., object]:
+    def refuse(self, *, name: str, no_answer: object) -> Callable[..., object]:
         def refuse(*args: object, **kwargs: object) -> object:
             texts = tuple(
                 arg for arg in (*args, *kwargs.values()) if isinstance(arg, str)
             )
-            failure = f"{name}{texts!r} opened with no answer; patch it in the test"
-            self.failures.append(failure)
-            raise AssertionError(failure)
+            self.failures.append(
+                f"{name}{texts!r} opened with no answer; patch it in the test"
+            )
+            return no_answer
 
         return refuse
 
     def end_overdue(self) -> None:
         now = time.monotonic()
-        open_now = filter(
-            None, (QApplication.activePopupWidget(), QApplication.activeModalWidget())
-        )
         self._open_since = {
-            widget: self._open_since.get(widget, now) for widget in open_now
+            widget: self._open_since.get(widget, now)
+            for widget in _open_modals_and_popups()
         }
         for widget, since in self._open_since.items():
             if now - since >= self._deadline_s:
@@ -109,7 +130,24 @@ class _UnansweredDialogs:
                     f"{_describe(widget=widget)} stayed open for {now - since:.1f} s "
                     "with no answer"
                 )
-                widget.hide()
+                _end(widget=widget)
+
+    def end_left_open(self) -> None:
+        for widget in _open_modals_and_popups():
+            self.failures.append(
+                f"{_describe(widget=widget)} was left open at the end of the test"
+            )
+            _end(widget=widget)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:  # noqa: GR005 -- pluggy calls hooks positionally
+    try:
+        return (yield)
+    finally:
+        unanswered = getattr(item, "funcargs", {}).get("_fail_on_unanswered_dialog")
+        if isinstance(unanswered, _UnansweredDialogs):
+            unanswered.end_left_open()
 
 
 @pytest.fixture(autouse=True)
@@ -117,47 +155,51 @@ def _fail_on_unanswered_dialog(
     *,
     qapp: QApplication,  # noqa: ARG001 -- a fixture cannot use usefixtures
     monkeypatch: pytest.MonkeyPatch,
-) -> Iterator[None]:
+) -> Iterator[_UnansweredDialogs]:
     unanswered = _UnansweredDialogs(deadline_s=10.0)
-    static_dialogs = {
-        QtWidgets.QMessageBox: (
-            "about",
-            "aboutQt",
-            "critical",
-            "information",
-            "question",
-            "warning",
-        ),
-        QtWidgets.QFileDialog: (
-            "getExistingDirectory",
-            "getExistingDirectoryUrl",
-            "getOpenFileName",
-            "getOpenFileNames",
-            "getOpenFileUrl",
-            "getOpenFileUrls",
-            "getSaveFileName",
-            "getSaveFileUrl",
-        ),
-        QtWidgets.QInputDialog: (
-            "getDouble",
-            "getInt",
-            "getItem",
-            "getMultiLineText",
-            "getText",
-        ),
+    no_file = ("", "")
+    no_text = ("", False)
+    no_answers = {
+        QtWidgets.QMessageBox: {
+            "about": None,
+            "aboutQt": None,
+            "critical": QtWidgets.QMessageBox.StandardButton.Cancel,
+            "information": QtWidgets.QMessageBox.StandardButton.Cancel,
+            "question": QtWidgets.QMessageBox.StandardButton.Cancel,
+            "warning": QtWidgets.QMessageBox.StandardButton.Cancel,
+        },
+        QtWidgets.QFileDialog: {
+            "getExistingDirectory": "",
+            "getExistingDirectoryUrl": QUrl(),
+            "getOpenFileName": no_file,
+            "getOpenFileNames": ([], ""),
+            "getOpenFileUrl": (QUrl(), ""),
+            "getOpenFileUrls": ([], ""),
+            "getSaveFileName": no_file,
+            "getSaveFileUrl": (QUrl(), ""),
+        },
+        QtWidgets.QInputDialog: {
+            "getDouble": (0.0, False),
+            "getInt": (0, False),
+            "getItem": no_text,
+            "getMultiLineText": no_text,
+            "getText": no_text,
+        },
     }
-    for cls, names in static_dialogs.items():
-        for name in names:
+    for cls, no_answer_by_name in no_answers.items():
+        for name, no_answer in no_answer_by_name.items():
             monkeypatch.setattr(
-                cls, name, unanswered.refuse(name=f"{cls.__name__}.{name}")
+                cls,
+                name,
+                unanswered.refuse(name=f"{cls.__name__}.{name}", no_answer=no_answer),
             )
     watchdog = QTimer(interval=100)
     watchdog.timeout.connect(unanswered.end_overdue)
     watchdog.start()
-    yield
+    yield unanswered
     watchdog.stop()
     if unanswered.failures:
-        pytest.fail("\n".join(unanswered.failures), pytrace=False)
+        pytest.fail("\n".join(dict.fromkeys(unanswered.failures)), pytrace=False)
 
 
 @pytest.fixture(autouse=True)
