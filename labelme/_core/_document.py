@@ -141,16 +141,12 @@ def restart_document(*, document: Document, annotation: Annotation) -> Document:
     )
 
 
-def _with_flags_added(*, annotation: Annotation, added: dict[str, bool]) -> Annotation:
-    return dataclasses.replace(annotation, flags=added | annotation.flags)
-
-
 def add_flags(*, document: Document, keys: Iterable[str]) -> Document:
     added = dict.fromkeys(keys, False)
     history = map_history(
         history=document.history,
-        transform=lambda annotation: _with_flags_added(
-            annotation=annotation, added=added
+        transform=lambda annotation: dataclasses.replace(
+            annotation, flags=added | annotation.flags
         ),
     )
     return dataclasses.replace(document, history=history)
