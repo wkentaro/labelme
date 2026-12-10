@@ -117,6 +117,8 @@ def main() -> None:
         canvas.close()
         win.reset_state()
         win.close()
+        # closeEvent writes the window state; flush it before the directory is removed.
+        settings.sync()
 
 
 if __name__ == "__main__":
