@@ -10,9 +10,10 @@ from PySide6.QtCore import Qt
 
 from .._utils import modifier_text
 
-# The usual zoom floor, in percent. MainWindow lowers it for images too big to
-# fit at this zoom.
+# The usual zoom floor and ceiling, in percent. MainWindow lowers the floor for
+# images too big to fit at MIN_ZOOM.
 MIN_ZOOM: Final = 1.0
+MAX_ZOOM: Final = 6400.0
 
 # One zoom step, in or out. Multiplicative, so a step changes the view by the
 # same share at every zoom.
@@ -30,7 +31,7 @@ class ZoomWidget(QtWidgets.QDoubleSpinBox):
         super().__init__()
         # Enough decimals that fit modes and 1% zooms don't snap.
         self.setDecimals(6)
-        self.setRange(MIN_ZOOM, 1000)
+        self.setRange(MIN_ZOOM, MAX_ZOOM)
         self.setSuffix("%")
         self.setValue(100)
         # Apply typed text on Enter, not on every keystroke.

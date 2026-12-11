@@ -777,6 +777,14 @@
         <translation>Das Bild bei 100 % anzeigen</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>An Pixeln ausrichten</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Scheitelpunkte beim Hineinzoomen an Pixelkanten ausrichten (ab 800 %)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>Formen &amp;ausblenden</translation>
     </message>
@@ -1641,6 +1649,14 @@ Erwarteter Speicherort: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Polygon beim Zeichnen füllen</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Beim Hineinzoomen an Pixeln ausrichten</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Richtet Scheitelpunkte ab 800 % Zoom automatisch an Pixelkanten aus.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

@@ -769,6 +769,14 @@
         <translation>Заполнять полигон во время рисования</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Привязка к пикселям</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Привязывать вершины к границам пикселей при приближении (от 800%)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>&amp;Скрыть фигуры</translation>
     </message>
@@ -1641,6 +1649,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Заполнять многоугольник при рисовании</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Привязка к пикселям при приближении</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Автоматически привязывает вершины к границам пикселей при масштабе 800% и выше.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

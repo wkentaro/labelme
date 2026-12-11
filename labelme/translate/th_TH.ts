@@ -770,6 +770,14 @@
         <translation>เติมสีหลายเหลี่ยมขณะวาด</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>จัดแนบกับพิกเซล</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>จัดแนบจุดยอดเข้ากับขอบพิกเซลเมื่อซูมเข้า (800% ขึ้นไป)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>ซ่อนรูปร่าง (&amp;H)</translation>
     </message>
@@ -1642,6 +1650,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>เติมสีหลายเหลี่ยมขณะวาด</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>จัดแนบกับพิกเซลเมื่อซูมเข้า</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>จัดแนบจุดยอดเข้ากับขอบพิกเซลโดยอัตโนมัติที่ระดับซูม 800% ขึ้นไป</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

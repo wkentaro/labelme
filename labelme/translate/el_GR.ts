@@ -761,6 +761,14 @@
         <translation>&amp;Φωτεινότητα/Αντίθεση…</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Προσκόλληση σε εικονοστοιχείο</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Προσκόλληση κορυφών στα άκρα εικονοστοιχείων κατά τη μεγέθυνση (800% και άνω)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>&amp;Απόκρυψη σχημάτων</translation>
     </message>
@@ -1641,6 +1649,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Γεμίστε πολύγωνο ενώ σχεδιάζετε</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Προσκόλληση σε εικονοστοιχείο κατά τη μεγέθυνση</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Αυτόματη προσκόλληση κορυφών στα άκρα εικονοστοιχείων σε μεγέθυνση 800% και άνω.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

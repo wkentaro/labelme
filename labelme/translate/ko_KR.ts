@@ -769,6 +769,14 @@
         <translation>그리는 동안 다각형 채우기</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>픽셀에 맞추기</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>확대 시 꼭짓점을 픽셀 경계에 맞추기 (800% 이상)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>도형 숨기기(&amp;H)</translation>
     </message>
@@ -1641,6 +1649,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>그리는 동안 다각형 채우기</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>확대 시 픽셀에 맞추기</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>800% 이상 확대 시 꼭짓점을 픽셀 경계에 자동으로 맞춥니다.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

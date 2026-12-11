@@ -769,6 +769,14 @@
         <translation>Rellenar polígono mientras se dibuja</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Ajustar a píxeles</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Ajustar los vértices a los bordes de píxel al ampliar (800 % o más)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>Ocultar &amp;formas</translation>
     </message>
@@ -1641,6 +1649,14 @@ Ubicación esperada: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Rellenar polígono mientras se dibuja</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Ajustar a píxeles al ampliar</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Ajusta automáticamente los vértices a los bordes de píxel con un zoom del 800 % o superior.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

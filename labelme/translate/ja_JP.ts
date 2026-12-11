@@ -779,6 +779,14 @@
         <translation>描画中にポリゴンを塗りつぶす</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>ピクセルにスナップ</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>拡大時に頂点をピクセル境界にスナップ（800%以上）</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>図形を非表示(&amp;H)</translation>
     </message>
@@ -1651,6 +1659,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>描画中にポリゴンを塗りつぶす</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>拡大時にピクセルにスナップ</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>800%以上のズーム時に頂点をピクセル境界へ自動的にスナップします。</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

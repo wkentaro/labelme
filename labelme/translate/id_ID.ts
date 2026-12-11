@@ -708,6 +708,14 @@
         <translation>Isi poligon saat menggambar</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Paskan ke Piksel</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Paskan simpul ke tepi piksel saat diperbesar (800% ke atas)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>&amp;Sembunyikan Bentuk</translation>
     </message>
@@ -1697,6 +1705,14 @@ Lokasi yang diharapkan: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Isi poligon saat menggambar</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Paskan ke piksel saat diperbesar</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Secara otomatis memaskan simpul ke tepi piksel pada zoom 800% ke atas.</translation>
     </message>
     <message>
         <source>Predefined shape flags</source>

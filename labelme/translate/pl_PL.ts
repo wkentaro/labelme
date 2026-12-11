@@ -769,6 +769,14 @@
         <translation>Wypełniaj wielokąt podczas rysowania</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Przyciągaj do pikseli</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Przyciągaj wierzchołki do krawędzi pikseli przy powiększeniu (800% i więcej)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>&amp;Ukryj kształty</translation>
     </message>
@@ -1641,6 +1649,14 @@ Oczekiwana lokalizacja: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Wypełniaj wielokąt podczas rysowania</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Przyciągaj do pikseli przy powiększeniu</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Automatycznie przyciąga wierzchołki do krawędzi pikseli przy powiększeniu 800% i większym.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

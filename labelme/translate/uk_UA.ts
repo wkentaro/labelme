@@ -761,6 +761,14 @@
         <translation>&amp;Яскравість/Контраст…</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Прив&apos;язка до пікселів</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Прив&apos;язувати вершини до меж пікселів під час наближення (від 800%)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>&amp;Приховати фігури</translation>
     </message>
@@ -1641,6 +1649,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Заповнювати багатокутник під час малювання</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Прив&apos;язка до пікселів під час наближення</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Автоматично прив&apos;язує вершини до меж пікселів за масштабу 800% і вище.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

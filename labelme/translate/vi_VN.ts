@@ -769,6 +769,14 @@
         <translation>Tô đa giác khi vẽ</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Bám vào điểm ảnh</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Bám các đỉnh vào cạnh điểm ảnh khi phóng to (từ 800% trở lên)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>Ẩn &amp;hình dạng</translation>
     </message>
@@ -1641,6 +1649,14 @@ Vị trí dự kiến: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Tô đa giác khi vẽ</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Bám vào điểm ảnh khi phóng to</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Tự động bám các đỉnh vào cạnh điểm ảnh ở mức thu phóng từ 800% trở lên.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

@@ -182,6 +182,22 @@ SETTINGS: Final[tuple[Setting, ...]] = (
         kind="bool",
     ),
     Setting(
+        key_path=("canvas", "snap_to_pixel"),
+        group="Drawing and canvas",
+        label=cast(
+            str,
+            QT_TRANSLATE_NOOP("SettingsDialog", "Snap to pixel when zoomed in"),
+        ),
+        kind="bool",
+        note=cast(
+            str,
+            QT_TRANSLATE_NOOP(
+                "SettingsDialog",
+                "Automatically snap vertices to pixel edges at 800% zoom and above.",
+            ),
+        ),
+    ),
+    Setting(
         key_path=("canvas", "allow_out_of_bounds_points"),
         group="Drawing and canvas",
         label=cast(

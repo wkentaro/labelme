@@ -6,6 +6,7 @@ import dataclasses
 import enum
 import functools
 import html
+import math
 import operator
 import os
 import platform
@@ -237,6 +238,7 @@ class _Actions(NamedTuple):
     zoom_org: QtGui.QAction
     reset_layout: QtGui.QAction
     fill_drawing: QtGui.QAction
+    snap_to_pixel: QtGui.QAction
     hide_all: QtGui.QAction
     show_all: QtGui.QAction
     toggle_all: QtGui.QAction
@@ -385,6 +387,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 "keep_prev_brightness_contrast",
             ): self._actions.toggle_keep_prev_brightness_contrast,
             ("canvas", "fill_drawing"): self._actions.fill_drawing,
+            ("canvas", "snap_to_pixel"): self._actions.snap_to_pixel,
         }
         self._connect_persistent_actions()
         self._shape_clipboard.availability_changed.connect(
@@ -991,6 +994,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self._canvas_widgets.canvas.set_fill_drawing(
             value=self._config["canvas"]["fill_drawing"]
         )
+        snap_to_pixel = action(
+            text=self.tr("Snap to Pixel"),
+            tip=self.tr("Snap vertices to pixel edges when zoomed in (800% and above)"),
+            checkable=True,
+            enabled=True,
+            checked=self._config["canvas"]["snap_to_pixel"],
+        )
+        self._canvas_widgets.canvas.set_snap_to_pixel(
+            value=self._config["canvas"]["snap_to_pixel"]
+        )
         hide_all = action(
             text=self.tr("&Hide Shapes"),
             slot=functools.partial(self.toggle_shape_visibility, value=False),
@@ -1191,6 +1204,7 @@ class MainWindow(QtWidgets.QMainWindow):
             zoom_org=zoom_org,
             reset_layout=reset_layout,
             fill_drawing=fill_drawing,
+            snap_to_pixel=snap_to_pixel,
             hide_all=hide_all,
             show_all=show_all,
             toggle_all=toggle_all,
@@ -1312,6 +1326,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 self._actions.reset_layout,
                 separator(),
                 self._actions.fill_drawing,
+                self._actions.snap_to_pixel,
                 separator(),
                 self._actions.hide_all,
                 self._actions.show_all,
@@ -4239,6 +4254,8 @@ class MainWindow(QtWidgets.QMainWindow):
                 action.setChecked(value)
             if key_path == ("canvas", "fill_drawing"):
                 self._canvas_widgets.canvas.set_fill_drawing(value=value)
+            elif key_path == ("canvas", "snap_to_pixel"):
+                self._canvas_widgets.canvas.set_snap_to_pixel(value=value)
         elif key_path == ("shape", "show_labels"):
             canvas = self._canvas_widgets.canvas
             canvas.set_show_labels(value=self._config["shape"]["show_labels"])
@@ -4854,7 +4871,14 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def _update_status_stats(self, mouse_pos: QtCore.QPointF, /) -> None:
-        self._status_bar.stats.set_position(x=mouse_pos.x(), y=mouse_pos.y())
+        rgb: tuple[int, int, int] | None = None
+        if not self._image.isNull():
+            px = math.floor(mouse_pos.x())
+            py = math.floor(mouse_pos.y())
+            if 0 <= px < self._image.width() and 0 <= py < self._image.height():
+                color = self._image.pixelColor(px, py)
+                rgb = (color.red(), color.green(), color.blue())
+        self._status_bar.stats.set_position(x=mouse_pos.x(), y=mouse_pos.y(), rgb=rgb)
 
 
 def _shapes_from_dicts(

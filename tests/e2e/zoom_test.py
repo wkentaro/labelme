@@ -1047,3 +1047,67 @@ def test_zoom_control_names_mode_and_shows_fit_buttons(*, _win: MainWindow) -> N
     _win._add_zoom(steps=1, pos=None)
     assert caption.text() == "Zoom"
     assert not window_button.isChecked() and not selection_button.isChecked()
+
+
+def test_deep_zoom_up_to_6400_percent(*, _win: MainWindow) -> None:
+    _win._set_zoom_to_original()
+    _win._set_zoom(value=6400, pos=None)
+    assert _win._canvas_widgets.zoom_widget.value() == 6400
+    assert _win._canvas_widgets.canvas.scale == pytest.approx(64.0)
+
+
+def test_crisp_pixels_and_pixel_grid_at_deep_zoom(
+    *, main_win: MainWinFactory, qtbot: QtBot, tmp_path: Path
+) -> None:
+    # 2x1 checkerboard: left pixel black, right pixel white.
+    img = QtGui.QImage(2, 1, QtGui.QImage.Format.Format_RGB32)
+    img.setPixelColor(0, 0, QtGui.QColor(0, 0, 0))
+    img.setPixelColor(1, 0, QtGui.QColor(255, 255, 255))
+    path = tmp_path / "checker.png"
+    assert img.save(str(path))
+
+    win = main_win(file_or_dir=str(path))
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    canvas = win._canvas_widgets.canvas
+
+    # At 400% (below 800% grid threshold): pixels are crisp (nearest-neighbor), no grid.
+    win._set_zoom_to_original()
+    win._set_zoom(value=400, pos=None)
+    qtbot.waitUntil(lambda: canvas.scale == pytest.approx(4.0))
+    rendered = canvas.grab().toImage()
+    # Pixel (0, 0) center and right edge inside pixel 0 should stay pure black.
+    p0 = canvas.transform_image_point_to_widget(point=QPointF(0.75, 0.5))
+    p1 = canvas.transform_image_point_to_widget(point=QPointF(1.25, 0.5))
+    assert rendered.pixelColor(int(p0.x()), int(p0.y())).red() == 0
+    assert rendered.pixelColor(int(p1.x()), int(p1.y())).red() == 255
+
+    # At 1600% (>= 800%): pixel grid line is drawn on the x=1 boundary.
+    win._set_zoom(value=1600, pos=None)
+    qtbot.waitUntil(lambda: canvas.scale == pytest.approx(16.0))
+    rendered_grid = canvas.grab().toImage()
+    boundary = canvas.transform_image_point_to_widget(point=QPointF(1.0, 0.5))
+    # Blended gray grid line over white pixel edge is neither pure black nor pure white.
+    boundary_r = rendered_grid.pixelColor(int(boundary.x()), int(boundary.y())).red()
+    assert 0 < boundary_r < 255
+
+
+def test_snap_to_pixel_automatic_above_threshold_and_toggleable(
+    *, _win: MainWindow
+) -> None:
+    canvas = _win._canvas_widgets.canvas
+    assert _win._actions.snap_to_pixel.isChecked()
+
+    # Below 800% threshold: fractional point is preserved.
+    _win._set_zoom_to_original()
+    _win._set_zoom(value=400, pos=None)
+    raw = QPointF(10.3, 20.7)
+    assert canvas._snap_point_to_pixel(pos=raw) == raw
+
+    # At 800% and above: automatically snaps to nearest integer pixel boundary.
+    _win._set_zoom(value=800, pos=None)
+    assert canvas._snap_point_to_pixel(pos=raw) == QPointF(10.0, 21.0)
+
+    # Toggling Snap to Pixel off disables snapping even at deep zoom.
+    _win._actions.snap_to_pixel.trigger()
+    assert not _win._actions.snap_to_pixel.isChecked()
+    assert canvas._snap_point_to_pixel(pos=raw) == raw

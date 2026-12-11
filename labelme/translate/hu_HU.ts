@@ -777,6 +777,14 @@
         <translation>A kép megjelenítése 100%-on</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Igazítás pixelekhez</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Csúcspontok igazítása a pixelek széléhez nagyításkor (800% és felette)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>Alakzatok &amp;elrejtése</translation>
     </message>
@@ -1641,6 +1649,14 @@ Várt hely: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Sokszög kitöltése rajzolás közben</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Igazítás pixelekhez nagyításkor</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>800%-os és nagyobb nagyításnál automatikusan a pixelek széléhez igazítja a csúcspontokat.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

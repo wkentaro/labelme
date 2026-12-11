@@ -769,6 +769,14 @@
         <translation>Polygoon vullen tijdens tekenen</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Uitlijnen op pixels</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Hoekpunten uitlijnen op pixelranden bij inzoomen (800% en hoger)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>Vormen &amp;verbergen</translation>
     </message>
@@ -1641,6 +1649,14 @@ Verwachte locatie: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Polygoon vullen tijdens tekenen</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Uitlijnen op pixels bij inzoomen</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>Lijnt hoekpunten bij 800% zoom en hoger automatisch uit op pixelranden.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

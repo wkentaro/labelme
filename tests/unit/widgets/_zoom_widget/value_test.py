@@ -29,6 +29,7 @@ def test_zoom_widget_defaults_to_100(*, widget: ZoomWidget) -> None:
         (50, "50%"),
         (188.4, "188%"),
         (1000, "1000%"),
+        (6400, "6400%"),
     ],
 )
 def test_zoom_widget_shows_three_significant_digits(
@@ -46,7 +47,7 @@ def test_zoom_widget_keeps_the_exact_value(*, widget: ZoomWidget) -> None:
 
 def test_zoom_widget_clamps_to_range(*, widget: ZoomWidget) -> None:
     widget.setValue(10000)
-    assert widget.value() == 1000
+    assert widget.value() == 6400
     widget.setValue(0)
     assert widget.value() == 1.0
 
@@ -94,14 +95,14 @@ def test_step_starts_from_typed_text(*, qtbot: QtBot, widget: ZoomWidget) -> Non
 
 
 def test_size_hint_fits_the_widest_text(*, widget: ZoomWidget) -> None:
-    widget.setValue(1000)
+    widget.setValue(6400)
     text_width = widget.fontMetrics().horizontalAdvance(widget.text())
     assert widget.sizeHint().width() > text_width
 
 
 @pytest.mark.parametrize(
     ("start", "typed", "key", "expected"),
-    [(1000, "125", Qt.Key.Key_Up, 137.5), (1, "110", Qt.Key.Key_Down, 100)],
+    [(6400, "125", Qt.Key.Key_Up, 137.5), (1, "110", Qt.Key.Key_Down, 100)],
 )
 def test_step_from_typed_text_at_the_range_ends(
     *,

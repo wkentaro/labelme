@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
+from PySide6 import QtGui
 from PySide6.QtCore import QEvent
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import QTimer
@@ -191,5 +192,31 @@ def test_status_bar_shows_error_message_on_corrupt_file(
         substring="Failed to load",
     )
     assert any("Failed to load" in m and str(corrupt_json) in m for m in captured)
+
+    close_or_pause(qtbot=qtbot, widget=win, pause=pause)
+
+
+def test_status_bar_shows_live_rgb_inside_image(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    tmp_path: Path,
+    pause: bool,
+) -> None:
+    img = QtGui.QImage(10, 10, QtGui.QImage.Format.Format_RGB32)
+    img.fill(QtGui.QColor(12, 34, 56))
+    path = tmp_path / "solid.png"
+    assert img.save(str(path))
+
+    win = main_win(file_or_dir=str(path))
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+
+    canvas = win._canvas_widgets.canvas
+    canvas.mouse_moved.emit(QPointF(3.2, 4.8))
+    assert win._status_bar.stats.text() == "x    3   y    5   RGB  12,  34,  56"
+
+    # Outside image bounds: RGB is omitted, coordinates remain.
+    canvas.mouse_moved.emit(QPointF(50.0, 60.0))
+    assert win._status_bar.stats.text() == "x   50   y   60"
 
     close_or_pause(qtbot=qtbot, widget=win, pause=pause)

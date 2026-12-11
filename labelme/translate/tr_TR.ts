@@ -769,6 +769,14 @@
         <translation>Çizerken çokgeni doldur</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>Piksele Yasla</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>Yakınlaştırıldığında köşeleri piksel kenarlarına yasla (%800 ve üzeri)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>Şekilleri &amp;Gizle</translation>
     </message>
@@ -1641,6 +1649,14 @@ Beklenen konum: {path}</translation>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>Çizerken çokgeni doldur</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>Yakınlaştırıldığında piksele yasla</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>%800 ve üzeri yakınlaştırmada köşeleri otomatik olarak piksel kenarlarına yaslar.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

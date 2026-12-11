@@ -769,6 +769,14 @@
         <translation>绘制时填充多边形</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>对齐到像素</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>放大时将顶点对齐到像素边缘（800% 及以上）</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>隐藏形状(&amp;H)</translation>
     </message>
@@ -1641,6 +1649,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>绘制时填充多边形</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>放大时对齐到像素</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>在 800% 及以上缩放时自动将顶点对齐到像素边缘。</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

@@ -769,6 +769,14 @@
         <translation>پر کردن چندضلعی هنگام رسم</translation>
     </message>
     <message>
+        <source>Snap to Pixel</source>
+        <translation>چسباندن به پیکسل</translation>
+    </message>
+    <message>
+        <source>Snap vertices to pixel edges when zoomed in (800% and above)</source>
+        <translation>چسباندن رأس‌ها به لبه‌های پیکسل هنگام بزرگ‌نمایی (۸۰۰٪ و بالاتر)</translation>
+    </message>
+    <message>
         <source>&amp;Hide Shapes</source>
         <translation>مخفی کردن شکل(&amp;H)</translation>
     </message>
@@ -1641,6 +1649,14 @@ Expected location: {path}</source>
     <message>
         <source>Fill polygon while drawing</source>
         <translation>پر کردن چندضلعی هنگام رسم</translation>
+    </message>
+    <message>
+        <source>Snap to pixel when zoomed in</source>
+        <translation>چسباندن به پیکسل هنگام بزرگ‌نمایی</translation>
+    </message>
+    <message>
+        <source>Automatically snap vertices to pixel edges at 800% zoom and above.</source>
+        <translation>به‌طور خودکار رأس‌ها را در بزرگ‌نمایی ۸۰۰٪ و بالاتر به لبه‌های پیکسل می‌چسباند.</translation>
     </message>
     <message>
         <source>Let shape points extend beyond the image, e.g. for partially visible objects.</source>

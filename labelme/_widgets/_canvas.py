@@ -5,6 +5,7 @@ import copy
 import dataclasses
 import enum
 import functools
+import math
 import typing
 from collections.abc import Callable
 from collections.abc import Sequence
@@ -62,6 +63,10 @@ _DEFAULT_DRAFT_PALETTE: Final[Palette] = Palette.from_shape_config(
     shape=_config.load_config(config_file=None, config_overrides={})["shape"]
 )
 _NEGATIVE_PALETTE: Final[Palette] = Palette.from_rgb(rgb=NEGATIVE_RGB)
+
+# Scale factor (8.0 = 800%) at which the pixel grid appears and Snap to Pixel
+# engages automatically when enabled.
+PIXEL_GRID_MIN_SCALE: Final[float] = 8.0
 
 
 def _circumcenter(*, a: QPointF, b: QPointF, c: QPointF) -> QPointF | None:
@@ -297,6 +302,7 @@ class Canvas(QtWidgets.QWidget):
     _double_click: Literal["close"] | None
     _num_backups: int
     _allow_out_of_bounds_points: bool
+    _snap_to_pixel: bool
     _crosshair: dict[str, bool]
     _ai_preview_timer: QtCore.QTimer
     _line: _DraftShape
@@ -427,6 +433,7 @@ class Canvas(QtWidgets.QWidget):
         self._allow_out_of_bounds_points = kwargs.pop(
             "allow_out_of_bounds_points", False
         )
+        self._snap_to_pixel = kwargs.pop("snap_to_pixel", False)
         self._crosshair = kwargs.pop(
             "crosshair",
             {
@@ -509,6 +516,18 @@ class Canvas(QtWidgets.QWidget):
     def set_allow_out_of_bounds_points(self, *, value: bool) -> None:
         self._allow_out_of_bounds_points = value
         self.update()
+
+    def set_snap_to_pixel(self, *, value: bool) -> None:
+        self._snap_to_pixel = value
+        self.update()
+
+    def _should_snap_to_pixel(self) -> bool:
+        return self._snap_to_pixel and self.scale >= PIXEL_GRID_MIN_SCALE
+
+    def _snap_point_to_pixel(self, *, pos: QPointF) -> QPointF:
+        if not self._should_snap_to_pixel():
+            return pos
+        return QPointF(float(round(pos.x())), float(round(pos.y())))
 
     def pan_view(self, *, step: QPointF, constrain_to_center: bool = True) -> None:
         viewport = self._scroll_viewport()
@@ -1427,11 +1446,13 @@ class Canvas(QtWidgets.QWidget):
             self._current = dataclasses.replace(current, points=new_corners)
             return self._current.points[MOVING_CORNER_INDEX]
         if self._should_constrain_to_pixmap(point=pos):
-            return _compute_intersection_edges_image(
-                p1=current.points[-1], p2=pos, image_size=self.pixmap.size()
+            return self._snap_point_to_pixel(
+                pos=_compute_intersection_edges_image(
+                    p1=current.points[-1], p2=pos, image_size=self.pixmap.size()
+                )
             )
         if not self._cursor_should_snap_to_polygon_origin(pos=pos):
-            return pos
+            return self._snap_point_to_pixel(pos=pos)
         self._apply_cursor(role=CursorRole.HANDLE)
         self._highlight_vertex(index=0, mode="near")
         return current.points[0]
@@ -1936,6 +1957,7 @@ class Canvas(QtWidgets.QWidget):
             if not self.ensure_ai_model_ready(self._get_mode_ai_model_name()):
                 return
 
+        pos = self._snap_point_to_pixel(pos=pos)
         self._current = _DraftShape(
             shape_type=_CREATE_MODE_TO_SHAPE_TYPE[mode]
         ).add_point(point=pos, label=0 if is_shift_pressed else 1)
@@ -2324,6 +2346,7 @@ class Canvas(QtWidgets.QWidget):
                 pos=pos, opposite_vertex=QPointF(*shape.points[1 - vertex_index])
             )
 
+        pos = self._snap_point_to_pixel(pos=pos)
         shape.move_vertex(i=vertex_index, pos=(pos.x(), pos.y()))
 
     def _bounded_move_oriented_rectangle_vertex(
@@ -2442,6 +2465,7 @@ class Canvas(QtWidgets.QWidget):
         # Order is z-order, back-to-front.
         return (
             self._draw_pixmap_layer,
+            self._draw_pixel_grid_layer,
             self._draw_crosshair_layer,
             self._draw_committed_shapes_layer,
             self._draw_active_shape_layer,
@@ -2610,13 +2634,60 @@ class Canvas(QtWidgets.QWidget):
             self.pixmap.width() * self.scale,
             self.pixmap.height() * self.scale,
         )
+        # Keep individual pixels crisp at >= 100% zoom instead of blurring them.
+        painter.setRenderHint(
+            QtGui.QPainter.RenderHint.SmoothPixmapTransform, self.scale < 1.0
+        )
         painter.drawPixmap(target, self.pixmap, QtCore.QRectF(self.pixmap.rect()))
+
+    def _draw_pixel_grid_layer(self, painter: QtGui.QPainter, /) -> None:
+        if self.scale < PIXEL_GRID_MIN_SCALE or self.pixmap.isNull():
+            return
+        visible = self.visibleRegion().boundingRect() & self._dirty_rect
+        if visible.isEmpty():
+            visible = (
+                self._dirty_rect if not self._dirty_rect.isEmpty() else self.rect()
+            )
+        visible_rect = painter.transform().inverted()[0].mapRect(QRectF(visible))
+
+        scale = self.scale
+        pw = self.pixmap.width()
+        ph = self.pixmap.height()
+        x_start = max(1, math.ceil(visible_rect.left() / scale))
+        x_end = min(pw - 1, math.floor(visible_rect.right() / scale))
+        y_start = max(1, math.ceil(visible_rect.top() / scale))
+        y_end = min(ph - 1, math.floor(visible_rect.bottom() / scale))
+
+        top = max(0.0, visible_rect.top())
+        bottom = min(ph * scale, visible_rect.bottom())
+        left = max(0.0, visible_rect.left())
+        right = min(pw * scale, visible_rect.right())
+
+        lines: list[QtCore.QLineF] = []
+        if top < bottom:
+            for x in range(x_start, x_end + 1):
+                sx = x * scale
+                lines.append(QtCore.QLineF(sx, top, sx, bottom))
+        if left < right:
+            for y in range(y_start, y_end + 1):
+                sy = y * scale
+                lines.append(QtCore.QLineF(left, sy, right, sy))
+        if not lines:
+            return
+
+        painter.save()
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, on=False)
+        pen = QtGui.QPen(QtGui.QColor(128, 128, 128, 96), 0.0)
+        painter.setPen(pen)
+        painter.drawLines(lines)
+        painter.restore()
 
     def _draw_crosshair_layer(self, painter: QtGui.QPainter, /) -> None:
         cursor: QPointF | None = self._prev_move_point
         if not self._should_draw_crosshair(cursor=cursor):
             return
         assert cursor is not None
+        cursor = self._snap_point_to_pixel(pos=cursor)
         painter.setPen(self.palette().color(QtGui.QPalette.ColorRole.WindowText))
         cx = int(cursor.x() * self.scale)
         cy = int(cursor.y() * self.scale)

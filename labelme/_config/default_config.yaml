@@ -83,6 +83,8 @@ canvas:
   num_backups: 10
   # allow annotation points to extend beyond the image boundary
   allow_out_of_bounds_points: false
+  # snap vertices to integer pixel boundaries when zoomed in (>= 800%)
+  snap_to_pixel: true
   # show crosshair
   crosshair:
     polygon: false
