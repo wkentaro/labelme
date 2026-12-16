@@ -5129,6 +5129,7 @@ def _list_supported_image_extensions() -> tuple[str, ...]:
         f".{fmt.toStdString().lower()}"
         for fmt in QtGui.QImageReader.supportedImageFormats()
     }
+    extensions.update((".tif", ".tiff"))
     if PIL.features.check_codec("jpg_2000"):
         extensions.update((".jp2", ".jpx", ".j2k", ".j2c"))
     return tuple(sorted(extensions))
