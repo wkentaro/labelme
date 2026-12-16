@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import shutil
 from pathlib import Path
 from typing import Final
@@ -17,6 +18,7 @@ from labelme._core._save_state import SaveTarget
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import nudge_shape_right
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
@@ -135,6 +137,51 @@ def test_save_keeps_the_save_as_destination(
 
     assert chosen.exists()
     assert opened.read_bytes() == opened_before
+
+
+@pytest.mark.parametrize("auto_save", [False, True])
+def test_save_after_save_as_rejects_an_externally_reassigned_file(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    critical_messages: list[str],
+    auto_save: bool,
+) -> None:
+    """Only the confirmed Save As may overwrite another Image's annotations."""
+    folder = data_path / "annotated"
+    chosen = tmp_path / "chosen.json"
+    foreign = json.loads((folder / "2011_000006.json").read_text())
+    foreign["imagePath"] = str(folder / "2011_000006.jpg")
+    chosen.write_text(json.dumps(foreign))
+    foreign_bytes = chosen.read_bytes()
+    win = main_win(
+        file_or_dir=str(folder / f"{_STEM}.json"),
+        config_overrides=dict(auto_save=False),
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "prompt_save_file_path", lambda: str(chosen))
+
+    win._actions.save_as.trigger()
+
+    assert chosen.read_bytes() != foreign_bytes
+    assert not has_unsaved_changes(win)
+    chosen.write_bytes(foreign_bytes)
+    win._actions.save_auto.setChecked(auto_save)
+    _move_first_shape(qtbot=qtbot, win=win)
+    if auto_save:
+        qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    else:
+        win._actions.save.trigger()
+
+    assert chosen.read_bytes() == foreign_bytes
+    assert win._status_bar.save.text() == "Save failed"
+    assert "belongs to another Image" in win._status_bar.save.toolTip()
+    assert has_unsaved_changes(win)
+    assert len(critical_messages) == (0 if auto_save else 1)
+    mark_saved(win)
 
 
 def test_auto_save_keeps_its_folder_copy_after_a_stale_completion(
