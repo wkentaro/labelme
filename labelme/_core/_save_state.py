@@ -85,10 +85,20 @@ def started(*, save_state: SaveState, path: str) -> SaveState:
 
 
 def succeeded(*, save_state: SaveState, path: str) -> SaveState:
+    save_state = _without_overwrite_confirmation(save_state=save_state, path=path)
     return dataclasses.replace(save_state, status=Saved(path=path))
 
 
-def written(*, save_state: SaveState, request_number: int) -> SaveState:
+def _without_overwrite_confirmation(*, save_state: SaveState, path: str) -> SaveState:
+    if save_state.target == SaveTarget(path=path, overwrite_confirmed=True):
+        return dataclasses.replace(
+            save_state, target=SaveTarget(path=path, overwrite_confirmed=False)
+        )
+    return save_state
+
+
+def written(*, save_state: SaveState, path: str, request_number: int) -> SaveState:
+    save_state = _without_overwrite_confirmation(save_state=save_state, path=path)
     last_failure = failure(save_state=save_state)
     if last_failure is None or request_number <= last_failure.requests:
         return save_state
