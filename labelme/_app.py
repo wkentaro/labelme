@@ -400,9 +400,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ("canvas", "fill_drawing"): self._actions.fill_drawing,
         }
         self._connect_persistent_actions()
-        self._shape_clipboard.availability_changed.connect(
-            self._actions.paste.setEnabled
-        )
+        self._shape_clipboard.availability_changed.connect(self._sync_edit_actions)
         self._menus = self._setup_menus()
 
         self._ai_annotation = AiAssistedAnnotationWidget(
@@ -2301,8 +2299,6 @@ class MainWindow(QtWidgets.QMainWindow):
         webbrowser.open(url)
 
     def _sync_edit_actions(self) -> None:
-        # Derived from the canvas alone, so a caller that runs at the wrong
-        # moment cannot leave an action stuck.
         canvas = self._canvas_widgets.canvas
         busy = canvas.is_busy
         selected = canvas.selected_shapes
@@ -2312,6 +2308,9 @@ class MainWindow(QtWidgets.QMainWindow):
             not busy
             and self._document is not None
             and _document.can_undo(document=self._document)
+        )
+        self._actions.paste.setEnabled(
+            self._document is not None and self._shape_clipboard.has_shapes
         )
         # Locked shapes stay selectable, but only unlocked ones can be deleted.
         self._actions.delete.setEnabled(
