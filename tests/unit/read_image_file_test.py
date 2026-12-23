@@ -369,6 +369,21 @@ def test_complex_radar_tiff_shows_ships_well_above_black() -> None:
         assert pixels[ship].mean() >= 255 / 4
 
 
+@pytest.mark.parametrize("fill", [np.inf, np.nan])
+def test_complex_tiff_with_non_finite_rows_still_shows_its_other_samples(
+    *, tmp_path: Path, fill: float
+) -> None:
+    levels = _RAMP_16BIT.astype(np.complex64)
+    clean, damaged = tmp_path / "clean.tif", tmp_path / "damaged.tif"
+    tifffile.imwrite(clean, levels[8:])
+    levels[:8] = fill
+    tifffile.imwrite(damaged, levels)
+
+    np.testing.assert_array_equal(
+        _read_displayed_pixels(path=damaged)[8:], _read_displayed_pixels(path=clean)
+    )
+
+
 def test_two_band_tiff_falls_back_to_first_band(*, tmp_path: Path) -> None:
     arr = np.random.rand(64, 64, 2).astype(np.float32)
     path = tmp_path / "twoband.tif"
