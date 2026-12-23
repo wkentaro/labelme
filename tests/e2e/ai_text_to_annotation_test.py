@@ -34,6 +34,7 @@ from labelme._widgets._label_dialog import LabelDialogEntry
 from ..conftest import assert_annotation_file_sanity
 from ..conftest import close_or_pause
 from .conftest import MainWinFactory
+from .conftest import assert_screen_shows_document
 from .conftest import click_canvas_fraction
 from .conftest import current_shape
 from .conftest import image_to_widget_pos
@@ -825,6 +826,40 @@ def test_text_result_keeps_the_selection_editable(
     )
     win._actions.edit.trigger()
     assert current_shape(canvas=canvas, shape=box).label == "renamed"
+
+
+def test_screen_shows_the_document_after_a_batch_and_its_undo(
+    *,
+    annotated_win: MainWindow,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    win = annotated_win
+    canvas = win._canvas_widgets.canvas
+    win._docks.label_list[1].setCheckState(Qt.CheckState.Unchecked)
+    loaded_ids = [s.id for s in canvas.shapes]
+    _install_mock_session(
+        monkeypatch=monkeypatch,
+        response_fn=functools.partial(_make_person_response, with_masks=False),
+    )
+
+    _run_text_prompt(
+        win=win, text="person", create_mode="rectangle", score_threshold=0.1
+    )
+
+    assert [s.id for s in canvas.shapes[:5]] == loaded_ids
+    assert [s.label for s in canvas.shapes[5:]] == ["person", "person"]
+    assert [s.id for s in canvas.shapes if not canvas._is_visible(shape=s)] == [
+        loaded_ids[1]
+    ]
+    assert_screen_shows_document(win)
+
+    win._actions.undo.trigger()
+
+    assert [s.id for s in canvas.shapes] == loaded_ids
+    assert [s.id for s in canvas.shapes if not canvas._is_visible(shape=s)] == [
+        loaded_ids[1]
+    ]
+    assert_screen_shows_document(win)
 
 
 def test_empty_text_prompt_asks_for_a_prompt(
