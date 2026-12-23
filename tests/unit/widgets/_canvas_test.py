@@ -542,8 +542,8 @@ def test_drag_shapes_rebases_after_edit_preview_and_cursor_reset(
         shapes=canvas.shapes, cursor=QPointF(40, 30), constrain_cursor=True
     )
 
-    canvas.replace_shapes(
-        shapes=[_shape.with_vertex_moved(shape=canvas.shapes[0], i=2, pos=(46, 36))]
+    canvas._replace_shapes(
+        edited=[_shape.with_vertex_moved(shape=canvas.shapes[0], i=2, pos=(46, 36))]
     )
     edited = canvas.shapes[0]
     canvas._drag_shapes(
@@ -937,7 +937,7 @@ def test_ai_existing_match_highlight_follows_a_rename(
     canvas._finalize()
 
     renamed = dataclasses.replace(existing, label="renamed")
-    canvas.replace_shapes(shapes=[renamed])
+    canvas._replace_shapes(edited=[renamed])
 
     assert [s.label for s in canvas._ai_existing_shape_highlights] == ["renamed"]
 
@@ -1384,7 +1384,7 @@ def test_ai_segment_prompt_runs_again_only_when_shape_geometry_changes(
     requests = _worker(canvas=canvas).requests
     n_requests = len(requests)
 
-    canvas.replace_shapes(shapes=[dataclasses.replace(shape, **change)])
+    canvas._replace_shapes(edited=[dataclasses.replace(shape, **change)])
     canvas._refresh_ai_segment_preview()
 
     assert len(requests) == n_requests + n_new_requests
@@ -4930,7 +4930,7 @@ def test_ai_find_all_enter_commits_the_draft_as_one_step(
     ) -> None:
         queries.append(query)
         assert len(propose("dog")) == len(draft)  # No "dog" Shapes yet.
-        canvas.load_shapes(shapes=propose("dog"), replace=False)  # As the app does.
+        canvas.load_shapes(shapes=[*canvas.shapes, *propose("dog")])
 
     canvas.ai_find_all_draft_committed.connect(add)
 
@@ -5373,7 +5373,7 @@ def test_mask_render_cache_survives_undo_reload_and_clears_on_reset(
     assert shape.mask is not None
     mask = shape.mask.copy()
     mask[0, 0] = False
-    canvas.replace_shapes(shapes=[dataclasses.replace(shape, mask=mask)])
+    canvas._replace_shapes(edited=[dataclasses.replace(shape, mask=mask)])
     paint()
     assert contours.call_count == 2
     canvas.load_shapes(shapes=[dataclasses.replace(s) for s in canvas.shapes])
@@ -5610,8 +5610,8 @@ def test_hovered_vertex_paints_over_the_vertex_beside_it(
     _hover_widget_point(canvas=canvas, at=(40, 40))
     pointer = QtCore.QPoint(46, 40)
     with_neighbor = canvas.grab().toImage().pixelColor(pointer)
-    canvas.replace_shapes(
-        shapes=[_shape.with_vertex_moved(shape=shape, i=1, pos=(58, 40))]
+    canvas._replace_shapes(
+        edited=[_shape.with_vertex_moved(shape=shape, i=1, pos=(58, 40))]
     )
     without_neighbor = canvas.grab().toImage().pixelColor(pointer)
 
@@ -6094,8 +6094,8 @@ def test_coincident_points_move_only_the_one_drawn_on_top(
     for dx, dy in itertools.product(range(-5, 6), repeat=2):
         if dx * dx + dy * dy > 25:
             continue
-        canvas.replace_shapes(
-            shapes=[
+        canvas._replace_shapes(
+            edited=[
                 dataclasses.replace(shape, points=[center])
                 for shape in (selected, hidden)
             ]

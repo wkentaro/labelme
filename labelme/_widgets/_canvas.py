@@ -2418,7 +2418,7 @@ class Canvas(QtWidgets.QWidget):
         self._hovered_shape_is_selected = False
         return True
 
-    def _replace_shapes(self, *, edited: list[Shape]) -> None:
+    def _replace_shapes(self, *, edited: Sequence[Shape]) -> None:
         replacements = {shape.id: shape for shape in edited}
         if not replacements:
             return
@@ -2439,10 +2439,6 @@ class Canvas(QtWidgets.QWidget):
             self._last_hover = dataclasses.replace(
                 self._last_hover, shape=latest(self._last_hover.shape)
             )
-
-    def replace_shapes(self, *, shapes: list[Shape]) -> None:
-        self._replace_shapes(edited=shapes)
-        self.update()
 
     def _is_visible(self, *, shape: Shape) -> bool:
         return shape.id not in self._hidden_shape_ids
@@ -3414,10 +3410,12 @@ class Canvas(QtWidgets.QWidget):
             self.shapes = []
         self.update()
 
-    def load_shapes(self, *, shapes: list[Shape], replace: bool = True) -> None:
-        self.shapes = list(shapes) if replace else self.shapes + list(shapes)
+    def load_shapes(self, *, shapes: Sequence[Shape], reset: bool = True) -> None:
+        self.shapes = list(shapes)
+        self._replace_shapes(edited=shapes)
         self.discard_ai_find_all_draft()
-        self._reset_interaction_state()
+        if reset:
+            self._reset_interaction_state()
         self.update()
 
     def set_hidden_shape_ids(self, *, shape_ids: frozenset[ShapeId]) -> None:

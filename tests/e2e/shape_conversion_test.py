@@ -110,7 +110,7 @@ def test_convert_menu_lists_every_kind_and_enables_valid_ones(
     )
     assert convert["circle"].toolTip() == "Converting to circles isn’t supported"
 
-    canvas.replace_shapes(shapes=[dataclasses.replace(canvas.shapes[1], locked=True)])
+    canvas._replace_shapes(edited=[dataclasses.replace(canvas.shapes[1], locked=True)])
     canvas.select_shapes(shapes=[canvas.shapes[1]])
     assert not convert["polygon"].isEnabled()
     assert convert["polygon"].toolTip() == "Unlock the selected shapes to convert them"
