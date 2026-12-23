@@ -43,6 +43,7 @@ from ._core import _annotation_file
 from ._core import _automation
 from ._core import _document
 from ._core import _history
+from ._core import _image_codec
 from ._core import _label_flags
 from ._core import _label_path
 from ._core import _save_request
@@ -3701,7 +3702,11 @@ class MainWindow(QtWidgets.QMainWindow):
                 image_data=annotation.image_data,
                 limit_mb=None if self._large_image_confirmed else _max_decode_mb(),
             )
-            if extra is None:
+            if extra is None and requirement is not None:
+                extra = _image_codec.describe_decode_failure(
+                    img_data=annotation.image_data
+                )
+            if not extra:
                 formats = ", ".join(
                     f"*{ext}" for ext in _list_supported_image_extensions()
                 )
