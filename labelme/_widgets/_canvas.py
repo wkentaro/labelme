@@ -2169,6 +2169,10 @@ class Canvas(QtWidgets.QWidget):
             node = node.parentWidget()
         return None
 
+    @property
+    def has_pending_shape_move(self) -> bool:
+        return self._is_moving_shape
+
     def commit_pending_shape_move(self) -> None:
         if not self._is_moving_shape:
             return

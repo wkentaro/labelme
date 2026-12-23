@@ -2767,7 +2767,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 and (not hide_empty or self._docks.flag_list.count() > 0)
             )
 
-    def _capture_save_request(self, *, label_path: str) -> SaveRequest:
+    def _capture_save_request(
+        self, *, label_path: str, shapes: Iterable[Shape] | None = None
+    ) -> SaveRequest:
         document = self._document
         assert document is not None
         annotation = _document.annotation(document=document)
@@ -2791,7 +2793,7 @@ class MainWindow(QtWidgets.QMainWindow):
                         flags=dict(shape.flags),
                         other_data=copy.deepcopy(shape.other_data),
                     )
-                    for shape in annotation.shapes
+                    for shape in (annotation.shapes if shapes is None else shapes)
                 ),
                 flags=annotation.flags,
                 other_data=copy.deepcopy(annotation.other_data),
@@ -2835,15 +2837,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _retry_save(self) -> None:
         if (path := _save_state.retry_path(save_state=self._save_state)) is not None:
+            self._canvas_widgets.canvas.commit_pending_shape_move()
             self._queue_auto_save(label_path=path)
 
     def save_labels(self, *, label_path: str) -> bool:
         self._save_writer.discard_pending()
         self._wait_for_save()
         assert self._document is not None
-        revision = _document.revision(document=self._document)
+        revision, shapes = _document.revision(document=self._document), None
+        if self._canvas_widgets.canvas.has_pending_shape_move:
+            revision, shapes = None, self._canvas_widgets.canvas.shapes
         try:
-            request = self._capture_save_request(label_path=label_path)
+            request = self._capture_save_request(label_path=label_path, shapes=shapes)
             _save_request.write_save_request(request=request)
         except (AnnotationFileError, OSError, ValueError) as e:
             self._document = _document.write_failed(document=self._document)
