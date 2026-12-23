@@ -21,6 +21,14 @@ def img_data_to_pil(*, img_data: bytes) -> PIL.Image.Image:
     return PIL.Image.open(io.BytesIO(img_data))
 
 
+def describe_decode_failure(*, img_data: bytes) -> str | None:
+    try:
+        img_data_to_pil(img_data=img_data).load()
+    except Exception as e:
+        return str(e)
+    return None
+
+
 def img_data_to_arr(*, img_data: bytes) -> NDArray[np.uint8]:
     img_pil = img_data_to_pil(img_data=img_data)
     img_arr = np.array(img_pil)
