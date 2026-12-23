@@ -156,3 +156,18 @@ def test_apply_exif_orientation_rotates_png(*, storage: str, position: str) -> N
     png = _make_png(**{position: _make_exif_chunk(storage=storage)})
     out = _image_codec.apply_exif_orientation(image=PIL.Image.open(io.BytesIO(png)))
     assert out.size == (2, 3)
+
+
+def test_apply_exif_orientation_does_not_decode_png_without_exif() -> None:
+    png = PIL.Image.open(io.BytesIO(_make_png(pixels=b"undecodable")))
+    assert _image_codec.apply_exif_orientation(image=png) is png
+
+
+def test_apply_exif_orientation_reads_png_xmp_beside_empty_exif_text() -> None:
+    xmp = b'XML:com.adobe.xmp\x00\x00\x00\x00\x00<x tiff:Orientation="6"/>'
+    png = _make_png(
+        before_pixels=_make_png_chunk(chunk_type=b"iTXt", data=xmp)
+        + _make_png_chunk(chunk_type=b"tEXt", data=b"exif")
+    )
+    out = _image_codec.apply_exif_orientation(image=PIL.Image.open(io.BytesIO(png)))
+    assert out.size == (2, 3)
