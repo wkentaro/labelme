@@ -286,6 +286,17 @@ def move_held_mouse(
     )
 
 
+def start_shape_drag(*, qtbot: QtBot, win: MainWindow) -> QPoint:
+    canvas = win._canvas_widgets.canvas
+    points = canvas.shapes[0].points
+    start = image_to_widget_pos(canvas=canvas, image_pos=QPointF(*points.mean(axis=0)))
+    end = start + QPoint(30, 20)
+    qtbot.mousePress(canvas, Qt.MouseButton.LeftButton, pos=start)
+    move_held_mouse(canvas=canvas, button=Qt.MouseButton.LeftButton, pos=end)
+    assert not np.array_equal(canvas.shapes[0].points, points)
+    return end
+
+
 def schedule_on_dialog(
     *,
     label_dialog: LabelDialog,
