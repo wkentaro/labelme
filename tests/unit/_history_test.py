@@ -45,6 +45,18 @@ def test_history_keeps_depth_entries_with_the_current_one() -> None:
     assert undone == [5, 4, 3]
 
 
+def test_history_without_a_limit_keeps_every_entry() -> None:
+    history = _history.start(value=0, depth=None)
+    for value in range(1, 50):
+        history = _history.push(history=history, value=value)
+
+    while _history.can_undo(history=history):
+        history = _history.undo(history=history)
+
+    assert _history.value(history=history) == 0
+    assert len(history.entries) == 1
+
+
 @pytest.mark.parametrize("depth", [0, 1])
 def test_history_without_depth_keeps_only_the_current_value(*, depth: int) -> None:
     history = _history.push(
