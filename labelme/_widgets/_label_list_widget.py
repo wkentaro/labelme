@@ -405,4 +405,5 @@ class LabelListWidget(QtWidgets.QListView):
         raise ValueError(f"cannot find shape: {shape_id}")
 
     def clear(self) -> None:
+        self.clearSelection()
         self._model.clear()

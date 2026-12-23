@@ -196,11 +196,12 @@ def _enabled_selection_actions(*, win: MainWindow) -> list[bool]:
     ]
 
 
+@pytest.mark.parametrize("shape_index", [0, 1])
 def test_undo_disables_the_selection_actions(
-    *, qtbot: QtBot, annotated_win: MainWindow
+    *, qtbot: QtBot, annotated_win: MainWindow, shape_index: int
 ) -> None:
     win = annotated_win
-    nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
+    nudge_shape_right(qtbot=qtbot, win=win, shape_index=shape_index)
     assert _enabled_selection_actions(win=win) == [True] * 5
 
     win._actions.undo.trigger()
