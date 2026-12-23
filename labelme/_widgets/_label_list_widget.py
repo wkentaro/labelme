@@ -18,7 +18,7 @@ from .._core._shape import Shape
 from .._core._shape import ShapeId
 
 LABEL_COLOR_ROLE: Final = Qt.ItemDataRole.UserRole.value + 1
-_LOCKED_ROLE: Final = Qt.ItemDataRole.UserRole.value + 2
+LOCKED_ROLE: Final = Qt.ItemDataRole.UserRole.value + 2
 
 
 def format_shape_label(*, shape: Shape) -> str:
@@ -43,7 +43,7 @@ def _lock_icon() -> QtGui.QIcon:
 
 def _is_locked_row(*, index: QtCore.QModelIndex | QtCore.QPersistentModelIndex) -> bool:
     # The delegate also serves the unique label list, whose rows hold no Shape.
-    return index.data(_LOCKED_ROLE) is True
+    return index.data(LOCKED_ROLE) is True
 
 
 class ColorSwatchDelegate(QtWidgets.QStyledItemDelegate):
@@ -170,7 +170,7 @@ class LabelListWidgetItem(QtGui.QStandardItem):
         self.setText(text or "")
         if shape is not None:
             self.setData(shape.id, Qt.ItemDataRole.UserRole)
-            self.setData(shape.locked, _LOCKED_ROLE)
+            self.setData(shape.locked, LOCKED_ROLE)
 
         self.setCheckable(True)
         self.setCheckState(
@@ -186,7 +186,7 @@ class LabelListWidgetItem(QtGui.QStandardItem):
             Qt.ItemDataRole.UserRole,
             Qt.ItemDataRole.CheckStateRole,
             LABEL_COLOR_ROLE,
-            _LOCKED_ROLE,
+            LOCKED_ROLE,
         ):
             item.setData(self.data(role), role)
         return item

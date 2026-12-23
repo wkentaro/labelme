@@ -14,6 +14,7 @@ from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
 
 from ._label_list_widget import LABEL_COLOR_ROLE
+from ._label_list_widget import LOCKED_ROLE
 from ._label_list_widget import ColorSwatchDelegate
 
 
@@ -25,8 +26,7 @@ class _EscapableQListWidget(QtWidgets.QListWidget):
             self.clearSelection()
 
 
-# The next free role after the swatch color.
-_UNUSED_ROLE: Final = LABEL_COLOR_ROLE + 1
+_UNUSED_ROLE: Final = LOCKED_ROLE + 1
 
 
 class _LabelDelegate(ColorSwatchDelegate):
