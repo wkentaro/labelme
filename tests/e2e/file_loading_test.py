@@ -1104,6 +1104,36 @@ def test_MainWindow_open_anyway_on_damaged_image_does_not_blame_its_size(
     assert "too large" not in critical_messages[0]
 
 
+def test_MainWindow_does_not_decode_embedded_image_of_unknown_size(
+    *,
+    raw_win: MainWindow,
+    tmp_path: Path,
+    critical_messages: list[str],
+    set_allocation_limit: Callable[[int], None],
+) -> None:
+    image_path = tmp_path / "truncated.pcx"
+    PIL.Image.new("RGB", (600, 600)).save(image_path)
+    truncated = image_path.read_bytes()[:-1000]
+    label_path = tmp_path / "embedded.json"
+    label_path.write_text(
+        json.dumps(
+            {
+                "imagePath": image_path.name,
+                "imageData": base64.b64encode(truncated).decode(),
+                "shapes": [],
+            }
+        )
+    )
+    set_allocation_limit(1)
+
+    loaded = raw_win._load_file(image_or_label_path=str(label_path))
+
+    assert loaded is False
+    assert len(critical_messages) == 1
+    assert "Allowed formats" in critical_messages[0]
+    assert "truncated" not in critical_messages[0]
+
+
 def test_MainWindow_open_anyway_on_label_of_large_image_prompts_once(
     *,
     raw_win: MainWindow,
