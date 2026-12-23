@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import PIL.Image
 import pytest
+from PySide6.QtCore import QPoint
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
@@ -21,13 +22,17 @@ from pytestqt.qtbot import QtBot
 
 from labelme._app import MainWindow
 from labelme._core import _document
+from labelme._core import _save_request
 
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
+from .conftest import move_held_mouse
 from .conftest import nudge_shape_right
 from .conftest import open_document
+from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
+from .conftest import start_shape_drag
 
 
 def _close(*, qtbot: QtBot, win: MainWindow) -> None:
@@ -635,3 +640,102 @@ def test_changing_to_an_annotation_folder_with_a_broken_file_does_not_ask(
     assert prompts == []
     assert win._opened_folder.output_dir is None
     assert has_unsaved_changes(win)
+
+
+def _raise_os_error(**_kwargs: object) -> None:
+    raise OSError("disk full")
+
+
+def _saved_points(*, path: Path) -> list[list[float]]:
+    return json.loads(path.read_text())["shapes"][0]["points"]
+
+
+def test_each_save_during_a_drag_writes_the_shape_on_screen(
+    *, main_win: MainWinFactory, qtbot: QtBot, data_path: Path
+) -> None:
+    opened = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(opened), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    canvas = win._canvas_widgets.canvas
+    nudge_shape_right(qtbot=qtbot, win=win)
+    before_drag = canvas.shapes[0].points.tolist()
+    pos = start_shape_drag(qtbot=qtbot, win=win)
+
+    win._actions.save.trigger()
+    assert _saved_points(path=opened) == canvas.shapes[0].points.tolist()
+
+    pos += QPoint(15, 10)
+    move_held_mouse(canvas=canvas, button=Qt.MouseButton.LeftButton, pos=pos)
+    win._actions.save.trigger()
+    dropped = canvas.shapes[0].points.tolist()
+    assert _saved_points(path=opened) == dropped
+
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=pos)
+    assert canvas.shapes[0].points.tolist() == dropped
+    win._actions.undo.trigger()
+    assert canvas.shapes[0].points.tolist() == before_drag
+    win._actions.save.trigger()
+    assert _saved_points(path=opened) == before_drag
+
+
+@pytest.mark.parametrize("auto_save", [False, True])
+def test_retrying_a_failed_save_during_a_drag_writes_the_shape_on_screen(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    auto_save: bool,
+) -> None:
+    opened = data_path / "annotated/2011_000003.json"
+    win = main_win(file_or_dir=str(opened), config_overrides={"auto_save": auto_save})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    canvas = win._canvas_widgets.canvas
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    pos = start_shape_drag(qtbot=qtbot, win=win)
+    monkeypatch.setattr(win, "show_error_message", lambda **_kwargs: 0)
+    with monkeypatch.context() as patch:
+        patch.setattr(_save_request, "write_save_request", _raise_os_error)
+        assert not win.save_labels(label_path=str(opened))
+
+    win._status_bar.retry.click()
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+
+    dropped = canvas.shapes[0].points.tolist()
+    assert _saved_points(path=opened) == dropped
+    assert not has_unsaved_changes(win)
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=pos)
+    assert canvas.shapes[0].points.tolist() == dropped
+
+
+@pytest.mark.parametrize("auto_save", [False, True])
+def test_save_as_during_a_drag_writes_only_the_chosen_file(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    auto_save: bool,
+) -> None:
+    opened, copy = data_path / "annotated/2011_000003.json", tmp_path / "copy.json"
+    original = opened.read_bytes()
+    win = main_win(file_or_dir=str(opened), config_overrides={"auto_save": auto_save})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    canvas = win._canvas_widgets.canvas
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_args, **_kwargs: (str(copy), "")
+    )
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    pos = start_shape_drag(qtbot=qtbot, win=win)
+
+    win._actions.save_as.trigger()
+    dropped = canvas.shapes[0].points.tolist()
+    assert _saved_points(path=copy) == dropped
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=pos)
+    qtbot.waitUntil(lambda: not win._save_writer.is_busy)
+    win._actions.save.trigger()
+
+    assert _saved_points(path=copy) == dropped
+    assert not has_unsaved_changes(win)
+    assert opened.read_bytes() == original

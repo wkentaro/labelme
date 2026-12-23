@@ -118,7 +118,9 @@ def start_write(*, document: Document) -> Document:
     return dataclasses.replace(document, writing=True)
 
 
-def write_succeeded(*, document: Document, path: str, revision: Revision) -> Document:
+def write_succeeded(
+    *, document: Document, path: str, revision: Revision | None
+) -> Document:
     return dataclasses.replace(document, annotation_file_path=path, saved=revision)
 
 
