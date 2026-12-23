@@ -12,6 +12,7 @@ from typing import Literal
 from typing import NamedTuple
 
 import numpy as np
+import PIL.Image
 import pytest
 import tifffile
 from PySide6 import QtCore
@@ -1027,6 +1028,38 @@ def test_MainWindow_open_anyway_on_large_tiff_prompts_once(
     assert prompts == ["Large image requires more memory"]
     assert loaded is True
     assert QtGui.QImageReader.allocationLimit() == 1
+
+
+@pytest.mark.parametrize(
+    ("image_format", "intact", "damaged"),
+    [("JPEG", b"\xff\xdb", b"\xff\xfe"), ("PNG", b"IDAT\x78", b"IDAT\x00")],
+)
+def test_MainWindow_open_anyway_on_damaged_image_does_not_blame_its_size(
+    *,
+    raw_win: MainWindow,
+    prompt_answerer: _PromptAnswerer,
+    tmp_path: Path,
+    critical_messages: list[str],
+    set_allocation_limit: Callable[[int], None],
+    image_format: str,
+    intact: bytes,
+    damaged: bytes,
+) -> None:
+    path = tmp_path / f"damaged.{image_format.lower()}"
+    PIL.Image.new("RGB", (600, 600)).save(path, format=image_format)
+    data = path.read_bytes()
+    assert intact in data
+    path.write_bytes(data.replace(intact, damaged))
+    set_allocation_limit(1)
+    prompts = prompt_answerer.start(answer="Open Anyway")
+
+    loaded = raw_win._load_file(image_or_label_path=str(path))
+    prompt_answerer.stop()
+
+    assert loaded is False
+    assert prompts == ["Large image requires more memory"]
+    assert len(critical_messages) == 1
+    assert "too large" not in critical_messages[0]
 
 
 def test_MainWindow_open_anyway_on_label_of_large_image_prompts_once(

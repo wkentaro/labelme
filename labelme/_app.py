@@ -3717,7 +3717,10 @@ class MainWindow(QtWidgets.QMainWindow):
                     QtGui.QImageReader.setAllocationLimit(original_limit)
 
         if image.isNull():
-            extra = _make_image_too_large_message(image_data=annotation.image_data)
+            extra = _make_image_too_large_message(
+                image_data=annotation.image_data,
+                limit_mb=None if self._large_image_confirmed else _max_decode_mb(),
+            )
             if extra is None:
                 formats = ", ".join(
                     f"*{ext}" for ext in _list_supported_image_extensions()
@@ -5090,7 +5093,9 @@ def _make_raster_side_message(*, width: int, height: int) -> str:
     )
 
 
-def _make_image_too_large_message(*, image_data: bytes) -> str | None:
+def _make_image_too_large_message(
+    *, image_data: bytes, limit_mb: int | None
+) -> str | None:
     # None means the failure is not explained by image size, so the caller
     # falls back to the generic unsupported-format message.
 
@@ -5103,10 +5108,7 @@ def _make_image_too_large_message(*, image_data: bytes) -> str | None:
     if max(width, height) > _annotation_file.RASTER_MAX_SIDE:
         return _make_raster_side_message(width=width, height=height)
 
-    limit_mb = QtGui.QImageReader.allocationLimit()
-    if limit_mb <= 0:  # 0 disables the limit
-        return None
-    if requirement.required_mb <= limit_mb:
+    if limit_mb is None or requirement.required_mb <= limit_mb:
         return None
 
     # ceil never renders "needs about N MB" with N equal to the limit, which

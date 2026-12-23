@@ -127,7 +127,7 @@ def test_make_image_too_large_message_explains_allocation_limit(
     set_allocation_limit(1)
     assert QtGui.QImage.fromData(image_data).isNull()
 
-    message = _app._make_image_too_large_message(image_data=image_data)
+    message = _app._make_image_too_large_message(image_data=image_data, limit_mb=1)
 
     assert message is not None
     assert "800x600" in message
@@ -148,7 +148,7 @@ def test_make_image_too_large_message_accounts_for_bit_depth(
     set_allocation_limit(2)
     assert QtGui.QImage.fromData(image_data).isNull()
 
-    message = _app._make_image_too_large_message(image_data=image_data)
+    message = _app._make_image_too_large_message(image_data=image_data, limit_mb=2)
 
     assert message is not None
     assert "800x600" in message
@@ -166,7 +166,7 @@ def test_make_image_too_large_message_uses_minimum_gui_depth(
     set_allocation_limit(1)
     assert QtGui.QImage.fromData(image_data).isNull()
 
-    message = _app._make_image_too_large_message(image_data=image_data)
+    message = _app._make_image_too_large_message(image_data=image_data, limit_mb=1)
 
     assert message is not None
     assert "2 MB" in message
@@ -174,7 +174,9 @@ def test_make_image_too_large_message_uses_minimum_gui_depth(
 
 
 @pytest.mark.usefixtures("qapp")
-def test_make_image_too_large_message_reports_per_side_limit() -> None:
+def test_make_image_too_large_message_reports_per_side_limit_without_decode_limit() -> (
+    None
+):
     # A hand-built PNG whose header claims the dimensions from #2388 but
     # carries no pixel data: QImageReader reads the size from the header
     # alone, so the real decode path runs without a multi-GB allocation.
@@ -194,7 +196,7 @@ def test_make_image_too_large_message_reports_per_side_limit() -> None:
         + make_chunk(b"IEND", b"")
     )
 
-    message = _app._make_image_too_large_message(image_data=image_data)
+    message = _app._make_image_too_large_message(image_data=image_data, limit_mb=None)
 
     assert message is not None
     assert "37296x49319" in message
@@ -215,7 +217,7 @@ def test_make_image_too_large_message_rounds_the_need_up(
     set_allocation_limit(2)
     assert QtGui.QImage.fromData(image_data).isNull()
 
-    message = _app._make_image_too_large_message(image_data=image_data)
+    message = _app._make_image_too_large_message(image_data=image_data, limit_mb=2)
 
     assert message is not None
     assert "3 MB" in message
@@ -224,7 +226,10 @@ def test_make_image_too_large_message_rounds_the_need_up(
 
 @pytest.mark.usefixtures("qapp")
 def test_make_image_too_large_message_is_none_for_undecodable_data() -> None:
-    assert _app._make_image_too_large_message(image_data=b"not an image") is None
+    assert (
+        _app._make_image_too_large_message(image_data=b"not an image", limit_mb=1)
+        is None
+    )
 
 
 @pytest.mark.usefixtures("qapp")
@@ -233,7 +238,8 @@ def test_make_image_too_large_message_is_none_within_allocation_limit() -> None:
         _app._make_image_too_large_message(
             image_data=_make_png_bytes(
                 width=8, height=8, image_format=QtGui.QImage.Format.Format_RGB32
-            )
+            ),
+            limit_mb=1,
         )
         is None
     )
