@@ -19,6 +19,10 @@ class ShapeClipboard(QtCore.QObject):
         super().__init__(parent)
         self._buffer = ()
 
+    @property
+    def has_shapes(self) -> bool:
+        return bool(self._buffer)
+
     def store(self, *, shapes: Iterable[Shape], hidden: Collection[ShapeId]) -> None:
         snapshot = tuple((shape, shape.id in hidden) for shape in shapes)
         had_content = bool(self._buffer)
