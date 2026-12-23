@@ -2845,8 +2845,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self._wait_for_save()
         assert self._document is not None
         revision, shapes = _document.revision(document=self._document), None
-        if self._canvas_widgets.canvas.has_pending_shape_move:
-            revision, shapes = None, self._canvas_widgets.canvas.shapes
+        canvas = self._canvas_widgets.canvas
+        if canvas.has_pending_shape_move and not _document.holds_shapes(
+            document=self._document, shapes=tuple(canvas.shapes)
+        ):
+            revision, shapes = None, canvas.shapes
         try:
             request = self._capture_save_request(label_path=label_path, shapes=shapes)
             _save_request.write_save_request(request=request)

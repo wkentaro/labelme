@@ -101,4 +101,6 @@ history.
 - Because `Shape` is a frozen value with a `ShapeId`, history entries share
   every Shape an edit did not touch.
 - Content comparison remains in one place only: `_document.apply` uses it to
-  drop an edit that changes nothing. It never decides unsaved changes.
+  drop an edit that changes nothing. A save made while a Shape is being moved
+  uses the same Shape check to tell whether it wrote the current revision. It
+  never decides unsaved changes.
