@@ -2285,12 +2285,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def undo_shape_edit(self) -> None:
         if self._document is None or not _document.can_undo(document=self._document):
             return
-        canvas = self._canvas_widgets.canvas
         before = _document.annotation(document=self._document)
         self._document = _document.undo(document=self._document)
         annotation = _document.annotation(document=self._document)
         if annotation.shapes is not before.shapes:
-            canvas.selected_shapes = []
             self._docks.label_list.clear()
             self._show_shapes(reset=True)
         if annotation.flags != before.flags:
