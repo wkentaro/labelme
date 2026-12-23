@@ -634,7 +634,7 @@ def test_text_result_waits_for_the_label_dialog(
 
     labeled = win._label_new_shapes([drawn])
     assert labeled is not None
-    canvas.replace_shapes(shapes=labeled)
+    canvas._replace_shapes(edited=labeled)
 
     qtbot.waitUntil(lambda: len(canvas.shapes) == 3)
     assert [s.label for s in canvas.shapes] == ["manual", "person", "person"]

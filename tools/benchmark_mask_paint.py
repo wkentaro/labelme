@@ -105,7 +105,7 @@ def main() -> None:
                     mask=mask,
                 )
             )
-        win._load_shapes(shapes=shapes, replace=True)
+        win._commit_shapes(shapes=shapes)
         win.set_fit_window_mode()
         app.processEvents()
         canvas = win._canvas_widgets.canvas

@@ -867,7 +867,7 @@ def test_fit_selection_centers_shape_at_image_edge(
         canvas.shapes[0],
         points=np.array([[0, 0], [120, 0], [120, 90], [0, 90]], dtype=float),
     )
-    canvas.replace_shapes(shapes=[shape])
+    canvas._replace_shapes(edited=[shape])
     _win.set_fit_selection_mode(True)
 
     canvas.select_shapes(shapes=[shape])
@@ -912,7 +912,7 @@ def test_fit_selection_waits_for_double_click_on_small_shape(
         canvas.shapes[0],
         points=np.array([[2, 2], [62, 2], [62, 47], [2, 47]], dtype=float),
     )
-    canvas.replace_shapes(shapes=[shape])
+    canvas._replace_shapes(edited=[shape])
     canvas.shape_double_clicked.disconnect(_win._edit_label)
     double_clicks: list[None] = []
     canvas.shape_double_clicked.connect(lambda: double_clicks.append(None))

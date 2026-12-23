@@ -145,7 +145,7 @@ def test_shapes_carried_to_the_next_image_are_unlocked(
         config_overrides={"auto_save": False, "keep_prev": True},
     )
     canvas = win._canvas_widgets.canvas
-    canvas.replace_shapes(shapes=[dataclasses.replace(canvas.shapes[0], locked=True)])
+    canvas._replace_shapes(edited=[dataclasses.replace(canvas.shapes[0], locked=True)])
 
     assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000003.jpg"))
 

@@ -1854,21 +1854,56 @@ class MainWindow(QtWidgets.QMainWindow):
             return resolved
         return document.annotation_file_path
 
-    def _apply_annotation(self, *, annotation: Annotation) -> None:
+    def _apply_shapes(self, *, shapes: list[Shape], reset: bool) -> None:
         assert self._document is not None
-        edited = _document.apply(document=self._document, annotation=annotation)
-        if edited is self._document:
-            return
-        self._document = edited
-        self._on_revision_changed()
-
-    def _apply_shapes(self, *, shapes: list[Shape]) -> None:
-        assert self._document is not None
-        self._apply_annotation(
+        before = self._document
+        self._document = _document.apply(
+            document=before,
             annotation=dataclasses.replace(
-                _document.annotation(document=self._document), shapes=tuple(shapes)
-            )
+                _document.annotation(document=before), shapes=tuple(shapes)
+            ),
         )
+        self._show_shapes(reset=reset)
+        if self._document is not before:
+            self._on_revision_changed()
+
+    def _show_shapes(self, *, reset: bool) -> None:
+        assert self._document is not None
+        shapes = _document.annotation(document=self._document).shapes
+        canvas = self._canvas_widgets.canvas
+        label_list = self._docks.label_list
+        label_list.item_dropped.disconnect(self._on_label_order_changed)
+        label_list.item_selection_changed.disconnect(self._label_selection_changed)
+        shape_ids = {shape.id for shape in shapes}
+        rows = {item.shape_id(): item for item in label_list}
+        for shape_id, item in rows.items():
+            if shape_id not in shape_ids:
+                label_list.remove_item(item=item)
+        shown = {shape.id: shape for shape in canvas.shapes}
+        for shape in shapes:
+            item = rows.get(shape.id)
+            if item is None:
+                item = LabelListWidgetItem(
+                    shape=shape, visible=shape.id not in self._hidden_shape_ids
+                )
+                label_list.add_item(item=item)
+            elif shape is shown.get(shape.id):
+                continue
+            assert shape.label is not None
+            self._register_label(label=shape.label)
+            item.set_label(
+                text=_widgets.format_shape_label(shape=shape),
+                color=self._get_rgb_by_label(
+                    label=shape.label,
+                    unique_label_list=self._docks.unique_label_list,
+                ),
+            )
+        if reset:
+            label_list.clearSelection()
+        label_list.item_selection_changed.connect(self._label_selection_changed)
+        label_list.item_dropped.connect(self._on_label_order_changed)
+        canvas.set_hidden_shape_ids(shape_ids=frozenset(self._hidden_shape_ids))
+        canvas.load_shapes(shapes=shapes, reset=reset)
 
     def _on_revision_changed(self) -> None:
         if not self._has_unsaved_changes():
@@ -2222,8 +2257,7 @@ class MainWindow(QtWidgets.QMainWindow):
             ],
             label_flags=self._config["label_flags"],
         )
-        self._load_shapes(shapes=shapes, replace=False)
-        self._apply_shapes(shapes=self._canvas_widgets.canvas.shapes)
+        self._apply_shapes(shapes=[*canvas.shapes, *shapes], reset=True)
         return shapes
 
     def _report_ai_find_all_result(self, *, shapes: list[Shape], name: str) -> None:
@@ -2258,7 +2292,7 @@ class MainWindow(QtWidgets.QMainWindow):
         if annotation.shapes is not before.shapes:
             canvas.selected_shapes = []
             self._docks.label_list.clear()
-            self._load_shapes(shapes=list(annotation.shapes), replace=True)
+            self._show_shapes(reset=True)
         if annotation.flags != before.flags:
             self._load_flags(flags=annotation.flags, widget=self._docks.flag_list)
         self._on_revision_changed()
@@ -2547,28 +2581,16 @@ class MainWindow(QtWidgets.QMainWindow):
         ):
             return
 
-        edited = [
-            dataclasses.replace(
+        edited = {
+            shape.id: dataclasses.replace(
                 shape, **{field: getattr(entry, field) for field in edited_fields}
             )
             for shape in shapes
-        ]
-        for shape in edited:
-            assert shape.label is not None
-            fill_rgb = self._get_rgb_by_label(
-                label=shape.label,
-                unique_label_list=self._docks.unique_label_list,
-            )
-            self._docks.label_list.find_item(shape_id=shape.id).set_label(
-                text=_widgets.format_shape_label(shape=shape),
-                color=fill_rgb,
-            )
-            self._register_label(label=shape.label)
-        canvas = self._canvas_widgets.canvas
-        canvas.discard_ai_find_all_draft()
-        # A new label changes the Shape's color and its drawn text.
-        canvas.replace_shapes(shapes=edited)
-        self._apply_shapes(shapes=canvas.shapes)
+        }
+        self._apply_shapes(
+            shapes=[edited.get(s.id, s) for s in self._canvas_widgets.canvas.shapes],
+            reset=False,
+        )
 
     def _on_file_search_changed(self) -> None:
         try:
@@ -2670,23 +2692,6 @@ class MainWindow(QtWidgets.QMainWindow):
             )
         self._label_dialog.add_label_history(label=label)
 
-    def add_label(self, *, shape: Shape) -> None:
-        assert shape.label is not None
-        label_list_item = LabelListWidgetItem(
-            shape=shape, visible=shape.id not in self._hidden_shape_ids
-        )
-        self._docks.label_list.add_item(item=label_list_item)
-        self._register_label(label=shape.label)
-
-        fill_rgb = self._get_rgb_by_label(
-            label=shape.label,
-            unique_label_list=self._docks.unique_label_list,
-        )
-        label_list_item.set_label(
-            text=_widgets.format_shape_label(shape=shape),
-            color=fill_rgb,
-        )
-
     def _get_rgb_by_label(
         self,
         *,
@@ -2703,36 +2708,12 @@ class MainWindow(QtWidgets.QMainWindow):
             label_index=label_index,
         )
 
-    def remove_labels(self, *, shape_ids: list[ShapeId]) -> None:
-        label_list = self._docks.label_list
-        label_list.item_dropped.disconnect(self._on_label_order_changed)
-        label_list.item_selection_changed.disconnect(self._label_selection_changed)
-        for shape_id in shape_ids:
-            label_list.remove_item(item=label_list.find_item(shape_id=shape_id))
-        label_list.item_selection_changed.connect(self._label_selection_changed)
-        label_list.item_dropped.connect(self._on_label_order_changed)
-
-    def _load_shapes(self, *, shapes: list[Shape], replace: bool) -> None:
-        self._docks.label_list.item_selection_changed.disconnect(
-            self._label_selection_changed
-        )
-        for shape in shapes:
-            self.add_label(shape=shape)
-        self._docks.label_list.clearSelection()
-        self._docks.label_list.item_selection_changed.connect(
-            self._label_selection_changed
-        )
-        canvas = self._canvas_widgets.canvas
-        canvas.set_hidden_shape_ids(shape_ids=frozenset(self._hidden_shape_ids))
-        canvas.load_shapes(shapes=shapes, replace=replace)
-
     def _commit_shapes(
         self, *, shapes: list[Shape], hidden: Iterable[ShapeId] = ()
     ) -> None:
         self._hidden_shape_ids.update(hidden)
         self._docks.label_list.clear()
-        self._load_shapes(shapes=shapes, replace=True)
-        self._apply_shapes(shapes=shapes)
+        self._apply_shapes(shapes=shapes, reset=True)
 
     def _load_flags(
         self,
@@ -2760,12 +2741,17 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_image_flag_changed(self) -> None:
         if self._document is None:
             return
-        self._apply_annotation(
+        edited = _document.apply(
+            document=self._document,
             annotation=dataclasses.replace(
                 _document.annotation(document=self._document),
                 flags=self._read_flag_dock_states(),
-            )
+            ),
         )
+        if edited is self._document:
+            return
+        self._document = edited
+        self._on_revision_changed()
 
     def _on_flag_dock_toggled(self, checked: bool, /) -> None:  # noqa: FBT001 -- QAction.toggled slot
         # Hiding or minimizing the window toggles the dock too, which is not
@@ -3069,15 +3055,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if edited is self._document:
             return
         self._cancel_deferred_fit_selection()
-        kept = {shape.id for shape in shapes}
-        self.remove_labels(
-            shape_ids=[
-                shape_id
-                for item in self._docks.label_list
-                if (shape_id := item.shape_id()) is not None and shape_id not in kept
-            ]
-        )
         self._document = edited
+        self._show_shapes(reset=False)
         self._on_revision_changed()
 
     def _label_new_shapes(self, shapes: list[Shape], /) -> list[Shape] | None:
@@ -3086,7 +3065,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return None
 
         self._docks.label_list.clearSelection()
-        labeled = _label_flags.with_default_flags(
+        return _label_flags.with_default_flags(
             shapes=[
                 dataclasses.replace(
                     shape,
@@ -3101,9 +3080,6 @@ class MainWindow(QtWidgets.QMainWindow):
             ],
             label_flags=self._config["label_flags"],
         )
-        for shape in labeled:
-            self.add_label(shape=shape)
-        return labeled
 
     def _ask_new_shape_entry(self, *, query: str) -> LabelDialogEntry | None:
         # One entry labels every Shape one action made. An AI-Find All query is
@@ -3769,7 +3745,6 @@ class MainWindow(QtWidgets.QMainWindow):
         logger.debug("Loaded pixmap in {:.0f}ms", (time.time() - t0) * 1000)
         # Record one baseline state. Loading carried-forward shapes separately
         # would create a false Undo step that discards them before any edit.
-        self._load_shapes(shapes=list(next_image.shapes), replace=True)
         flags = self._image_flags(flags=next_image.annotation.flags)
         self._load_flags(flags=flags, widget=self._docks.flag_list)
         history = _history.start(
@@ -3786,6 +3761,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if next_image.carries_shapes
             else _history.revision(history=history),
         )
+        self._show_shapes(reset=True)
         self._on_revision_changed()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
         self._canvas_widgets.canvas.setEnabled(True)
@@ -4272,7 +4248,7 @@ class MainWindow(QtWidgets.QMainWindow):
             flags=_document.annotation(document=self._document).flags,
             widget=self._docks.flag_list,
         )
-        self._load_shapes(shapes=[], replace=True)
+        self._show_shapes(reset=True)
         self._sync_unsaved_changes()
         self._actions.delete_file.setEnabled(self.has_annotation_file())
 

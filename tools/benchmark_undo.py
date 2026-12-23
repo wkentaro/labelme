@@ -81,8 +81,8 @@ def main() -> None:
             first = canvas.shapes[0]
             moved = first.points.copy()
             moved[0, 0] += 1
-            canvas.replace_shapes(shapes=[dataclasses.replace(first, points=moved)])
-            win._apply_shapes(shapes=canvas.shapes)
+            edited = dataclasses.replace(first, points=moved)
+            win._apply_shapes(shapes=[edited, *canvas.shapes[1:]], reset=False)
         canvas.update()
         app.processEvents()
         timings = []
