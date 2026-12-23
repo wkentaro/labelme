@@ -384,6 +384,39 @@ def test_complex_tiff_with_non_finite_rows_still_shows_its_other_samples(
     )
 
 
+def test_complex_tiff_shows_the_few_samples_that_differ_from_the_rest(
+    *, tmp_path: Path
+) -> None:
+    levels = np.zeros((64, 64), np.complex64)
+    target = (slice(10, 13), slice(10, 13))
+    levels[target] = 5 + 5j
+    path = tmp_path / "few_samples.tif"
+    tifffile.imwrite(path, levels)
+
+    pixels = _read_displayed_pixels(path=path)
+
+    assert pixels[target].min() >= 200
+    assert np.median(pixels) == 0
+
+
+def test_complex_radar_tiff_padded_with_zeros_still_shows_its_ships(
+    *, tmp_path: Path
+) -> None:
+    scene = tifffile.imread(_CAPELLA_ANCHORAGE_SLC)
+    padded = np.zeros((1400, 1400), scene.dtype)
+    window = (slice(100, 292), slice(100, 292))
+    padded[window] = scene
+    path = tmp_path / "padded.tif"
+    tifffile.imwrite(path, padded)
+
+    pixels = _read_displayed_pixels(path=path)[window]
+
+    sea = pixels[_ANCHORAGE_SEA].mean()
+    for ship in _ANCHORAGE_SHIPS:
+        assert pixels[ship].mean() >= 2 * sea
+        assert pixels[ship].mean() >= 255 / 4
+
+
 def test_two_band_tiff_falls_back_to_first_band(*, tmp_path: Path) -> None:
     arr = np.random.rand(64, 64, 2).astype(np.float32)
     path = tmp_path / "twoband.tif"

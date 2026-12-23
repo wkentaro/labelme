@@ -647,13 +647,7 @@ def _imread_tiff(*, filename: str, max_decode_mb: int | None) -> PIL.Image.Image
         series = tif.series[0]
         img_arr: NDArray = series.asarray()
     if np.iscomplexobj(img_arr):
-        magnitude = np.abs(img_arr)
-        finite = magnitude[np.isfinite(magnitude)]
-        img_arr = (
-            np.clip(magnitude, *np.percentile(finite, [2, 98]))
-            if finite.size
-            else magnitude
-        )
+        img_arr = _clip_outliers(magnitude=np.abs(img_arr))
     if series.keyframe.photometric == tifffile.PHOTOMETRIC.MINISWHITE:
         img_arr = (
             -img_arr if np.issubdtype(img_arr.dtype, np.inexact) else np.invert(img_arr)
@@ -681,6 +675,20 @@ def _imread_tiff(*, filename: str, max_decode_mb: int | None) -> PIL.Image.Image
         raise OSError(f"Unsupported image shape: {img_arr.shape}")
 
     return PIL.Image.fromarray(img_arr_normalized)
+
+
+def _clip_outliers(*, magnitude: NDArray) -> NDArray:
+    finite = magnitude[np.isfinite(magnitude)]
+    if finite.size == 0:
+        return magnitude
+    low, high = np.percentile(finite, [2, 98])
+    if low == high:
+        rest = finite[finite != low]
+        if rest.size > 0:
+            low, high = np.percentile(rest, [2, 98])
+    if low == high:
+        low, high = finite.min(), finite.max()
+    return np.clip(magnitude, low, high)
 
 
 def _normalize_to_uint8(*, arr: NDArray) -> NDArray[np.uint8]:
