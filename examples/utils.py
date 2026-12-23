@@ -73,7 +73,19 @@ def decode_img_data_as_rgb(img_data: bytes, /) -> NDArray[np.uint8]:
     # Converting at the PIL level rather than on the decoded array resolves a
     # palette image against its palette instead of reading the indices as
     # intensities, and drops the alpha channel that JPEG cannot represent.
-    return np.array(PIL.Image.open(io.BytesIO(img_data)).convert("RGB"))
+    image = PIL.Image.open(io.BytesIO(img_data))
+    if image.mode.startswith("I;16"):
+        image = _scale_16_bit_gray_to_8_bit(image=image)
+    return np.array(image.convert("RGB"))
+
+
+def _scale_16_bit_gray_to_8_bit(*, image: PIL.Image.Image) -> PIL.Image.Image:
+    levels = np.asarray(image, dtype=np.float64)
+    low, high = levels.min(), levels.max()
+    if low == high:
+        low, high = 0, np.iinfo(np.uint16).max
+    scaled = (levels - low) / (high - low) * 255
+    return PIL.Image.fromarray(scaled.astype(np.uint8))
 
 
 def img_b64_to_arr(img_b64: str | bytes, /) -> NDArray[np.uint8]:
