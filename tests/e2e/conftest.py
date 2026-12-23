@@ -37,7 +37,7 @@ from labelme._core._shape import Shape
 from labelme._utils._image import img_qt_to_arr
 from labelme._widgets._canvas import Canvas
 from labelme._widgets._label_dialog import LabelDialog
-from labelme._widgets._label_list_widget import _LOCKED_ROLE
+from labelme._widgets._label_list_widget import LOCKED_ROLE
 from labelme._widgets._label_list_widget import format_shape_label
 
 from ..conftest import set_model_blobs
@@ -395,7 +395,7 @@ def assert_screen_shows_document(win: MainWindow, /) -> None:
         (
             item.shape_id(),
             item.text(),
-            item.data(_LOCKED_ROLE),
+            item.data(LOCKED_ROLE),
             item.checkState() == Qt.CheckState.Checked,
         )
         for item in label_list
