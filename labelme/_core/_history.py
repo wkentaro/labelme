@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import NewType
@@ -15,10 +16,10 @@ class History[T]:
     next_revision: Revision
 
 
-def start[T](*, value: T, depth: int) -> History[T]:
+def start[T](*, value: T, depth: int | None) -> History[T]:
     return History(
         entries=((Revision(0), value),),
-        depth=max(depth, 1),
+        depth=sys.maxsize if depth is None else max(depth, 1),
         next_revision=Revision(1),
     )
 
