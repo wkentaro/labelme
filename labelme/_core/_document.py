@@ -37,7 +37,7 @@ def can_undo(*, document: Document) -> bool:
     return _history.can_undo(history=document.history)
 
 
-def _holds_shapes(*, document: Document, shapes: tuple[Shape, ...]) -> bool:
+def holds_shapes(*, document: Document, shapes: tuple[Shape, ...]) -> bool:
     held = annotation(document=document).shapes
     return held is shapes or (
         len(held) == len(shapes)
@@ -79,7 +79,7 @@ def apply(*, document: Document, annotation: Annotation) -> Document:
         and annotation.image_path == current.image_path
         and annotation.image_data == current.image_data
         and annotation.other_data == current.other_data
-        and _holds_shapes(document=document, shapes=annotation.shapes)
+        and holds_shapes(document=document, shapes=annotation.shapes)
     ):
         return document
     return dataclasses.replace(

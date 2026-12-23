@@ -739,3 +739,40 @@ def test_save_as_during_a_drag_writes_only_the_chosen_file(
     assert _saved_points(path=copy) == dropped
     assert not has_unsaved_changes(win)
     assert opened.read_bytes() == original
+
+
+@pytest.mark.parametrize("dragged_back", [False, True])
+def test_save_as_during_a_drag_is_clean_only_when_the_shape_is_back(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dragged_back: bool,
+) -> None:
+    opened, copy = data_path / "annotated/2011_000003.json", tmp_path / "copy.json"
+    win = main_win(file_or_dir=str(opened), config_overrides={"auto_save": False})
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    canvas = win._canvas_widgets.canvas
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *_args, **_kwargs: (str(copy), "")
+    )
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+    select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
+    before_drag = canvas.shapes[0].points.tolist()
+    pos = start_shape_drag(qtbot=qtbot, win=win)
+    if dragged_back:
+        pos -= QPoint(30, 20)
+        move_held_mouse(canvas=canvas, button=Qt.MouseButton.LeftButton, pos=pos)
+    assert (canvas.shapes[0].points.tolist() == before_drag) == dragged_back
+
+    win._actions.save_as.trigger()
+    assert _saved_points(path=copy) == canvas.shapes[0].points.tolist()
+    qtbot.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=pos)
+
+    assert has_unsaved_changes(win) != dragged_back
+    _close(qtbot=qtbot, win=win)
+    assert bool(prompts) != dragged_back
