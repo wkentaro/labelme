@@ -3701,7 +3701,11 @@ class MainWindow(QtWidgets.QMainWindow):
             extra = _make_image_too_large_message(
                 image_data=annotation.image_data,
                 limit_mb=None if self._large_image_confirmed else _max_decode_mb(),
-            ) or _image_codec.describe_decode_failure(img_data=annotation.image_data)
+            )
+            if extra is None and requirement is not None:
+                extra = _image_codec.describe_decode_failure(
+                    img_data=annotation.image_data
+                )
             if not extra:
                 formats = ", ".join(
                     f"*{ext}" for ext in _list_supported_image_extensions()
