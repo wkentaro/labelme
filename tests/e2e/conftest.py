@@ -37,6 +37,8 @@ from labelme._core._shape import Shape
 from labelme._utils._image import img_qt_to_arr
 from labelme._widgets._canvas import Canvas
 from labelme._widgets._label_dialog import LabelDialog
+from labelme._widgets._label_list_widget import _LOCKED_ROLE
+from labelme._widgets._label_list_widget import format_shape_label
 
 from ..conftest import set_model_blobs
 
@@ -361,6 +363,38 @@ def select_shape(*, qtbot: QtBot, canvas: Canvas, shape_index: int = 0) -> None:
 def open_document(win: MainWindow, /) -> Document:
     assert win._document is not None
     return win._document
+
+
+def _shape_contents(*, shape: Shape) -> dict[str, object]:
+    return {
+        **dataclasses.asdict(shape),
+        "points": shape.points.tolist(),
+        "mask": None if shape.mask is None else shape.mask.tolist(),
+    }
+
+
+def assert_screen_shows_document(win: MainWindow, /) -> None:
+    shapes = _document.annotation(document=open_document(win)).shapes
+    canvas = win._canvas_widgets.canvas
+    label_list = win._docks.label_list
+    assert [_shape_contents(shape=s) for s in canvas.shapes] == [
+        _shape_contents(shape=s) for s in shapes
+    ]
+    assert [
+        (
+            item.shape_id(),
+            item.text(),
+            item.data(_LOCKED_ROLE),
+            item.checkState() == Qt.CheckState.Checked,
+        )
+        for item in label_list
+    ] == [
+        (s.id, format_shape_label(shape=s), s.locked, canvas._is_visible(shape=s))
+        for s in shapes
+    ]
+    assert {item.shape_id() for item in label_list.selected_items()} == {
+        s.id for s in canvas.selected_shapes
+    }
 
 
 def mark_saved(win: MainWindow, /) -> None:
