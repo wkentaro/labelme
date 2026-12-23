@@ -57,6 +57,15 @@ def test_jpeg_returns_raw_bytes(*, tmp_path: Path) -> None:
     assert data == path.read_bytes()
 
 
+def test_png_ending_early_raises_os_error(*, tmp_path: Path) -> None:
+    path = _make_image(tmp_path=tmp_path, filename="test.png", mode="RGB")
+    data = path.read_bytes()
+    path.write_bytes(data[: len(data) // 2])
+
+    with pytest.raises(OSError, match="image file is truncated"):
+        read_image_file(filename=str(path))
+
+
 def test_png_returns_raw_bytes(*, tmp_path: Path) -> None:
     path = _make_image(tmp_path=tmp_path, filename="test.png", mode="RGB")
     data = read_image_file(filename=str(path))

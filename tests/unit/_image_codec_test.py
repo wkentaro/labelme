@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import struct
+import zlib
 from typing import Final
 
 import numpy as np
@@ -88,3 +90,84 @@ def test_apply_exif_orientation_passes_through_jpeg_without_exif() -> None:
     buf.seek(0)
     jpeg = PIL.Image.open(buf)
     assert _image_codec.apply_exif_orientation(image=jpeg) is jpeg
+
+
+def _make_png_chunk(*, chunk_type: bytes, data: bytes) -> bytes:
+    checksum = zlib.crc32(chunk_type + data)
+    return (
+        struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", checksum)
+    )
+
+
+def _make_png(
+    *,
+    before_pixels: bytes = b"",
+    pixels: bytes = zlib.compress((b"\x00" + bytes(9)) * 2),
+    after_pixels: bytes = b"",
+) -> bytes:
+    header = struct.pack(">IIBBBBB", 3, 2, 8, 2, 0, 0, 0)
+    return b"".join(
+        (
+            b"\x89PNG\r\n\x1a\n",
+            _make_png_chunk(chunk_type=b"IHDR", data=header),
+            before_pixels,
+            _make_png_chunk(chunk_type=b"IDAT", data=pixels),
+            after_pixels,
+            _make_png_chunk(chunk_type=b"IEND", data=b""),
+        )
+    )
+
+
+def _make_rotated_exif() -> bytes:
+    exif = PIL.Image.Exif()
+    exif[0x0112] = 6
+    return exif.tobytes()
+
+
+def _make_exif_chunk(*, storage: str) -> bytes:
+    exif = _make_rotated_exif()
+    raw_profile = f"\nexif\n{len(exif)}\n{exif.hex()}\n".encode()
+    match storage:
+        case "eXIf":
+            return _make_png_chunk(
+                chunk_type=b"eXIf", data=exif.removeprefix(b"Exif\x00\x00")
+            )
+        case "exif-text":
+            return _make_png_chunk(chunk_type=b"tEXt", data=b"exif\x00" + exif)
+        case "raw-profile-text":
+            return _make_png_chunk(
+                chunk_type=b"tEXt", data=b"Raw profile type exif\x00" + raw_profile
+            )
+        case "raw-profile-compressed-text":
+            return _make_png_chunk(
+                chunk_type=b"zTXt",
+                data=b"Raw profile type exif\x00\x00" + zlib.compress(raw_profile),
+            )
+        case _:
+            raise ValueError(storage)
+
+
+@pytest.mark.parametrize("position", ["before_pixels", "after_pixels"])
+@pytest.mark.parametrize(
+    "storage",
+    ["eXIf", "exif-text", "raw-profile-text", "raw-profile-compressed-text"],
+)
+def test_apply_exif_orientation_rotates_png(*, storage: str, position: str) -> None:
+    png = _make_png(**{position: _make_exif_chunk(storage=storage)})
+    out = _image_codec.apply_exif_orientation(image=PIL.Image.open(io.BytesIO(png)))
+    assert out.size == (2, 3)
+
+
+def test_apply_exif_orientation_does_not_decode_png_without_exif() -> None:
+    png = PIL.Image.open(io.BytesIO(_make_png(pixels=b"undecodable")))
+    assert _image_codec.apply_exif_orientation(image=png) is png
+
+
+def test_apply_exif_orientation_reads_png_xmp_beside_empty_exif_text() -> None:
+    xmp = b'XML:com.adobe.xmp\x00\x00\x00\x00\x00<x tiff:Orientation="6"/>'
+    png = _make_png(
+        before_pixels=_make_png_chunk(chunk_type=b"iTXt", data=xmp)
+        + _make_png_chunk(chunk_type=b"tEXt", data=b"exif")
+    )
+    out = _image_codec.apply_exif_orientation(image=PIL.Image.open(io.BytesIO(png)))
+    assert out.size == (2, 3)
