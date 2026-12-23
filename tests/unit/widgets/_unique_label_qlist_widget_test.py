@@ -237,6 +237,24 @@ def test_unused_labels_dim_with_the_current_palette(
     assert text_color("bus") != QtGui.QColor(1, 2, 3)
 
 
+def test_unused_label_draws_like_a_used_one_apart_from_the_dimming(
+    *, widget: UniqueLabelQListWidget
+) -> None:
+    palette = widget.palette()
+    palette.setColor(
+        QtGui.QPalette.ColorRole.PlaceholderText,
+        palette.color(QtGui.QPalette.ColorRole.Text),
+    )
+    widget.setPalette(palette)
+    widget.add_label_item(label="car", color=(0, 0, 255))
+    row = widget.visualItemRect(_item(widget=widget, label="car"))
+    used = widget.viewport().grab(row).toImage()
+
+    widget.set_unused_labels(labels={"car"})
+
+    assert widget.viewport().grab(row).toImage() == used
+
+
 def test_label_moved_into_settings_stops_dimming(
     *, widget: UniqueLabelQListWidget
 ) -> None:
