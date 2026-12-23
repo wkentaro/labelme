@@ -182,6 +182,39 @@ def test_deleting_the_selection_disables_copy_and_keeps_the_clipboard(
     assert len(win._docks.label_list) == len(labels)
 
 
+@pytest.mark.parametrize("close_by", ["close_file", "open_empty_folder"])
+def test_paste_is_off_without_an_image_and_keeps_the_clipboard(
+    *,
+    main_win: MainWinFactory,
+    qtbot: QtBot,
+    data_path: Path,
+    tmp_path: Path,
+    close_by: str,
+) -> None:
+    win = _open_annotated(main_win=main_win, qtbot=qtbot, data_path=data_path)
+    canvas = win._canvas_widgets.canvas
+    copied = canvas.shapes[0]
+    canvas.select_shapes(shapes=[copied])
+    assert not win._actions.paste.isEnabled()
+    win._actions.copy.trigger()
+    assert win._actions.paste.isEnabled()
+
+    if close_by == "close_file":
+        win._actions.close.trigger()
+    else:
+        empty_folder = tmp_path / "empty"
+        empty_folder.mkdir()
+        win._load_from_file_or_dir(file_or_dir=str(empty_folder))
+    assert not win._actions.close.isEnabled()
+    assert not win._actions.paste.isEnabled()
+
+    assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000003.jpg"))
+    assert win._actions.paste.isEnabled()
+    win._actions.paste.trigger()
+    assert [shape.label for shape in canvas.shapes] == [copied.label]
+    mark_saved(win)
+
+
 def test_editing_a_label_enables_undo(
     *,
     main_win: MainWinFactory,
