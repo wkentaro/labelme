@@ -3574,6 +3574,7 @@ class MainWindow(QtWidgets.QMainWindow):
         # path would neither select its Image List row nor receive the saved
         # checkmark, which both compare exact strings.
         image_or_label_path = os.path.normpath(path)
+        self._canvas_widgets.canvas.commit_pending_shape_move()
         self._wait_for_save()
         self._large_image_confirmed = large_image_confirmed
         file_list_image_path = (
@@ -4628,6 +4629,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return self._settle_unsaved_changes() is not None
 
     def _settle_unsaved_changes(self) -> _Settled | None:
+        self._canvas_widgets.canvas.commit_pending_shape_move()
         self._wait_for_save()
         if not self._has_unsaved_changes():
             return _Settled.CLEAN

@@ -2046,7 +2046,7 @@ class Canvas(QtWidgets.QWidget):
             # Bring back the vertex markers the press hid.
             self.update()
         self._dispatch_pointer_release(event=a0)
-        self._commit_pending_shape_move()
+        self.commit_pending_shape_move()
         self._drag_anchor = None
         self._update_status(extra_messages=None)
 
@@ -2169,7 +2169,7 @@ class Canvas(QtWidgets.QWidget):
             node = node.parentWidget()
         return None
 
-    def _commit_pending_shape_move(self) -> None:
+    def commit_pending_shape_move(self) -> None:
         if not self._is_moving_shape:
             return
         self._is_moving_shape = False
@@ -3293,7 +3293,7 @@ class Canvas(QtWidgets.QWidget):
                 self._snapping = True
         elif self.mode == _CanvasMode.EDIT:
             if self._is_moving_shape and self._movable_selected_shapes():
-                self._commit_pending_shape_move()
+                self.commit_pending_shape_move()
                 self._drag_anchor = None
 
     def undo_last_line(self) -> None:

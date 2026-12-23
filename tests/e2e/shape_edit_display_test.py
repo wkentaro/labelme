@@ -24,11 +24,11 @@ from .conftest import drag_canvas
 from .conftest import draw_and_commit_polygon
 from .conftest import hover_widget_pos
 from .conftest import image_to_widget_pos
-from .conftest import move_held_mouse
 from .conftest import nudge_shape_right
 from .conftest import open_document
 from .conftest import select_shape
 from .conftest import show_window_and_wait_for_imagedata
+from .conftest import start_shape_drag
 from .conftest import submit_label_dialog
 
 _LABELS: Final = [
@@ -342,17 +342,6 @@ def test_down_key_starts_from_the_first_row_after_a_command(
     assert _selected_rows(win=win) == [0]
 
 
-def _start_drag(*, qtbot: QtBot, win: MainWindow) -> QPoint:
-    canvas = win._canvas_widgets.canvas
-    points = canvas.shapes[0].points
-    start = image_to_widget_pos(canvas=canvas, image_pos=QPointF(*points.mean(axis=0)))
-    end = start + QPoint(30, 20)
-    qtbot.mousePress(canvas, _LEFT, pos=start)
-    move_held_mouse(canvas=canvas, button=_LEFT, pos=end)
-    assert not np.array_equal(canvas.shapes[0].points, points)
-    return end
-
-
 @pytest.mark.parametrize(
     ("command", "n_shapes"),
     [("paste", 6), ("duplicate", 6), ("lock", 5), ("delete", 4)],
@@ -365,7 +354,7 @@ def test_a_command_mid_drag_is_one_undo_step_with_the_drag(
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
     win._actions.copy.trigger()
     loaded = canvas.shapes[0]
-    end = _start_drag(qtbot=qtbot, win=win)
+    end = start_shape_drag(qtbot=qtbot, win=win)
 
     getattr(win._actions, command).trigger()
     qtbot.mouseRelease(canvas, _LEFT, pos=end)
@@ -391,7 +380,7 @@ def test_undo_mid_drag_discards_the_drag_and_undoes_the_previous_edit(
     loaded = [s.points.tolist() for s in canvas.shapes]
     nudge_shape_right(qtbot=qtbot, win=win, shape_index=1)
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
-    end = _start_drag(qtbot=qtbot, win=win)
+    end = start_shape_drag(qtbot=qtbot, win=win)
 
     win._actions.undo.trigger()
     qtbot.mouseRelease(canvas, _LEFT, pos=end)
@@ -431,7 +420,7 @@ def test_keep_previous_carries_a_shape_from_mid_drag(
     show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
     canvas = win._canvas_widgets.canvas
     select_shape(qtbot=qtbot, canvas=canvas, shape_index=0)
-    end = _start_drag(qtbot=qtbot, win=win)
+    end = start_shape_drag(qtbot=qtbot, win=win)
     dragged = [s.points.tolist() for s in canvas.shapes]
 
     win._actions.open_next_img.trigger()
