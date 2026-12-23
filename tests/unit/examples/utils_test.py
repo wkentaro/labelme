@@ -150,6 +150,20 @@ def test_decode_img_data_as_rgb_output_is_jpeg_writable(
     PIL.Image.fromarray(arr).save(io.BytesIO(), format="JPEG")
 
 
+@pytest.mark.parametrize(
+    ("levels", "expected"),
+    [([1000, 3000, 5000], [0, 127, 255]), ([257, 257, 257], [1, 1, 1])],
+)
+def test_decode_img_data_as_rgb_scales_16_bit_grays_like_labelme_shows_them(
+    *, levels: list[int], expected: list[int]
+) -> None:
+    source = PIL.Image.fromarray(np.array([levels], dtype=np.uint16))
+
+    arr = utils.decode_img_data_as_rgb(_encode_png(img_pil=source))
+
+    np.testing.assert_array_equal(arr, np.array([[[v] * 3 for v in expected]]))
+
+
 def test_decode_img_data_as_rgb_resolves_palette_colors(
     *,
     source_rgb: PIL.Image.Image,
