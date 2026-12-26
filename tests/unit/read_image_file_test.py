@@ -153,6 +153,19 @@ def test_16bit_grayscale_tiff_keeps_its_16_bits(
         np.testing.assert_array_equal(np.asarray(image), _gradient_16bit())
 
 
+def test_16bit_lzw_grayscale_tiff_keeps_its_16_bits(*, tmp_path: Path) -> None:
+    """Pillow-readable LZW TIFFs do not require the optional imagecodecs package."""
+    path = tmp_path / "test.tif"
+    pixels = _gradient_16bit()
+    PIL.Image.fromarray(pixels).save(path, compression="tiff_lzw")
+
+    data = read_image_file(filename=str(path))
+
+    with PIL.Image.open(io.BytesIO(data)) as image:
+        assert image.format == "PNG"
+        np.testing.assert_array_equal(np.asarray(image), pixels)
+
+
 def test_16bit_gray_alpha_tiff_keeps_its_gray_16_bits(*, tmp_path: Path) -> None:
     path = tmp_path / "test.tif"
     alpha = np.full_like(_gradient_16bit(), 65535)
