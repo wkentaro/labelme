@@ -627,10 +627,11 @@ def _imread(*, filename: str, max_decode_mb: int | None) -> PIL.Image.Image:
             # compressed files, without imagecodecs. Keep MINISWHITE and
             # multi-sample TIFFs on the tifffile path because Pillow does not
             # preserve their semantics here.
-            samples_per_pixel = image_pil.tag_v2.get(277, 1)
+            tiff_tags = getattr(image_pil, "tag_v2", {})
+            samples_per_pixel = tiff_tags.get(277, 1)
             is_displayable_16bit = (
                 image_pil.mode in DISPLAYABLE_16BIT_MODES
-                and image_pil.tag_v2.get(262, 1) == 1
+                and tiff_tags.get(262, 1) == 1
                 and samples_per_pixel == 1
             )
             if not is_displayable_16bit:
