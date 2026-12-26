@@ -3273,7 +3273,8 @@ class Canvas(QtWidgets.QWidget):
             ):
                 self._commit_ai_find_all_draft()
             elif (
-                key in (Qt.Key.Key_Return, Qt.Key.Key_Space) and self._can_close_shape()
+                key in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space)
+                and self._can_close_shape()
             ):
                 finalized = self._stroke_press is not None and self._end_held_stroke()
                 # A cancelled label dialog restores the draft it finalized.

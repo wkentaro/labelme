@@ -2272,7 +2272,7 @@ def test_click_jitter_does_not_add_vertices_but_drag_does(
     )
 
 
-@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Space])
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space])
 @pytest.mark.parametrize("mode", ["polygon", "linestrip"])
 def test_finishing_a_held_stroke_by_key_simplifies_it(
     *, canvas: Canvas, qtbot: QtBot, mode: str, key: Qt.Key
@@ -2291,7 +2291,7 @@ def test_finishing_a_held_stroke_by_key_simplifies_it(
     )
 
 
-@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Space])
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space])
 def test_cancelled_label_after_a_key_closes_a_held_stroke_prompts_once(
     *, canvas: Canvas, qtbot: QtBot, key: Qt.Key
 ) -> None:
@@ -2311,6 +2311,22 @@ def test_cancelled_label_after_a_key_closes_a_held_stroke_prompts_once(
     assert label_prompts == [None]
     assert canvas._current is not None
     assert canvas.shapes == []
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space])
+def test_finish_key_leaves_incomplete_polygon_open(
+    *, canvas: Canvas, qtbot: QtBot, key: Qt.Key
+) -> None:
+    canvas.scale = 1.0
+    canvas.set_editing(value=False, create_mode="polygon")
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(20, 20))
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(60, 20))
+
+    qtbot.keyClick(canvas, key)
+
+    assert canvas.shapes == []
+    assert canvas._current is not None
+    assert canvas._current.points == (QPointF(20, 20), QPointF(60, 20))
 
 
 @pytest.mark.parametrize("mode", ["polygon", "linestrip"])
@@ -3304,6 +3320,36 @@ def test_ai_segment_combines_clicks_and_one_dragged_box(
         request.points, [[40, 20], [60, 25], [20, 5], [80, 40]]
     )
     assert request.point_labels.tolist() == [1, 0, 2, 3]
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter])
+def test_ai_segment_finishes_with_return_or_keypad_enter(
+    *, canvas: Canvas, qtbot: QtBot, key: Qt.Key
+) -> None:
+    canvas.ensure_ai_model_ready = lambda _: True
+    canvas.set_ai_model_name(model_name="sam2:small")
+    canvas.set_ai_output_format(output_format="rectangle")
+    _worker(canvas=canvas).annotations = [
+        osam.types.Annotation(
+            bounding_box=osam.types.BoundingBox(xmin=10, ymin=10, xmax=40, ymax=40),
+            mask=np.ones((31, 31), dtype=bool),
+        )
+    ]
+    canvas.scale = 1.0
+    canvas.set_editing(value=False, create_mode="ai_segment")
+    qtbot.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=QtCore.QPoint(25, 25))
+
+    qtbot.keyClick(canvas, key)
+
+    (request,) = _worker(canvas=canvas).requests
+    assert request.points is not None
+    assert request.point_labels is not None
+    np.testing.assert_array_equal(request.points, [[25, 25]])
+    assert request.point_labels.tolist() == [1]
+    assert canvas._current is None
+    assert len(canvas.shapes) == 1
+    assert canvas.shapes[0].shape_type == "rectangle"
+    np.testing.assert_array_equal(canvas.shapes[0].points, [[10, 10], [40, 40]])
 
 
 def test_ai_segment_undo_removes_the_last_input(
