@@ -16,19 +16,13 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.comments import CommentedSeq
 from ruamel.yaml.error import YAMLError
 
-from .._core import _yaml
+from ._defaults import DEFAULT_CONFIG
 from ._migration import migrate_config
 from ._shape_color import validate_shape_color
 
-_here = Path(__file__).resolve().parent
-
-_DEFAULT_CONFIG: Final = _yaml.safe_load(
-    stream=(_here / "default_config.yaml").read_text(encoding="utf-8")
-)
-
 
 def _default_value(*, key_path: Sequence[str]) -> object:
-    node: object = _DEFAULT_CONFIG
+    node: object = DEFAULT_CONFIG
     for key in key_path:
         if not isinstance(node, dict) or key not in node:
             raise ValueError(f"Unknown config key: {'.'.join(key_path)}")
