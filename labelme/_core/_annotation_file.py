@@ -604,6 +604,7 @@ def _check_decodable(*, width: int, height: int, max_decode_mb: int | None) -> N
 
 def _imread(*, filename: str, max_decode_mb: int | None) -> PIL.Image.Image:
     DISPLAYABLE_MODES: Final = {"1", "L", "P", "RGB", "RGBA", "LA", "PA"}
+    DISPLAYABLE_16BIT_MODES: Final = {"I;16", "I;16B"}
 
     ext: str = Path(filename).suffix.lower()
     image_pil: PIL.Image.Image | None = None
@@ -622,7 +623,18 @@ def _imread(*, filename: str, max_decode_mb: int | None) -> PIL.Image.Image:
         # Only TIFFs have another reader to fall back to. Qt decodes the other
         # formats itself, modes Pillow lists here or not.
         if ext in (".tif", ".tiff") and image_pil.mode not in DISPLAYABLE_MODES:
-            raise PIL.UnidentifiedImageError
+            # Pillow can decode single-channel 16-bit TIFFs, including LZW
+            # compressed files, without imagecodecs. Keep MINISWHITE and
+            # multi-sample TIFFs on the tifffile path because Pillow does not
+            # preserve their semantics here.
+            samples_per_pixel = image_pil.tag_v2.get(277, 1)
+            is_displayable_16bit = (
+                image_pil.mode in DISPLAYABLE_16BIT_MODES
+                and image_pil.tag_v2.get(262, 1) == 1
+                and samples_per_pixel == 1
+            )
+            if not is_displayable_16bit:
+                raise PIL.UnidentifiedImageError
         return image_pil
     except PIL.UnidentifiedImageError:
         if image_pil is not None:
