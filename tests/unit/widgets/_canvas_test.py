@@ -359,7 +359,7 @@ def test_bounded_move_vertex_clamps_to_image_by_default(*, canvas: Canvas) -> No
 def test_shift_dragged_rectangle_corner_stays_in_image_when_opposite_is_outside(
     *, canvas: Canvas
 ) -> None:
-    """Square snapping must not undo the default image-boundary constraint."""
+    # Square snapping must not undo the default image-boundary constraint.
     shape = Shape(
         shape_type="rectangle",
         points=np.array([(90, -40), (20, 40)], dtype=np.float64),
