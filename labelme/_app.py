@@ -1945,7 +1945,9 @@ class MainWindow(QtWidgets.QMainWindow):
                 document=self._document, path=request.filename, revision=revision
             )
             self._save_state = _save_state.written(
-                save_state=self._save_state, request_number=request_number
+                save_state=self._save_state,
+                path=request.filename,
+                request_number=request_number,
             )
         else:
             self._document = _document.write_failed(document=self._document)
@@ -4134,6 +4136,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if label_path is None:
             label_path = self.prompt_save_file_path()
             if label_path:
+                self._save_writer.discard_pending()
+                self._wait_for_save()
                 # The dialog confirmed any overwrite. Keep the chosen
                 # destination through failure, Retry, and later edits.
                 self._save_state = dataclasses.replace(

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from labelme._core import _save_state
 from labelme._core._save_state import Failed
 from labelme._core._save_state import Idle
@@ -108,13 +110,19 @@ def test_only_a_write_requested_after_the_failure_resolves_it() -> None:
     )
 
     assert (
-        _save_state.written(save_state=failed, request_number=before.requests) == failed
+        _save_state.written(
+            save_state=failed, path="a.json", request_number=before.requests
+        )
+        == failed
     )
     assert (
-        _save_state.written(save_state=after, request_number=before.requests) == after
+        _save_state.written(
+            save_state=after, path="a.json", request_number=before.requests
+        )
+        == after
     )
     assert _save_state.written(
-        save_state=after, request_number=after.requests
+        save_state=after, path="a.json", request_number=after.requests
     ).status == Unsaved(failure=None)
 
 
@@ -127,10 +135,35 @@ def test_a_write_resolves_the_failure_while_another_write_is_saving() -> None:
     )
     queued = _save_state.started(save_state=retry, path="a.json")
 
-    resolved = _save_state.written(save_state=queued, request_number=retry.requests)
+    resolved = _save_state.written(
+        save_state=queued, path="a.json", request_number=retry.requests
+    )
 
     assert resolved.status == Saving(path="a.json", failure=None)
     assert (
         _save_state.retry_path(save_state=_save_state.edited(save_state=resolved))
         is None
+    )
+
+
+@pytest.mark.parametrize("path", ["a.json", "b.json"])
+@pytest.mark.parametrize("background", [False, True])
+def test_a_successful_write_consumes_only_its_targets_overwrite_confirmation(
+    *, path: str, background: bool
+) -> None:
+    state = _save_state.edited(
+        save_state=SaveState(target=SaveTarget(path="a.json", overwrite_confirmed=True))
+    )
+
+    if background:
+        saved = _save_state.written(
+            save_state=state, path=path, request_number=state.requests
+        )
+        assert saved.status == Unsaved(failure=None)
+    else:
+        saved = _save_state.succeeded(save_state=state, path=path)
+        assert saved.status == Saved(path=path)
+
+    assert saved.target == SaveTarget(
+        path="a.json", overwrite_confirmed=path != "a.json"
     )

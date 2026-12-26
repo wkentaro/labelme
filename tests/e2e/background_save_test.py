@@ -25,6 +25,7 @@ from labelme._core._shape import Shape
 from .conftest import MainWinFactory
 from .conftest import answer_unsaved_changes_prompt
 from .conftest import has_unsaved_changes
+from .conftest import mark_saved
 from .conftest import nudge_shape_right
 from .conftest import open_document
 from .conftest import show_window_and_wait_for_imagedata
@@ -401,7 +402,9 @@ def test_manual_save_uses_first_auto_save_destination(
     assert not raw_win._save_writer.is_busy
 
 
-@pytest.mark.parametrize("action", ["save", "save_as", "cancel_save_as"])
+@pytest.mark.parametrize(
+    "action", ["save", "save_as", "save_as_same_path", "cancel_save_as"]
+)
 def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     *,
     raw_win: MainWindow,
@@ -417,12 +420,13 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     _edit(win=raw_win, x=2)
     _edit(win=raw_win, x=3)
     old_path = Path(writes[0].filename)
-    new_path = tmp_path / "save-as.json"
+    new_path = old_path if action == "save_as_same_path" else tmp_path / "save-as.json"
+    save_as = action in {"save_as", "save_as_same_path"}
 
     def choose_path() -> str:
         assert action != "save", "The first auto-save already has a destination"
         assert raw_win._save_writer.is_busy
-        return str(new_path) if action == "save_as" else ""
+        return str(new_path) if save_as else ""
 
     monkeypatch.setattr(raw_win, "prompt_save_file_path", choose_path)
     QtCore.QTimer.singleShot(50, release.set)
@@ -435,7 +439,7 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
         )
         qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
 
-    destination = new_path if action == "save_as" else old_path
+    destination = new_path if save_as else old_path
     assert [request.annotation.shapes[0].points[0][0] for request in writes] == [
         1,
         3,
@@ -445,10 +449,12 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
         str(destination),
     ]
     assert json.loads(destination.read_text())["shapes"][0]["points"][0][0] == 3
-    if action == "save_as":
-        assert json.loads(old_path.read_text())["shapes"][0]["points"][0][0] == 1
+    if save_as:
+        if new_path != old_path:
+            assert json.loads(old_path.read_text())["shapes"][0]["points"][0][0] == 1
+        assert writes[-1].owner_image_path is None
         assert raw_win._save_state.target == SaveTarget(
-            path=str(new_path), overwrite_confirmed=True
+            path=str(new_path), overwrite_confirmed=False
         )
     else:
         assert not new_path.exists()
@@ -456,6 +462,60 @@ def test_manual_save_action_supersedes_pending_edits_after_choosing_path(
     assert not has_unsaved_changes(raw_win)
     assert not raw_win._save_writer.is_busy
     assert raw_win._status_bar.save.text() == "Saved"
+
+
+def test_successful_save_as_retry_consumes_confirmation_after_a_later_edit(
+    *,
+    raw_win: MainWindow,
+    blocked_writer: tuple[threading.Event, threading.Event, list[SaveRequest]],
+    qtbot: QtBot,
+    tmp_path: Path,
+    data_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    critical_messages: list[str],
+) -> None:
+    entered, release, writes = blocked_writer
+    chosen = tmp_path / "chosen.json"
+    foreign = json.loads((data_path / "annotated/2011_000006.json").read_text())
+    foreign["imagePath"] = str(data_path / "annotated/2011_000006.jpg")
+    chosen.write_text(json.dumps(foreign))
+    foreign_bytes = chosen.read_bytes()
+    raw_win._actions.save_auto.setChecked(False)
+    _edit(win=raw_win, x=1)
+    monkeypatch.setattr(raw_win, "prompt_save_file_path", lambda: str(chosen))
+
+    def fail(*, request: SaveRequest) -> None:
+        raise PermissionError(f"read-only output: {request.filename}")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(labelme._core._save_request, "write_save_request", fail)
+        raw_win._actions.save_as.trigger()
+
+    assert chosen.read_bytes() == foreign_bytes
+    assert len(critical_messages) == 1
+    assert raw_win._save_state.target == SaveTarget(
+        path=str(chosen), overwrite_confirmed=True
+    )
+    raw_win._status_bar.retry.click()
+    qtbot.waitUntil(entered.is_set)
+    _edit(win=raw_win, x=2)
+    release.set()
+    qtbot.waitUntil(lambda: not raw_win._save_writer.is_busy)
+
+    assert writes[0].owner_image_path is None
+    assert chosen.read_bytes() != foreign_bytes
+    assert has_unsaved_changes(raw_win)
+    assert raw_win._save_state.target == SaveTarget(
+        path=str(chosen), overwrite_confirmed=False
+    )
+    chosen.write_bytes(foreign_bytes)
+    raw_win._actions.save.trigger()
+
+    assert chosen.read_bytes() == foreign_bytes
+    assert raw_win._status_bar.save.text() == "Save failed"
+    assert "belongs to another Image" in critical_messages[-1]
+    assert len(critical_messages) == 2
+    mark_saved(raw_win)
 
 
 def test_undo_while_an_auto_save_writes_saves_the_undone_shapes(
