@@ -39,6 +39,16 @@ def _steer_home(*, monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
     monkeypatch.setenv("USERPROFILE", str(home))
 
 
+def test_load_config_returns_defaults_that_are_safe_to_mutate() -> None:
+    config = _config.load_config(config_file=None, config_overrides={})
+    original = copy.deepcopy(config)
+
+    config["shape"]["line_color"][:] = [1, 2, 3, 4]
+    config["labels"] = ["cat"]
+
+    assert _config.load_config(config_file=None, config_overrides={}) == original
+
+
 def test_get_user_config_file_creates_empty(
     *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

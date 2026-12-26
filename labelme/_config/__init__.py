@@ -9,6 +9,7 @@ from loguru import logger
 
 from .._ai_models import AI_TEXT_MODEL_OPTIONS
 from .._core import _yaml
+from ._defaults import DEFAULT_CONFIG
 from ._migration import migrate_config
 from ._schema import SETTINGS
 from ._schema import Group
@@ -28,8 +29,6 @@ __all__ = [
     "reset_config",
     "set_overrides",
 ]
-
-here = Path(__file__).resolve().parent
 
 
 def _update_dict(
@@ -134,9 +133,7 @@ def get_user_config_file() -> str:
 
 
 def load_config(*, config_file: Path | None, config_overrides: dict) -> dict:
-    config: dict
-    with open(here / "default_config.yaml", encoding="utf-8") as f:
-        config = _yaml.safe_load(stream=f)
+    config = copy.deepcopy(DEFAULT_CONFIG)
 
     if config_file is not None:
         with open(config_file, encoding="utf-8") as f:
