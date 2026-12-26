@@ -70,8 +70,15 @@ class ImagePrefetcher:
 
     _executor: ThreadPoolExecutor
     _decoded: dict[str, Future[_Decoded]]
+    _transformation_none: QtGui.QImageIOHandler.Transformation
 
     def __init__(self) -> None:
+        # PySide6 lazily creates this enum type. Touch it on the GUI thread
+        # before worker threads can call QImageReader.transformation(), which
+        # avoids concurrent enum construction in Python 3.13.
+        self._transformation_none = (
+            QtGui.QImageIOHandler.Transformation.TransformationNone
+        )
         self._executor = ThreadPoolExecutor(
             max_workers=2, thread_name_prefix="image-prefetch"
         )
