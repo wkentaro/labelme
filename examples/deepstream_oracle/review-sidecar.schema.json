@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/wkentaro/labelme/examples/deepstream_oracle/review-sidecar.schema.json",
+  "title": "LabelMe DeepStream detection review sidecar",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "oracle_type",
+    "provenance",
+    "precision",
+    "acceptance",
+    "labels_sha256",
+    "samples"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "oracle_type": {
+      "const": "reviewed"
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "reviewer", "reviewed_at"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewed_at": {
+          "type": "string",
+          "minLength": 1,
+          "description": "ISO-8601 timestamp with Z or a numeric timezone offset."
+        }
+      }
+    },
+    "precision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "acceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "comparator",
+        "threshold",
+        "minimum_samples",
+        "protocol"
+      ],
+      "properties": {
+        "metric": {
+          "const": "map"
+        },
+        "comparator": {
+          "const": "gte"
+        },
+        "threshold": {
+          "type": "number",
+          "minimum": 0.0
+        },
+        "minimum_samples": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "protocol": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "evaluator",
+            "iou_type",
+            "iou_thresholds",
+            "max_detections",
+            "class_match"
+          ],
+          "properties": {
+            "evaluator": {
+              "const": "pycocotools"
+            },
+            "iou_type": {
+              "const": "bbox"
+            },
+            "iou_thresholds": {
+              "const": "0.50:0.05:0.95"
+            },
+            "max_detections": {
+              "const": 100
+            },
+            "class_match": {
+              "const": "class_id"
+            }
+          }
+        }
+      }
+    },
+    "labels_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "samples": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fixture_id",
+          "labelme_json",
+          "annotation_sha256",
+          "image_sha256",
+          "media",
+          "review_decision"
+        ],
+        "properties": {
+          "fixture_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "labelme_json": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^/\\\\]+\\.json$"
+          },
+          "annotation_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "image_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "media": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "width", "height"],
+            "properties": {
+              "path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "frame_index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "width": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          },
+          "review_decision": {
+            "const": "accepted"
+          }
+        }
+      }
+    }
+  }
+}
