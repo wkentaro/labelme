@@ -2355,6 +2355,11 @@ class Canvas(QtWidgets.QWidget):
                 pos=pos,
                 opposite_vertex=QPointF(*vertices[(vertex_index + 2) % len(vertices)]),
             )
+            if not self._allow_out_of_bounds_points:
+                # Snapping against an out-of-bounds opposite corner can move
+                # the dragged corner outside the image after the pointer was
+                # already clipped. Clamp the final square corner as well.
+                pos = _clamp_into_image(point=pos, image_size=self.pixmap.size())
 
         return _shape.with_vertex_moved(
             shape=shape, i=vertex_index, pos=(pos.x(), pos.y())
