@@ -6,10 +6,12 @@ import time
 from collections.abc import Callable
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Final
 
 import pytest
 from PySide6 import QtGui
 from PySide6 import QtWidgets
+from PySide6.QtCore import SIGNAL
 from PySide6.QtCore import QEventLoop
 from PySide6.QtCore import QPoint
 from PySide6.QtCore import QTimer
@@ -91,6 +93,16 @@ def _wait_on_opened_dialog(*, parent: QtWidgets.QWidget) -> None:
     QTimer.singleShot(3000, loop, loop.quit)
     dialog.open()
     assert loop.exec() == 1
+
+
+@pytest.mark.usefixtures("qapp")
+def test_stopped_watchdog_leaves_no_slot_to_disconnect_in_garbage_collection() -> None:
+    TIMEOUT: Final = SIGNAL("timeout()")
+
+    with _watch(deadline_s=1.0) as unanswered:
+        assert unanswered._watchdog.receivers(TIMEOUT) == 1
+
+    assert unanswered._watchdog.receivers(TIMEOUT) == 0
 
 
 @pytest.mark.parametrize(

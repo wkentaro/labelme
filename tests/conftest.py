@@ -131,6 +131,7 @@ class _UnansweredDialogs:
 
     def stop(self) -> None:
         self._watchdog.stop()
+        self._watchdog.timeout.disconnect(self.end_overdue)
 
     def refuse(self, *, name: str, no_answer: object) -> Callable[..., object]:
         def refuse(*args: object, **kwargs: object) -> object:
