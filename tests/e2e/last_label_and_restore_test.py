@@ -178,9 +178,14 @@ def test_undo_not_enabled_after_opening_image_with_shapes_carried_forward(
     canvas = win._canvas_widgets.canvas
     _draw_and_commit_polygon(qtbot=qtbot, win=win, label="carried")
     assert len(canvas.shapes) == 1
+    image_path = open_document(win).image_path
+    label_path = tmp_path / Path(image_path).with_suffix(".json").name
+    assert win.save_labels(label_path=str(label_path))
 
     win._actions.open_next_img.trigger()
-    qtbot.waitUntil(lambda: len(canvas.shapes) == 1, timeout=_SHAPE_TIMEOUT_MS)
+    qtbot.waitUntil(
+        lambda: open_document(win).image_path != image_path, timeout=_SHAPE_TIMEOUT_MS
+    )
 
     # Keep Previous Annotation carried the shape onto the next image, but
     # nothing has been edited on this image yet: Undo must stay disabled so
