@@ -18,6 +18,8 @@ class Document:
     annotation_file_path: str | None
     history: History[Annotation]
     saved: Revision | None
+    # The saved revision can fall out of Undo history before a Discard.
+    saved_shapes: tuple[Shape, ...]
     writing: bool = False
 
 
@@ -100,6 +102,7 @@ def restart(*, document: Document, annotation: Annotation) -> Document:
         document,
         history=history,
         saved=_history.revision(history=history),
+        saved_shapes=annotation.shapes,
     )
 
 
@@ -119,9 +122,15 @@ def start_write(*, document: Document) -> Document:
 
 
 def write_succeeded(
-    *, document: Document, path: str, revision: Revision | None
+    *,
+    document: Document,
+    path: str,
+    revision: Revision | None,
+    shapes: tuple[Shape, ...],
 ) -> Document:
-    return dataclasses.replace(document, annotation_file_path=path, saved=revision)
+    return dataclasses.replace(
+        document, annotation_file_path=path, saved=revision, saved_shapes=shapes
+    )
 
 
 def write_failed(*, document: Document) -> Document:

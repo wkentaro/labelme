@@ -1942,7 +1942,10 @@ class MainWindow(QtWidgets.QMainWindow):
         assert self._document is not None
         if error is None:
             self._document = _document.write_succeeded(
-                document=self._document, path=request.filename, revision=revision
+                document=self._document,
+                path=request.filename,
+                revision=revision,
+                shapes=request.annotation.shapes,
             )
             self._save_state = _save_state.written(
                 save_state=self._save_state, request_number=request_number
@@ -2862,7 +2865,10 @@ class MainWindow(QtWidgets.QMainWindow):
             )
             return False
         self._document = _document.write_succeeded(
-            document=self._document, path=request.filename, revision=revision
+            document=self._document,
+            path=request.filename,
+            revision=revision,
+            shapes=request.annotation.shapes,
         )
         self._record_saved_annotation(label_path=request.filename)
         return True
@@ -3599,9 +3605,12 @@ class MainWindow(QtWidgets.QMainWindow):
             self._document.image_path,
             self._document.annotation_file_path,
         )
-        prev_shapes: list[Shape] = (
-            self._canvas_widgets.canvas.shapes
-            if not is_reload
+        # Discard keeps this prepared Image. Save prepares it again with
+        # the Shapes from the successful write.
+        prev_shapes = (
+            self._document.saved_shapes
+            if self._document is not None
+            and not is_reload
             and (
                 self._config["keep_prev"]
                 or QtWidgets.QApplication.keyboardModifiers()
@@ -3610,7 +3619,7 @@ class MainWindow(QtWidgets.QMainWindow):
                     | Qt.KeyboardModifier.ShiftModifier
                 )
             )
-            else []
+            else ()
         )
         if not QtCore.QFile.exists(image_or_label_path):
             self.show_error_message(
@@ -3771,6 +3780,7 @@ class MainWindow(QtWidgets.QMainWindow):
             saved=None
             if next_image.carries_shapes
             else _history.revision(history=history),
+            saved_shapes=() if next_image.carries_shapes else next_image.shapes,
         )
         self._show_shapes(reset=True)
         self._on_revision_changed()
