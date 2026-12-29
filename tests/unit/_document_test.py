@@ -48,6 +48,7 @@ def _loaded(*shapes: Shape) -> Document:
         annotation_file_path="a.json",
         history=history,
         saved=_history.revision(history=history),
+        saved_shapes=shapes,
     )
 
 
@@ -84,6 +85,7 @@ def test_document_writing_is_unsaved_until_the_writes_settle() -> None:
         document=_document.start_write(document=edited),
         path="a.json",
         revision=_document.revision(document=edited),
+        shapes=_document.annotation(document=edited).shapes,
     )
 
     assert _document.has_unsaved_changes(document=written)
@@ -114,9 +116,11 @@ def test_document_edited_during_a_write_stays_unsaved_after_it() -> None:
             document=_edited(document=writing, x=9.0),
             path="a.json",
             revision=written_revision,
+            shapes=_document.annotation(document=writing).shapes,
         )
     )
 
+    assert document.saved_shapes is _document.annotation(document=writing).shapes
     assert _document.has_unsaved_changes(document=document)
     assert not _document.has_unsaved_changes(document=_document.undo(document=document))
 
@@ -128,6 +132,7 @@ def test_document_undo_after_a_failed_write_stays_unsaved() -> None:
         document=_document.write_failed(document=_document.start_write(document=edited))
     )
 
+    assert failed.saved_shapes is edited.saved_shapes
     assert _document.has_unsaved_changes(document=failed)
     assert _document.has_unsaved_changes(document=_document.undo(document=failed))
 
@@ -138,6 +143,7 @@ def test_document_a_failed_write_of_the_saved_revision_leaves_it_unsaved() -> No
         document=_document.start_write(document=edited),
         path="a.json",
         revision=_document.revision(document=edited),
+        shapes=_document.annotation(document=edited).shapes,
     )
 
     failed = _document.writes_settled(document=_document.write_failed(document=written))
@@ -173,6 +179,7 @@ def test_document_only_a_successful_write_clears_a_failed_one() -> None:
             ),
             path="a.json",
             revision=_document.revision(document=edited),
+            shapes=_document.annotation(document=edited).shapes,
         )
     )
 
@@ -183,7 +190,10 @@ def test_document_a_write_elsewhere_makes_its_target_the_file() -> None:
     edited = _edited(document=_loaded(_make_shape()), x=5.0)
 
     written = _document.write_succeeded(
-        document=edited, path="b.json", revision=_document.revision(document=edited)
+        document=edited,
+        path="b.json",
+        revision=_document.revision(document=edited),
+        shapes=_document.annotation(document=edited).shapes,
     )
 
     assert written.annotation_file_path == "b.json"
@@ -230,6 +240,7 @@ def test_document_restart_is_clean_with_nothing_to_undo() -> None:
     )
 
     assert _document.annotation(document=restarted).shapes == ()
+    assert restarted.saved_shapes == ()
     assert not _document.has_unsaved_changes(document=restarted)
     assert not _document.can_undo(document=restarted)
 

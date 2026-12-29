@@ -3,11 +3,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QMessageBox
+from pytestqt.qtbot import QtBot
 
 from .conftest import MainWinFactory
+from .conftest import answer_unsaved_changes_prompt
+from .conftest import assert_screen_shows_document
 from .conftest import has_unsaved_changes
 from .conftest import mark_saved
+from .conftest import nudge_shape_right
+from .conftest import open_document
+from .conftest import show_window_and_wait_for_imagedata
 
 
 def test_keep_prev_leaves_an_empty_annotation_file_empty(
@@ -94,3 +102,67 @@ def test_keep_prev_does_not_carry_shapes_onto_the_reloaded_image(
 
     assert shapes == []
     assert not is_changed
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        QMessageBox.StandardButton.Discard,
+        QMessageBox.StandardButton.Save,
+        QMessageBox.StandardButton.Cancel,
+    ],
+)
+def test_keep_prev_respects_unsaved_changes_choice(
+    *,
+    main_win: MainWinFactory,
+    data_path: Path,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    response: QMessageBox.StandardButton,
+) -> None:
+    folder = data_path / "annotated"
+    (folder / "2011_000006.json").unlink()
+    win = main_win(
+        file_or_dir=folder,
+        config_overrides={"keep_prev": True, "auto_save": False},
+    )
+    show_window_and_wait_for_imagedata(qtbot=qtbot, win=win)
+    canvas = win._canvas_widgets.canvas
+    saved = canvas.shapes[0].points.tolist()
+    nudge_shape_right(qtbot=qtbot, win=win)
+    moved = canvas.shapes[0].points.tolist()
+    assert moved != saved
+    prompts = answer_unsaved_changes_prompt(monkeypatch=monkeypatch, response=response)
+
+    win._open_next_image()
+
+    assert len(prompts) == 1
+    cancelled = response == QMessageBox.StandardButton.Cancel
+    image = "2011_000003.jpg" if cancelled else "2011_000006.jpg"
+    assert open_document(win).image_path == str(folder / image)
+    expected = saved if response == QMessageBox.StandardButton.Discard else moved
+    assert canvas.shapes[0].points.tolist() == expected
+    assert_screen_shows_document(win)
+    assert has_unsaved_changes(win)
+    mark_saved(win)
+
+
+def test_keep_prev_discards_shapes_never_saved_on_the_source_image(
+    *, main_win: MainWinFactory, data_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    win = main_win(
+        file_or_dir=data_path / "annotated/2011_000003.jpg",
+        config_overrides={"keep_prev": True, "auto_save": False},
+    )
+    assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000006.jpg"))
+    assert win._canvas_widgets.canvas.shapes
+    assert has_unsaved_changes(win)
+    prompts = answer_unsaved_changes_prompt(
+        monkeypatch=monkeypatch, response=QMessageBox.StandardButton.Discard
+    )
+
+    assert win._load_file(image_or_label_path=str(data_path / "raw/2011_000025.jpg"))
+
+    assert len(prompts) == 1
+    assert not win._canvas_widgets.canvas.shapes
+    assert not has_unsaved_changes(win)
